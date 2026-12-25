@@ -1,0 +1,19 @@
+{
+  "version": "1.9.0",
+  "notes": "v1.9.0 墨韵山河：七类地形扩展为十一群系按气候概率交错随机刷新（新增云上高原/苍茫山脉/阡陌平原/栖霞盆地）、区块高度提升至 128、底层约 300 格基岩、新增桃树/柳树/樱花树、墨傀/白骨妖/山魈/赤魇四种怪物、真实满月贴图、去雾更清晰、强化光追、床与煤炭配方、手机点击放置/长按破坏与工具等级掉落、联机大厅自动连服与组网工具。",
+  "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
+  "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
+  "sha256": "ea27f7b1b3f93ae50c3826fe7923e4291b4980fbdcec597147fc935d82ceb6ec",
+  "size": 19417524,
+  "publishedAt": 1798200983244,
+  "history": [
+    {
+      "version": "1.6.0",
+      "notes": "v1.6.0 万象更新：真实云海、八大矿脉与 25 件新工具、电力与电路机器（蓄电池/太阳能/水轮/手摇/活塞/发射器/延迟/红外/阈值检测器）、古风城墙城市与村民/行商/工人/银两交易、九种动物、水墨挥砍、体温系统、大字小字告示牌。"
+    },
+    {
+      "version": "1.5.0",
+      "notes": "v1.5.0 山海真境：世界渲染升级为 MC 真实风格 + 明亮真实天空（界面保持水墨）；新增大型单机主服务器与 Web 管理后台。"
+    }
+  ]
+}

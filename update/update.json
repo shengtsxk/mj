@@ -1,0 +1,77 @@
+{
+  "version": "1.9.0",
+  "title": "1.9.0 灵境大改 · 十一群系",
+  "releasedAt": "2026-12-25",
+  "notes": [
+    "世界高度上限提升到 128 格、地底约 300 格基岩封底；七种世界类型与十一种气候群系按概率交错随机生成",
+    "新增桃树、柳树、樱花树；远景去雾，光追强度上限放大到 200%，月亮换成真实满月贴图",
+    "工具等级掉落：方块需要达到对应镐级才会掉落；手机改为点击放置、长按破坏与平滑转视角",
+    "夜晚与地底新增墨傀、白骨妖、山魈、赤魇；新增床、煤炭、木斧配方；联机大厅支持自动连服",
+    "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
+  ],
+  "files": [
+    {
+      "path": "InkRealm.jar",
+      "url": "files/InkRealm.jar",
+      "sha256": "1cf0f845a2ce408df843c0a09e3919df5b8dfb6c2bb61701ba6538f8eaa938f5",
+      "size": 476476,
+      "hot": false
+    },
+    {
+      "path": "InkLauncher.jar",
+      "url": "files/InkLauncher.jar",
+      "sha256": "678f8508342d52eca225857970e63094365829bfac3ed91157c33f073c0b0a29",
+      "size": 8128495,
+      "hot": false
+    },
+    {
+      "path": "InkServer.jar",
+      "url": "files/InkServer.jar",
+      "sha256": "c8607a548ece84097764308868546e62f6a82d6e11e335f7b90a5f0658ecee92",
+      "size": 29477,
+      "hot": false
+    },
+    {
+      "path": "lib/inkrealm-core-1.9.0.jar",
+      "url": "files/lib/inkrealm-core-1.9.0.jar",
+      "sha256": "d93035e5bba6b0368cf8c42b32b4b76b619bc1d6287675cec80a33a5d8ddc3dd",
+      "size": 9041492,
+      "hot": false
+    },
+    {
+      "path": "mods/松风雅集.jar",
+      "url": "files/mods/松风雅集.jar",
+      "sha256": "3c8953309602ea7c1acee382500a5922f362c24383cb4fe5655fc4d2a3a27c33",
+      "size": 1077,
+      "hot": true
+    },
+    {
+      "path": "mods/竹月园林.jar",
+      "url": "files/mods/竹月园林.jar",
+      "sha256": "591395b95c46328b4b2a42c0be6c5d42cc24f0573e7a3375aec4ae24ba754c9e",
+      "size": 1040,
+      "hot": true
+    },
+    {
+      "path": "content/tips.txt",
+      "url": "files/content/tips.txt",
+      "sha256": "566ff7920286c3d47dc2e6b92656bd88923dfbbaa123083656c9d702b0eeefb6",
+      "size": 1564,
+      "hot": true
+    },
+    {
+      "path": "content/motd.txt",
+      "url": "files/content/motd.txt",
+      "sha256": "3931e15e8b4318a792edcdd711c562d8a15f324233c6a8a38c30dec665a563bb",
+      "size": 144,
+      "hot": true
+    },
+    {
+      "path": "content/news.json",
+      "url": "files/content/news.json",
+      "sha256": "731169952cbe681deaf3e4c5708cbb56d24f6ce37cefb66191f08ae9c5beca0b",
+      "size": 561,
+      "hot": true
+    }
+  ]
+}

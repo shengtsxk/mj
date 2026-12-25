@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨境 · 山河中枢 — 主服务器管理后台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d6503c'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23fff5ee' font-family='serif'%3E墨%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#0d1314;--bg2:#111a1b;--panel:#152022;--panel2:#1a2729;--line:#263638;--line2:#314547;--text:#ece5d6;--muted:#8ea09c;--dim:#647873;--red:#d6503c;--red2:#e8735f;--jade:#63b59b;--gold:#d9b46d;--blue:#6aa6d8;--shadow:0 14px 40px rgba(0,0,0,.35)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;font-size:14px}
+body{background-image:radial-gradient(1200px 600px at 85% -10%,rgba(99,181,155,.10),transparent 60%),radial-gradient(900px 500px at -5% 105%,rgba(214,80,60,.09),transparent 60%),linear-gradient(180deg,#0d1314,#0a1011);min-height:100vh}
+.serif{font-family:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif}
+button,input,select,textarea{font-family:inherit;font-size:14px}
+a{color:var(--jade);text-decoration:none}
+a:hover{text-decoration:underline}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#2a3b3d;border-radius:8px}::-webkit-scrollbar-track{background:transparent}
+.hidden{display:none!important}
+/* ---------- login ---------- */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-card{width:min(460px,100%);background:linear-gradient(160deg,#172426,#101819);border:1px solid var(--line);border-radius:20px;padding:36px 34px 30px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.login-card:before{content:"";position:absolute;inset:0;background:radial-gradient(400px 200px at 110% -10%,rgba(214,80,60,.16),transparent 70%);pointer-events:none}
+.brand{display:flex;align-items:center;gap:14px}
+.seal{width:54px;height:54px;border-radius:12px;background:var(--red);display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:700;color:#fbeee4;box-shadow:0 6px 18px rgba(214,80,60,.35);flex:none}
+.brand h1{margin:0;font-size:30px;letter-spacing:3px;font-weight:600}
+.brand small{display:block;color:var(--muted);font-size:12px;letter-spacing:2px;margin-top:3px}
+.login-card p.desc{color:var(--muted);line-height:1.8;margin:18px 0 22px;font-size:13px}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;letter-spacing:1px}
+.field input,.field select,.field textarea{width:100%;background:#0d1516;border:1px solid var(--line2);color:var(--text);border-radius:10px;padding:10px 12px;outline:none;transition:.15s}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--jade);box-shadow:0 0 0 3px rgba(99,181,155,.12)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#1e2d2f;border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:9px 15px;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--jade);background:#243638}
+.btn.primary{background:linear-gradient(180deg,#db5a45,#bf4230);border-color:#e0705c;color:#fff5ee;font-weight:600;box-shadow:0 6px 16px rgba(214,80,60,.25)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:7px}
+.btn.danger{border-color:#7a3a32;color:#f0a99c}.btn.danger:hover{background:#3a1c19;border-color:var(--red)}
+.btn.ok{border-color:#2e6b5c;color:#9fe2ce}.btn.ok:hover{background:#173029}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.login-btn{width:100%;padding:12px;font-size:15px;margin-top:6px}
+.login-err{color:var(--red2);font-size:13px;min-height:20px;margin-top:8px}
+.login-hint{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line);color:var(--dim);font-size:12px;line-height:1.7}
+/* ---------- app ---------- */
+#app{display:grid;grid-template-columns:224px 1fr;min-height:100vh}
+.side{background:linear-gradient(180deg,#121b1c,#0d1415);border-right:1px solid var(--line);padding:20px 14px 16px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.side .brand{padding:0 8px 18px;border-bottom:1px solid var(--line);margin-bottom:10px;gap:11px}
+.side .seal{width:42px;height:42px;font-size:21px;border-radius:10px}
+.side .brand h1{font-size:20px;letter-spacing:2px}
+.side .brand small{font-size:10px;letter-spacing:1.5px}
+.nav{display:flex;flex-direction:column;gap:3px}
+.nav button{display:flex;align-items:center;gap:10px;background:transparent;border:0;color:var(--muted);padding:10px 12px;border-radius:9px;cursor:pointer;text-align:left;transition:.15s;font-size:14px}
+.nav button:hover{background:#172426;color:var(--text)}
+.nav button.on{background:linear-gradient(90deg,rgba(214,80,60,.20),rgba(214,80,60,.05));color:#fff;box-shadow:inset 2px 0 0 var(--red)}
+.nav .ico{width:18px;text-align:center;opacity:.9}
+.side-foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);font-size:12px;color:var(--dim);line-height:1.7}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--jade);margin-right:6px;box-shadow:0 0 8px var(--jade)}
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 28px;border-bottom:1px solid var(--line);background:rgba(13,19,20,.75);backdrop-filter:blur(8px);position:sticky;top:0;z-index:10}
+.topbar h2{margin:0;font-size:21px;letter-spacing:2px;font-weight:600}
+.topbar .sub{color:var(--muted);font-size:12px;margin-top:3px}
+.topbar .actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.content{padding:24px 28px 48px;max-width:1480px;width:100%}
+.page{display:none}.page.on{display:block;animation:fade .2s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.grid{display:grid;gap:16px}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1150px){.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:820px){#app{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.side .brand{border:0;padding:0 8px 0 0;margin:0}.nav{flex-direction:row;flex-wrap:wrap}.side-foot{display:none}.g4,.g3,.g2{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel),#121b1d);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;box-shadow:0 6px 22px rgba(0,0,0,.18)}
+.card h3{margin:0 0 12px;font-size:15px;letter-spacing:1px;font-weight:600;display:flex;align-items:center;gap:8px}
+.card h3 small{color:var(--dim);font-weight:400;font-size:12px;letter-spacing:0}
+.stat{padding:16px 18px;position:relative;overflow:hidden}
+.stat .k{color:var(--muted);font-size:12px;letter-spacing:1px}
+.stat .v{font-size:30px;font-weight:600;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.stat .d{color:var(--dim);font-size:12px}
+.stat .deco{position:absolute;right:-12px;bottom:-18px;font-size:76px;opacity:.06;font-weight:700}
+.stat.red .v{color:var(--red2)}.stat.jade .v{color:#8cdcc4}.stat.gold .v{color:var(--gold)}.stat.blue .v{color:#8dc1ec}
+.meter{margin-bottom:13px}
+.meter .row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:5px}
+.meter .row b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+.bar{height:7px;background:#0c1415;border-radius:99px;overflow:hidden;border:1px solid #1f2e30}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3f8f7a,#76cbb1);transition:width .4s}
+.bar.warn i{background:linear-gradient(90deg,#b98736,#e7c071)}
+.bar.hot i{background:linear-gradient(90deg,#b63c2a,#ea7a63)}
+canvas.spark{width:100%;height:74px;display:block;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;letter-spacing:1px;padding:9px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid #1d2b2d;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(99,181,155,.04)}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:99px;font-size:12px;border:1px solid transparent;white-space:nowrap}
+.tag.ok{background:rgba(99,181,155,.13);color:#8cdcc4;border-color:rgba(99,181,155,.3)}
+.tag.warn{background:rgba(217,180,109,.12);color:#e6c887;border-color:rgba(217,180,109,.3)}
+.tag.err{background:rgba(214,80,60,.14);color:#f09c8e;border-color:rgba(214,80,60,.32)}
+.tag.mute{background:#182527;color:var(--muted);border-color:var(--line)}
+.tag.blue{background:rgba(106,166,216,.13);color:#9dc9ee;border-color:rgba(106,166,216,.3)}
+.muted{color:var(--muted)}.dim{color:var(--dim)}.small{font-size:12px}.mono{font-family:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+.room-card{display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden}
+.room-card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.room-card .name{font-size:17px;font-weight:600;letter-spacing:.5px}
+.room-card .meta{display:flex;flex-wrap:wrap;gap:6px}
+.room-card .addr{background:#0c1415;border:1px dashed var(--line2);border-radius:8px;padding:8px 10px;font-family:"JetBrains Mono",Consolas,monospace;font-size:14px;color:#bfe9dc;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.room-card .acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:2px}
+.room-card .motd{color:var(--muted);font-size:12.5px;line-height:1.65;min-height:20px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.form-grid .full{grid-column:1/-1}
+.inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.toolbar input,.toolbar select{background:#0d1516;border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:8px 11px;outline:none}
+.empty{color:var(--dim);text-align:center;padding:26px 10px;font-size:13px}
+.modal-bg{position:fixed;inset:0;background:rgba(4,8,9,.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.modal{width:min(880px,100%);max-height:86vh;overflow:auto;background:#121c1e;border:1px solid var(--line2);border-radius:16px;padding:20px 22px;box-shadow:var(--shadow)}
+.modal h3{margin:0 0 12px;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+pre.log{background:#0a1112;border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55vh;overflow:auto;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;line-height:1.65;color:#c7d6d2;white-space:pre-wrap;word-break:break-all;margin:0}
+.toast{position:fixed;right:22px;bottom:22px;z-index:200;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.toast div{background:#18282a;border:1px solid var(--line2);border-left:3px solid var(--jade);padding:10px 14px;border-radius:9px;box-shadow:var(--shadow);font-size:13px;max-width:360px;animation:fade .2s}
+.toast div.err{border-left-color:var(--red)}
+.audit-line{padding:8px 10px;border-bottom:1px solid #1c292b;font-size:12.5px;color:#b9c9c5;font-family:"JetBrains Mono",Consolas,monospace;word-break:break-all}
+.audit-line:last-child{border:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chat-list{max-height:430px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.chat-msg{background:#101a1b;border:1px solid #1e2d2f;border-radius:10px;padding:8px 11px}
+.chat-msg .who{color:#8cdcc4;font-size:12px;margin-right:6px}
+.chat-msg .tm{color:var(--dim);font-size:11px}
+code.tpl{display:block;background:#0a1112;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:11.5px;color:#b9c9c5;white-space:pre-wrap;word-break:break-all;max-height:150px;overflow:auto;margin-top:6px}
+</style>
+</head>
+<body>
+
+<!-- ================= 登录 ================= -->
+<div id="login">
+  <div class="login-card">
+    <div class="brand">
+      <div class="seal serif">墨</div>
+      <div><h1 class="serif">山河中枢</h1><small>INKREALM MASTER SERVER</small></div>
+    </div>
+    <p class="desc">墨境大型单机主服务器 · 世界房间调度 / 账号 / 社交 / 更新分发 / 模型工坊<br>请输入管理员账号进入后台。</p>
+    <div class="field"><label>管理员账号</label><input id="lgUser" value="admin" autocomplete="username"></div>
+    <div class="field"><label>管理员密码</label><input id="lgPass" type="password" placeholder="conf/master.properties 中的 admin-password" autocomplete="current-password"></div>
+    <button class="btn primary login-btn" id="lgBtn">进 入 山 河 中 枢</button>
+    <div class="login-err" id="lgErr"></div>
+    <div class="login-hint">首次使用默认账号 <b class="mono">admin / inkrealm-admin</b>，可在 <span class="mono">conf/master.properties</span> 中修改。若主服务器不在 8790 端口，请在下方填写地址。</div>
+    <div class="field" style="margin-top:12px"><label>主服务器地址（可选）</label><input id="lgBase" placeholder="例如 http://192.168.1.10:8790（留空 = 当前地址）"></div>
+  </div>
+</div>
+
+<!-- ================= 主界面 ================= -->
+<div id="app" class="hidden">
+  <aside class="side">
+    <div class="brand">
+      <div class="seal serif">墨</div>
+      <div><h1 class="serif">山河中枢</h1><small>MASTER CONSOLE</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-page="overview" class="on"><span class="ico">◈</span>总览</button>
+      <button data-page="rooms"><span class="ico">⛰</span>世界房间</button>
+      <button data-page="users"><span class="ico">◉</span>玩家账号</button>
+      <button data-page="news"><span class="ico">✦</span>公告与更新</button>
+      <button data-page="resources"><span class="ico">▣</span>资源仓库</button>
+      <button data-page="models"><span class="ico">♞</span>人物模型工坊</button>
+      <button data-page="worlds"><span class="ico">☁</span>云存档</button>
+      <button data-page="leaderboard"><span class="ico">♛</span>排行榜</button>
+      <button data-page="chat"><span class="ico">☰</span>聊天大厅</button>
+      <button data-page="audit"><span class="ico">⏱</span>审计与日志</button>
+    </nav>
+    <div class="side-foot">
+      <div><span class="dot" id="sideDot"></span><span id="sideState">运行中</span></div>
+      <div id="sideVer">InkRealm v1.9.0</div>
+      <div id="sideAddr" class="mono small" style="word-break:break-all"></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div><h2 class="serif" id="pgTitle">总览</h2><div class="sub" id="pgSub">—</div></div>
+      <div class="actions">
+        <button class="btn sm" id="btnRefresh">↻ 刷新</button>
+        <button class="btn sm" id="btnSave">⌁ 落盘保存</button>
+        <button class="btn sm ghost" id="btnLogout">登出</button>
+      </div>
+    </div>
+    <div class="content">
+
+      <!-- 总览 -->
+      <section class="page on" id="pg-overview">
+        <div class="grid g4" style="margin-bottom:16px">
+          <div class="card stat red"><div class="k">在线玩家</div><div class="v" id="stOnline">0</div><div class="d" id="stOnlineSub">世界内 0 人</div><div class="deco">人</div></div>
+          <div class="card stat jade"><div class="k">世界房间</div><div class="v" id="stRooms">0</div><div class="d" id="stRoomsSub">运行中 0 / 0</div><div class="deco">山</div></div>
+          <div class="card stat gold"><div class="k">注册账号</div><div class="v" id="stAccounts">0</div><div class="d" id="stAccSub">模型 0 · 资源 0</div><div class="deco">卷</div></div>
+          <div class="card stat blue"><div class="k">运行时长</div><div class="v" id="stUptime">0h</div><div class="d" id="stUptimeSub">v1.9.0 · 墨韵山河</div><div class="deco">时</div></div>
+        </div>
+        <div class="grid g2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>主机资源 <small id="sysOs">—</small></h3>
+            <div class="meter"><div class="row"><span>CPU 负载</span><b id="mCpu">—</b></div><div class="bar" id="bCpu"><i style="width:0%"></i></div></div>
+            <div class="meter"><div class="row"><span>物理内存</span><b id="mMem">—</b></div><div class="bar" id="bMem"><i style="width:0%"></i></div></div>
+            <div class="meter"><div class="row"><span>数据盘空间</span><b id="mDisk">—</b></div><div class="bar" id="bDisk"><i style="width:0%"></i></div></div>
+            <div class="meter" style="margin-bottom:4px"><div class="row"><span>JVM 堆内存</span><b id="mHeap">—</b></div><div class="bar" id="bHeap"><i style="width:0%"></i></div></div>
+          </div>
+          <div class="card">
+            <h3>实时负载曲线 <small>CPU / 内存（每 5 秒采样）</small></h3>
+            <canvas class="spark" id="spark" width="640" height="148"></canvas>
+            <div class="inline small muted" style="margin-top:8px">
+              <span><span style="display:inline-block;width:10px;height:3px;background:#76cbb1;vertical-align:middle;margin-right:5px"></span>内存占用</span>
+              <span><span style="display:inline-block;width:10px;height:3px;background:#e8735f;vertical-align:middle;margin-right:5px"></span>CPU 负载</span>
+              <span class="dim" id="sparkInfo"></span>
+            </div>
+          </div>
+        </div>
+        <div class="grid g2">
+          <div class="card">
+            <h3>联机地址与端口 <small>把下面的地址发给朋友</small></h3>
+            <div id="ovRooms"></div>
+            <div class="small muted" style="margin-top:10px;line-height:1.8">
+              本机局域网 IP：<span class="mono" id="ovLan">—</span><br>
+              管理后台：<span class="mono" id="ovAdmin">—</span>　·　状态接口：<span class="mono" id="ovApi">—</span>
+            </div>
+          </div>
+          <div class="card">
+            <h3>最近动态 <small>审计事件</small></h3>
+            <div id="ovAudit" style="max-height:240px;overflow:auto"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 世界房间 -->
+      <section class="page" id="pg-rooms">
+        <div class="card" style="margin-bottom:16px">
+          <h3>开启新世界 <small>每个世界是一个独立的世界分片进程，自动分配端口并写入房间列表</small></h3>
+          <div class="form-grid">
+            <div class="field" style="margin:0"><label>世界名称</label><input id="rmName" placeholder="例如 墨境 · 江南烟雨" maxlength="24"></div>
+            <div class="field" style="margin:0"><label>地貌</label><select id="rmType">
+              <option value="shanshui">青绿山水</option><option value="bamboo">墨竹幽林</option><option value="snow">寒江雪岭</option>
+              <option value="islands">云梦群岛</option><option value="ocean">沧浪大洋</option><option value="desert">大漠孤烟</option><option value="jiangnan">江南水乡</option><option value="plateau">云上高原</option><option value="mountains">苍茫山脉</option><option value="plains">阡陌平原</option><option value="basin">栖霞盆地</option>
+            </select></div>
+            <div class="field" style="margin:0"><label>游戏模式</label><select id="rmMode"><option value="creative">创造</option><option value="survival">生存</option></select></div>
+            <div class="field" style="margin:0"><label>世界种子（留空随机）</label><input id="rmSeed" placeholder="随机种子" inputmode="numeric"></div>
+            <div class="field full" style="margin:0"><label>迎宾卷首语</label><input id="rmMotd" placeholder="松风入画，墨起山河。" maxlength="80"></div>
+          </div>
+          <div class="inline" style="margin-top:12px"><label class="small muted"><input type="checkbox" id="rmAuto" checked> 创建后立即启动</label><button class="btn primary" id="rmCreate">＋ 开 卷 新 世 界</button></div>
+        </div>
+        <div id="roomList" class="grid g2"></div>
+      </section>
+
+      <!-- 玩家账号 -->
+      <section class="page" id="pg-users">
+        <div class="card">
+          <div class="toolbar"><input id="usrQ" placeholder="搜索昵称…" style="width:240px"><button class="btn sm" id="usrSearch">搜索</button><span class="dim small">共 <b id="usrCount">0</b> 个账号</span></div>
+          <div style="overflow:auto"><table><thead><tr><th>昵称</th><th>角色</th><th>状态</th><th>注册时间</th><th>最近登录</th><th style="text-align:right">操作</th></tr></thead><tbody id="usrBody"></tbody></table></div>
+        </div>
+      </section>
+
+      <!-- 公告与更新 -->
+      <section class="page" id="pg-news">
+        <div class="grid g2">
+          <div class="card">
+            <h3>发布公告 <small>展示给所有客户端与前台</small></h3>
+            <div class="field"><label>标题</label><input id="anTitle" maxlength="40" placeholder="例如 周末双倍掉落活动"></div>
+            <div class="field"><label>内容</label><textarea id="anText" rows="3" maxlength="600" placeholder="公告正文…"></textarea></div>
+            <div class="inline"><select id="anLevel" style="background:#0d1516;border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:8px 10px"><option value="info">普通</option><option value="hot">火热</option><option value="warn">重要</option></select><label class="small muted"><input type="checkbox" id="anPin"> 置顶</label><button class="btn primary" id="anAdd">发布公告</button></div>
+            <div id="anList" style="margin-top:16px;max-height:330px;overflow:auto"></div>
+          </div>
+          <div class="card">
+            <h3>更新源 <small>客户端 / 启动器检查更新时读取</small></h3>
+            <div class="form-grid">
+              <div class="field" style="margin:0"><label>最新版本号</label><input id="fdVer" placeholder="1.9.0"></div>
+              <div class="field" style="margin:0"><label>安装包大小（字节）</label><input id="fdSize" placeholder="123456789" inputmode="numeric"></div>
+              <div class="field full" style="margin:0"><label>桌面端下载地址</label><input id="fdUrl" placeholder="https://…/InkRealm-1.9.0.zip"></div>
+              <div class="field full" style="margin:0"><label>安卓端下载地址</label><input id="fdApk" placeholder="https://…/InkRealm-1.9.0.apk"></div>
+              <div class="field full" style="margin:0"><label>SHA-256（可选）</label><input id="fdSha" placeholder="校验值"></div>
+              <div class="field full" style="margin:0"><label>更新说明</label><textarea id="fdNotes" rows="3" placeholder="本次更新内容…"></textarea></div>
+            </div>
+            <div class="inline" style="margin-top:12px"><button class="btn primary" id="fdPublish">发布此版本</button><span class="small dim" id="fdNow"></span></div>
+            <div id="fdHist" class="small muted" style="margin-top:12px;line-height:1.8"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 资源仓库 -->
+      <section class="page" id="pg-resources">
+        <div class="card" style="margin-bottom:16px">
+          <h3>上传资源 <small>材质包 / 模组 / 地图 / 启动器皮肤等，单文件上限 32MB</small></h3>
+          <div class="form-grid">
+            <div class="field" style="margin:0"><label>选择文件</label><input type="file" id="rsFile"></div>
+            <div class="field" style="margin:0"><label>资源名称（留空用文件名）</label><input id="rsName" maxlength="80" placeholder="例如 山水材质包 v2"></div>
+            <div class="field full" style="margin:0"><label>简介</label><input id="rsDesc" maxlength="200" placeholder="写给下载者的一句话"></div>
+          </div>
+          <div class="inline" style="margin-top:12px"><button class="btn primary" id="rsUpload">上传到仓库</button><span class="small dim" id="rsState"></span></div>
+        </div>
+        <div class="card"><div style="overflow:auto"><table><thead><tr><th>资源</th><th>大小</th><th>上传者</th><th>时间</th><th>下载</th><th style="text-align:right">操作</th></tr></thead><tbody id="rsBody"></tbody></table></div></div>
+      </section>
+
+      <!-- 人物模型工坊 -->
+      <section class="page" id="pg-models">
+        <div class="grid g2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>上传自定义人物模型 <small>与启动器「导入自定义模型」格式一致</small></h3>
+            <div class="field"><label>作者名（可选）</label><input id="mdAuthor" maxlength="24" placeholder="留空 = 当前管理员"></div>
+            <div class="field"><label>模型简介（可选）</label><input id="mdDesc" maxlength="160" placeholder="例如 白衣剑客，戴斗笠"></div>
+            <div class="field"><label>模型 JSON</label><textarea id="mdJson" rows="9" class="mono" style="font-size:12px" placeholder='{"name":"…","parts":[…]}'></textarea></div>
+            <div class="inline"><button class="btn sm" id="mdTpl">填入示例模板</button><button class="btn primary" id="mdUpload">校验并上传</button><span class="small dim" id="mdState"></span></div>
+          </div>
+          <div class="card">
+            <h3>模型格式说明</h3>
+            <div class="small muted" style="line-height:1.85">
+              · 坐标原点在脚底，+Y 向上，+Z 朝前，+X 为左右；<br>
+              · <b>parts</b> 每项包含：<span class="mono">name</span>、<span class="mono">kind</span>、<span class="mono">pivot[3]</span>、<span class="mono">offset[3]</span>、<span class="mono">size[3]</span>、<span class="mono">color[3]</span>，可选 <span class="mono">swing</span>；<br>
+              · <b>kind</b> 仅支持：<span class="mono">leg_l / leg_r / arm_l / arm_r / body / head</span>（决定行走摆臂的骨骼）；<br>
+              · <b>size</b> 范围 0–6，<b>color</b> 为 0–1 的 RGB，部件数量 1–40；<br>
+              · 玩家在后台或开放接口上传后，下载 <span class="mono">/api/models/{id}/download</span> 得到的 JSON 可直接在启动器人物建模里导入，或在游戏 config/character.json 中启用。
+            </div>
+            <code class="tpl" id="mdTplPreview"></code>
+          </div>
+        </div>
+        <div class="card"><div style="overflow:auto"><table><thead><tr><th>模型</th><th>作者</th><th>部件</th><th>下载</th><th>时间</th><th style="text-align:right">操作</th></tr></thead><tbody id="mdBody"></tbody></table></div></div>
+      </section>
+
+      <!-- 云存档 -->
+      <section class="page" id="pg-worlds">
+        <div class="card"><h3>世界云存档 <small>接口：POST /api/worlds/upload?name=&amp;seed=&amp;worldType=&amp;mode=（gzip 压缩存储）</small></h3>
+        <div style="overflow:auto"><table><thead><tr><th>存档</th><th>所有者</th><th>地貌 / 模式</th><th>原始大小</th><th>下载</th><th>时间</th><th style="text-align:right">操作</th></tr></thead><tbody id="wdBody"></tbody></table></div></div>
+      </section>
+
+      <!-- 排行榜 -->
+      <section class="page" id="pg-leaderboard">
+        <div class="card"><h3>旅人排行榜 <small>由客户端/接入方通过 POST /api/leaderboard/report 上报</small></h3>
+        <div style="overflow:auto"><table><thead><tr><th>名次</th><th>旅人</th><th>游玩时长</th><th>击败</th><th>放置方块</th><th>积分</th><th>更新时间</th></tr></thead><tbody id="lbBody"></tbody></table></div></div>
+      </section>
+
+      <!-- 聊天大厅 -->
+      <section class="page" id="pg-chat">
+        <div class="card">
+          <h3>世界频道 <small>玩家通过 /api/chat 发送的消息会出现在这里</small></h3>
+          <div class="chat-list" id="chatList"></div>
+          <div class="inline" style="margin-top:12px"><input id="chatText" placeholder="以管理员身份发言…" maxlength="300" style="flex:1;min-width:200px;background:#0d1516;border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:10px 12px;outline:none"><button class="btn primary" id="chatSend">发言</button></div>
+        </div>
+      </section>
+
+      <!-- 审计与日志 -->
+      <section class="page" id="pg-audit">
+        <div class="grid g2">
+          <div class="card"><h3>操作审计 <small id="auditCount"></small></h3><div id="auditList" style="max-height:560px;overflow:auto"></div></div>
+          <div class="card"><h3>主服务器运行日志 <small>logs/master.log</small></h3><pre class="log" id="masterLog" style="max-height:560px">加载中…</pre></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div id="modalHost"></div>
+
+<script>
+/* ================= 基础工具 ================= */
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtNum = n => Number(n||0).toLocaleString('zh-CN');
+const fmtBytes = b => { b=Number(b||0); if(b<1024) return b+' B'; const u=['KB','MB','GB','TB']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<3); return b.toFixed(b>=100?0:1)+' '+u[i]; };
+const fmtDur = s => { s=Math.floor(s||0); const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); if(d>0) return d+'天 '+h+'时'; if(h>0) return h+'时 '+m+'分'; if(m>0) return m+'分 '+(s%60)+'秒'; return s+'秒'; };
+const fmtTime = ms => { if(!ms) return '—'; const d=new Date(ms); const p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const fmtAgo = s => { s=Math.floor(s||0); if(s<60) return s+' 秒前'; if(s<3600) return Math.floor(s/60)+' 分钟前'; if(s<86400) return Math.floor(s/3600)+' 小时前'; return Math.floor(s/86400)+' 天前'; };
+function toast(msg, err=false){ const d=document.createElement('div'); if(err) d.className='err'; d.textContent=msg; $('#toast').appendChild(d); setTimeout(()=>{d.style.opacity='0';d.style.transition='.3s';setTimeout(()=>d.remove(),320)}, 3200); }
+
+/* ================= 接口层 ================= */
+let BASE = localStorage.getItem('ink_admin_base') || '';
+if (location.protocol === 'file:') BASE = localStorage.getItem('ink_admin_base') || 'http://127.0.0.1:8790';
+else if (location.protocol.startsWith('http') && !localStorage.getItem('ink_admin_base_explicit')) BASE = '';
+let TOKEN = localStorage.getItem('ink_admin_token') || '';
+const headers = (extra={}) => { const h = Object.assign({}, extra); if (TOKEN) h['Authorization'] = 'Bearer ' + TOKEN; return h; };
+async function api(path, opts={}){
+  const res = await fetch(BASE + path, Object.assign({}, opts, { headers: headers(opts.headers||{}) }));
+  let data = null; const ct = res.headers.get('content-type')||'';
+  if (ct.includes('json')) data = await res.json().catch(()=>null);
+  if (res.status === 401 && !path.startsWith('/api/admin/login')) { showLogin('登录已过期，请重新登录'); throw new Error('unauthorized'); }
+  if (!res.ok || (data && data.ok === false)) { const msg = (data && data.error) || ('请求失败 HTTP ' + res.status); throw new Error(msg); }
+  return data;
+}
+async function apiUpload(path, file){
+  const res = await fetch(BASE + path, { method:'POST', headers: headers({'Content-Type':'application/octet-stream'}), body: file });
+  const data = await res.json().catch(()=>null);
+  if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || ('上传失败 HTTP ' + res.status));
+  return data;
+}
+
+/* ================= 登录 ================= */
+function showLogin(msg){ $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#lgErr').textContent = msg || ''; $('#lgBase').value = localStorage.getItem('ink_admin_base') || ''; }
+async function doLogin(){
+  const user = $('#lgUser').value.trim(), pass = $('#lgPass').value, base = $('#lgBase').value.trim().replace(/\/+$/,'');
+  $('#lgErr').textContent = '';
+  if (base) { BASE = base; localStorage.setItem('ink_admin_base', base); localStorage.setItem('ink_admin_base_explicit','1'); }
+  else { localStorage.removeItem('ink_admin_base'); localStorage.removeItem('ink_admin_base_explicit'); if (location.protocol.startsWith('http')) BASE = ''; }
+  try {
+    const res = await fetch(BASE + '/api/admin/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({user, password: pass}) });
+    const data = await res.json().catch(()=>null);
+    if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || '登录失败');
+    TOKEN = data.token; localStorage.setItem('ink_admin_token', TOKEN);
+    enterApp();
+  } catch(e){ $('#lgErr').textContent = e.message; }
+}
+$('#lgBtn').onclick = doLogin;
+$('#lgPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+$('#btnLogout').onclick = async () => { try { await api('/api/admin/login', {method:'GET'}).catch(()=>{}); } catch(e){} TOKEN=''; localStorage.removeItem('ink_admin_token'); showLogin(''); };
+function enterApp(){ $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#sideAddr').textContent = (BASE || location.origin); switchPage(curPage || 'overview'); startPolling(); }
+
+/* ================= 导航 ================= */
+const TITLES = {overview:['总览','主机状态、在线数据与联机地址'],rooms:['世界房间','开卷新世界、启停与重启世界分片'],users:['玩家账号','注册账号、封禁与管理员任命'],news:['公告与更新','发布公告、维护客户端更新源'],resources:['资源仓库','上传与分发材质包、模组与文件'],models:['人物模型工坊','托管玩家上传的自定义人物建模'],worlds:['云存档','世界存档云端备份与下载'],leaderboard:['排行榜','旅人游玩数据榜单'],chat:['聊天大厅','世界频道消息与管理'],audit:['审计与日志','管理员操作审计与主服务器日志']};
+let curPage = 'overview';
+function switchPage(page){
+  curPage = page;
+  $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.page === page));
+  $$('.page').forEach(p => p.classList.toggle('on', p.id === 'pg-' + page));
+  $('#pgTitle').textContent = TITLES[page][0]; $('#pgSub').textContent = TITLES[page][1];
+  loadPage(page).catch(e => { if (e.message !== 'unauthorized') toast(e.message, true); });
+}
+$$('#nav button').forEach(b => b.onclick = () => switchPage(b.dataset.page));
+$('#btnRefresh').onclick = () => { loadPage(curPage).catch(e => toast(e.message, true)); toast('已刷新'); };
+$('#btnSave').onclick = async () => { try { await api('/api/admin/save', {method:'POST'}); toast('数据已落盘保存'); } catch(e){ toast(e.message, true); } };
+
+async function loadPage(page){
+  if (page === 'overview') await loadOverview();
+  else if (page === 'rooms') await loadRooms();
+  else if (page === 'users') await loadUsers();
+  else if (page === 'news') await loadNews();
+  else if (page === 'resources') await loadResources();
+  else if (page === 'models') await loadModels();
+  else if (page === 'worlds') await loadWorlds();
+  else if (page === 'leaderboard') await loadLeaderboard();
+  else if (page === 'chat') await loadChat();
+  else if (page === 'audit') await loadAudit();
+}
+
+/* ================= 轮询 ================= */
+let pollTimer = null, sparkCpu = [], sparkMem = [], lastBase = '';
+function startPolling(){
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (document.hidden || !TOKEN) return;
+    if (curPage === 'overview') { try { await loadOverview(); } catch(e){} }
+    else if (curPage === 'rooms') { try { await loadRooms(true); } catch(e){} }
+    else if (curPage === 'chat') { try { await loadChat(); } catch(e){} }
+  }, 5000);
+}
+
+/* ================= 总览 ================= */
+async function loadOverview(){
+  const d = await api('/api/admin/overview');
+  const c = d.counts;
+  $('#stOnline').textContent = c.onlinePlayers; $('#stOnlineSub').textContent = '世界内 ' + c.roomPlayers + ' 人';
+  $('#stRooms').textContent = c.roomsRunning; $('#stRoomsSub').textContent = '运行中 ' + c.roomsRunning + ' / ' + c.rooms + ' 个世界';
+  $('#stAccounts').textContent = c.accounts; $('#stAccSub').textContent = `模型 ${c.models} · 资源 ${c.resources} · 存档 ${c.worlds}`;
+  $('#stUptime').textContent = fmtDur(d.uptime); $('#stUptimeSub').textContent = 'v' + d.version + ' · ' + d.name;
+  $('#sideVer').textContent = 'InkRealm v' + d.version;
+  $('#sysOs').textContent = d.os + ' · ' + d.cores + ' 核 · Java ' + d.java;
+  const cpu = d.cpuLoad < 0 ? 0 : d.cpuLoad, memP = d.memTotal > 0 ? (d.memTotal - d.memFree) / d.memTotal : 0;
+  const diskP = d.diskTotal > 0 ? (d.diskTotal - d.diskFree) / d.diskTotal : 0, heapP = d.heapMax > 0 ? d.heapUsed / d.heapMax : 0;
+  $('#mCpu').textContent = `${(cpu*100).toFixed(0)}%`; $('#mMem').textContent = `${fmtBytes(d.memTotal-d.memFree)} / ${fmtBytes(d.memTotal)}`; $('#mDisk').textContent = `${fmtBytes(d.diskTotal-d.diskFree)} / ${fmtBytes(d.diskTotal)}`; $('#mHeap').textContent = `${fmtBytes(d.heapUsed)} / ${fmtBytes(d.heapMax)}`;
+  applyMeters(cpu, memP, diskP, heapP);
+  sparkCpu.push(cpu * 100); sparkMem.push(memP * 100); if (sparkCpu.length > 48) { sparkCpu.shift(); sparkMem.shift(); }
+  drawSpark(); $('#sparkInfo').textContent = `采样 ${sparkCpu.length} 次 · 最新 CPU ${(cpu*100).toFixed(0)}% / 内存 ${(memP*100).toFixed(0)}%`;
+  $('#ovLan').textContent = (d.lanAddresses && d.lanAddresses.length) ? d.lanAddresses.join(' / ') + ':' + d.httpPort : '127.0.0.1:' + d.httpPort;
+  const origin = BASE || location.origin;
+  $('#ovAdmin').textContent = origin + '/admin'; $('#ovApi').textContent = origin + '/api/status'; $('#sideAddr').textContent = origin;
+  // rooms quick list
+  const rooms = await api('/api/rooms?all=1');
+  $('#ovRooms').innerHTML = rooms.rooms.map(r => `<div class="room-card card" style="padding:12px 14px;margin-bottom:10px">
+      <div class="top"><div><div class="name" style="font-size:15px">${esc(r.name)} <span class="tag mute">${esc(r.worldName)}</span></div>
+      <div class="small dim" style="margin-top:3px">${esc(r.motd||'—')}</div></div>${statusTag(r.status)}</div>
+      <div class="addr"><span>${esc(r.address)}</span><button class="btn sm" onclick="copyText('${esc(r.address)}')">复制</button></div>
+      <div class="small muted">在线 ${r.online} 人 · 端口 ${r.port} · 状态接口 ${r.httpPort} · ${esc(r.mode==='survival'?'生存':'创造')}</div></div>`).join('') || '<div class="empty">还没有世界房间</div>';
+  const au = await api('/api/admin/audit?limit=14');
+  $('#ovAudit').innerHTML = au.items.map(l => `<div class="audit-line">${esc(l)}</div>`).join('') || '<div class="empty">暂无记录</div>';
+}
+function applyMeters(pcpu, pmem, pdisk, pheap){
+  const set = (id, p) => { const el = $('#'+id); el.firstElementChild.style.width = Math.min(100, Math.max(0, p*100)).toFixed(1) + '%'; el.classList.toggle('warn', p>=0.6&&p<0.85); el.classList.toggle('hot', p>=0.85); };
+  set('bCpu', pcpu); set('bMem', pmem); set('bDisk', pdisk); set('bHeap', pheap);
+}
+function drawSpark(){
+  const cv = $('#spark'); if (!cv) return; const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = '#1f2e30'; ctx.lineWidth = 1;
+  for (let i=0;i<=4;i++){ const y = 8 + i*(H-16)/4; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  const plot = (arr, color, fill) => {
+    if (arr.length < 2) return; const n = arr.length;
+    ctx.beginPath(); arr.forEach((v,i)=>{ const x = i*(W)/(Math.max(1, 47)); const y = H - 8 - Math.min(100,v)/100*(H-16); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    if (fill){ ctx.lineTo((n-1)*(W)/(Math.max(1,47)), H-8); ctx.lineTo(0,H-8); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+  };
+  plot(sparkMem, '#76cbb1', 'rgba(99,181,155,.10)'); plot(sparkCpu, '#e8735f', 'rgba(232,115,95,.08)');
+}
+
+/* ================= 世界房间 ================= */
+let roomCache = [];
+async function loadRooms(quiet=false){
+  const d = await api('/api/rooms?all=1'); roomCache = d.rooms;
+  $('#roomList').innerHTML = roomCache.map(r => {
+    const st = r.status;
+    const canStart = st==='stopped' || st==='error';
+    return `<div class="card room-card">
+      <div class="top"><div><div class="name">${esc(r.name)}</div><div class="small muted" style="margin-top:4px">${esc(r.worldName)} · ${r.mode==='survival'?'生存模式':'创造模式'} · 种子 ${r.seed}</div></div>${statusTag(st)}</div>
+      <div class="meta"><span class="tag mute">房主 ${esc(r.owner)}</span><span class="tag blue">在线 ${r.online} 人</span>${st==='running'?`<span class="tag mute">已运行 ${fmtDur(r.uptimeSeconds)}</span>`:''}${r.lastError?`<span class="tag err">${esc(r.lastError)}</span>`:''}</div>
+      <div class="addr"><span>${esc(r.address)}</span><button class="btn sm" onclick="copyText('${esc(r.address)}')">复制联机地址</button></div>
+      <div class="motd">${esc(r.motd||'（未设置卷首语）')}</div>
+      <div class="small dim">端口 ${r.port} · 状态端口 ${r.httpPort} · 单世界上限 ${r.maxPlayers} 人 · 累计加入 ${r.joins} 次</div>
+      <div class="acts">
+        ${canStart?`<button class="btn sm ok" onclick="roomAct('${r.id}','start')">▶ 启动</button>`:''}
+        ${st==='running'||st==='starting'?`<button class="btn sm danger" onclick="roomAct('${r.id}','stop')">■ 停止</button><button class="btn sm" onclick="roomAct('${r.id}','restart')">↻ 重启</button>`:''}
+        <button class="btn sm" onclick="showRoomLog('${r.id}')">日志</button>
+        <button class="btn sm danger" onclick="roomDelete('${r.id}','${esc(r.name)}')">销毁世界</button>
+      </div>
+      ${r.players && r.players.length ? `<div class="small muted">世界内玩家：${r.players.map(esc).join('、')}</div>` : ''}
+    </div>`;
+  }).join('') || '<div class="empty">还没有世界，点击上方开启第一个世界吧</div>';
+  if (quiet) return;
+  const st = await api('/api/server');
+  $('#pgSub').textContent = `已开放 ${roomCache.length} 个世界 · 端口池 ${st.roomPortStart} ~ ${st.roomPortStart + st.roomMax - 1} · 当前对外地址 ${st.publicHost==='auto'?'自动识别':st.publicHost}`;
+}
+function statusTag(s){
+  if (s==='running') return '<span class="tag ok">● 运行中</span>';
+  if (s==='starting') return '<span class="tag warn">◌ 启动中</span>';
+  if (s==='stopping') return '<span class="tag warn">◌ 停止中</span>';
+  if (s==='error') return '<span class="tag err">✕ 异常</span>';
+  return '<span class="tag mute">○ 已停止</span>';
+}
+async function roomAct(id, act){
+  try {
+    const res = await fetch(BASE + '/api/rooms/' + id + '/' + act, { method:'POST', headers: headers({'Content-Type':'application/json'}), body:'{}' });
+    const data = await res.json().catch(()=>null);
+    if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || '操作失败');
+    toast(act==='start'?'已发送启动指令':act==='stop'?'已停止世界':'已重启世界');
+    setTimeout(()=>loadRooms().catch(()=>{}), 1200);
+  } catch(e){ toast(e.message, true); }
+}
+async function roomDelete(id, name){
+  if (!confirm(`确定销毁世界「${name}」吗？\n世界存档目录将一并删除，且不可恢复！`)) return;
+  try { await api('/api/rooms/' + id, {method:'DELETE'}); toast('世界已销毁'); loadRooms(); } catch(e){ toast(e.message, true); }
+}
+async function showRoomLog(id){
+  try {
+    const d = await api('/api/admin/rooms/' + id + '/logs');
+    openModal(`世界日志 · ${id}`, `<pre class="log">${esc(d.log || '（暂无日志）')}</pre>`);
+  } catch(e){ toast(e.message, true); }
+}
+$('#rmCreate').onclick = async () => {
+  const body = { name: $('#rmName').value.trim(), worldType: $('#rmType').value, mode: $('#rmMode').value, motd: $('#rmMotd').value.trim(), autoStart: $('#rmAuto').checked, start: $('#rmAuto').checked };
+  const sd = $('#rmSeed').value.trim(); if (sd) body.seed = parseInt(sd,10) || sd;
+  try { const d = await api('/api/rooms', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)}); toast('新世界「' + d.room.name + '」已开启：' + d.room.address); $('#rmName').value=''; $('#rmSeed').value=''; $('#rmMotd').value=''; loadRooms(); } catch(e){ toast(e.message, true); }
+};
+
+/* ================= 玩家账号 ================= */
+async function loadUsers(){
+  const q = encodeURIComponent($('#usrQ').value.trim());
+  const d = await api('/api/admin/users?q=' + q);
+  $('#usrCount').textContent = d.users.length;
+  $('#usrBody').innerHTML = d.users.map(u => `<tr>
+    <td><b>${esc(u.name)}</b> ${u.online?'<span class="tag ok">在线</span>':''}</td>
+    <td>${u.role==='admin'?'<span class="tag warn">管理员</span>':'<span class="tag mute">旅人</span>'}</td>
+    <td>${u.banned?'<span class="tag err">已封禁</span> <span class="small dim">'+esc(u.reason||'')+'</span>':'<span class="tag ok">正常</span>'}</td>
+    <td class="small muted">${fmtTime(u.created)}</td><td class="small muted">${fmtTime(u.lastLogin)}</td>
+    <td style="text-align:right;white-space:nowrap">
+      ${u.banned?`<button class="btn sm ok" onclick="userBan('${esc(u.name)}',false)">解封</button>`:`<button class="btn sm danger" onclick="userBan('${esc(u.name)}',true)">封禁</button>`}
+      ${u.role==='admin'?`<button class="btn sm" onclick="userRole('${esc(u.name)}','user')">取消管理员</button>`:`<button class="btn sm" onclick="userRole('${esc(u.name)}','admin')">设为管理员</button>`}
+    </td></tr>`).join('') || '<tr><td colspan="6" class="empty">没有匹配的账号</td></tr>';
+}
+$('#usrSearch').onclick = () => loadUsers().catch(e=>toast(e.message,true));
+$('#usrQ').addEventListener('keydown', e=>{ if(e.key==='Enter') loadUsers().catch(e=>toast(e.message,true)); });
+async function userBan(name, banned){
+  let reason = ''; if (banned){ reason = prompt('封禁原因（可选）：', ''); if (reason===null) return; }
+  try { await api('/api/admin/users/' + encodeURIComponent(name) + '/ban', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({banned, reason: reason||''})}); toast(banned?'已封禁 '+name:'已解封 '+name); loadUsers(); } catch(e){ toast(e.message, true); }
+}
+async function userRole(name, role){
+  if (!confirm(`确定将 ${name} 的角色设为「${role==='admin'?'管理员':'普通旅人'}」吗？`)) return;
+  try { await api('/api/admin/users/' + encodeURIComponent(name) + '/role', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({role})}); toast('角色已更新'); loadUsers(); } catch(e){ toast(e.message, true); }
+}
+
+/* ================= 公告与更新 ================= */
+async function loadNews(){
+  const [an, fd] = await Promise.all([api('/api/announcements'), api('/api/admin/feed')]);
+  const items = an.items;
+  $('#anList').innerHTML = items.map(a => `<div class="chat-msg"><div style="display:flex;justify-content:space-between;gap:8px"><b>${a.pinned?'📌 ':''}${esc(a.title)} ${a.level==='hot'?'<span class="tag err">火热</span>':a.level==='warn'?'<span class="tag warn">重要</span>':''}</b><span class="tm">${fmtTime(a.ts)} · ${esc(a.author)} <button class="btn sm danger" onclick="annDelete('${esc(a.id)}')">删除</button></span></div><div class="small muted" style="margin-top:5px;line-height:1.7;white-space:pre-wrap">${esc(a.text)}</div></div>`).join('') || '<div class="empty">暂无公告</div>';
+  const f = fd.feed;
+  $('#fdVer').value = f.version||''; $('#fdUrl').value = f.downloadUrl||''; $('#fdApk').value = f.apkUrl||''; $('#fdSha').value = f.sha256||''; $('#fdNotes').value = f.notes||''; $('#fdSize').value = f.size||'';
+  $('#fdNow').textContent = `当前线上版本 v${f.version} · 发布于 ${fmtTime(f.publishedAt)}`;
+  const hist = f.history||[];
+  $('#fdHist').innerHTML = hist.length ? '<b>历史版本：</b><br>' + hist.slice().reverse().map(h => `v${esc(h.version)} · ${fmtTime(h.publishedAt)}`).join('<br>') : '<span class="dim">暂无历史版本</span>';
+}
+$('#anAdd').onclick = async () => {
+  const body = {title:$('#anTitle').value.trim(), text:$('#anText').value.trim(), level:$('#anLevel').value, pinned:$('#anPin').checked};
+  if (!body.title || !body.text) return toast('标题和内容不能为空', true);
+  try { await api('/api/admin/announcements', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)}); toast('公告已发布'); $('#anTitle').value=''; $('#anText').value=''; $('#anPin').checked=false; loadNews(); } catch(e){ toast(e.message, true); }
+};
+async function annDelete(id){ if(!confirm('删除这条公告？')) return; try { await api('/api/admin/announcements/' + encodeURIComponent(id), {method:'DELETE'}); toast('已删除'); loadNews(); } catch(e){ toast(e.message, true); } }
+$('#fdPublish').onclick = async () => {
+  const body = { version:$('#fdVer').value.trim(), notes:$('#fdNotes').value.trim(), downloadUrl:$('#fdUrl').value.trim(), apkUrl:$('#fdApk').value.trim(), sha256:$('#fdSha').value.trim(), size: parseInt($('#fdSize').value.trim()||'0',10)||0 };
+  if (!/^\d+\.\d+(\.\d+)?$/.test(body.version)) return toast('版本号格式应类似 1.5.0', true);
+  try { await api('/api/admin/feed', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)}); toast('更新源已发布 v' + body.version); loadNews(); } catch(e){ toast(e.message, true); }
+};
+
+/* ================= 资源仓库 ================= */
+async function loadResources(){
+  const d = await api('/api/resources');
+  $('#rsBody').innerHTML = d.items.map(r => `<tr>
+    <td><b>${esc(r.name)}</b><div class="small dim">${esc(r.desc||'')}</div><div class="small mono dim">${esc(r.id)} · ${esc((r.sha256||'').slice(0,16))}…</div></td>
+    <td class="mono">${fmtBytes(r.size)}</td><td>${esc(r.uploader)}</td><td class="small muted">${fmtTime(r.ts)}</td><td>${r.downloads}</td>
+    <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="${BASE + r.downloadUrl}" target="_blank">下载</a> <button class="btn sm danger" onclick="resDelete('${esc(r.id)}')">删除</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">仓库还是空的，上传第一个资源吧</td></tr>';
+}
+$('#rsUpload').onclick = async () => {
+  const f = $('#rsFile').files[0]; if (!f) return toast('请先选择文件', true);
+  const name = $('#rsName').value.trim() || f.name; const desc = $('#rsDesc').value.trim();
+  $('#rsState').textContent = '上传中… ' + fmtBytes(f.size);
+  try { const d = await apiUpload('/api/resources/upload?name=' + encodeURIComponent(name) + '&desc=' + encodeURIComponent(desc), f); $('#rsState').textContent = '上传成功：' + d.item.id; toast('资源已上传'); $('#rsFile').value=''; $('#rsName').value=''; $('#rsDesc').value=''; loadResources(); } catch(e){ $('#rsState').textContent=''; toast(e.message, true); }
+};
+async function resDelete(id){ if(!confirm('删除该资源？')) return; try { await api('/api/resources/' + id, {method:'DELETE'}); toast('已删除'); loadResources(); } catch(e){ toast(e.message, true); } }
+
+/* ================= 人物模型工坊 ================= */
+const MODEL_TPL = {name:"示例 · 白衣剑客", parts:[
+ {name:"左腿",kind:"leg_l",pivot:[-0.13,0.74,0],offset:[0,-0.37,0],size:[0.23,0.74,0.25],color:[0.20,0.22,0.26]},
+ {name:"右腿",kind:"leg_r",pivot:[0.13,0.74,0],offset:[0,-0.37,0],size:[0.23,0.74,0.25],color:[0.20,0.22,0.26]},
+ {name:"白衣",kind:"body",pivot:[0,1.06,0],offset:[0,0.04,0],size:[0.52,0.70,0.31],color:[0.90,0.91,0.93]},
+ {name:"左臂",kind:"arm_l",pivot:[-0.36,1.36,0],offset:[0,-0.30,0],size:[0.20,0.62,0.23],color:[0.82,0.84,0.88]},
+ {name:"右臂",kind:"arm_r",pivot:[0.36,1.36,0],offset:[0,-0.30,0],size:[0.20,0.62,0.23],color:[0.82,0.84,0.88]},
+ {name:"头",kind:"head",pivot:[0,1.62,0],offset:[0,0.19,0],size:[0.42,0.42,0.42],color:[0.89,0.84,0.75]},
+ {name:"发冠",kind:"head",pivot:[0,1.86,0],offset:[0,0.08,0],size:[0.30,0.20,0.30],color:[0.10,0.11,0.13]}
+]};
+$('#mdTplPreview').textContent = JSON.stringify(MODEL_TPL, null, 2);
+$('#mdTpl').onclick = () => { $('#mdJson').value = JSON.stringify(MODEL_TPL, null, 2); };
+async function loadModels(){
+  const d = await api('/api/models');
+  $('#mdBody').innerHTML = d.items.map(m => `<tr>
+    <td><b>${esc(m.name)}</b><div class="small dim">${esc(m.desc||'—')}</div><div class="small mono dim">${esc(m.id)} · ${fmtBytes(m.size)}</div></td>
+    <td>${esc(m.author)}</td><td>${m.parts} 个</td><td>${m.downloads}</td><td class="small muted">${fmtTime(m.ts)}</td>
+    <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="${BASE + m.downloadUrl}" target="_blank">下载 JSON</a> <button class="btn sm danger" onclick="mdDelete('${esc(m.id)}')">删除</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">还没有玩家上传模型</td></tr>';
+}
+$('#mdUpload').onclick = async () => {
+  let obj; try { obj = JSON.parse($('#mdJson').value); } catch(e){ return toast('JSON 解析失败：' + e.message, true); }
+  const qy = '?author=' + encodeURIComponent($('#mdAuthor').value.trim()) + '&desc=' + encodeURIComponent($('#mdDesc').value.trim());
+  try {
+    const res = await fetch(BASE + '/api/models' + qy, { method:'POST', headers: headers({'Content-Type':'application/json'}), body: JSON.stringify(obj) });
+    const data = await res.json().catch(()=>null);
+    if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || '上传失败');
+    toast('模型「' + data.item.name + '」已入库：' + data.item.id); $('#mdState').textContent = '已上传 ' + data.item.id; $('#mdJson').value=''; loadModels();
+  } catch(e){ toast(e.message, true); }
+};
+async function mdDelete(id){ if(!confirm('删除这个模型？')) return; try { await api('/api/models/' + id, {method:'DELETE'}); toast('已删除'); loadModels(); } catch(e){ toast(e.message, true); } }
+
+/* ================= 云存档 ================= */
+async function loadWorlds(){
+  const d = await api('/api/worlds');
+  $('#wdBody').innerHTML = d.items.map(w => `<tr>
+    <td><b>${esc(w.name)}</b><div class="small mono dim">${esc(w.id)} · 种子 ${w.seed}</div></td><td>${esc(w.owner)}</td>
+    <td>${esc(w.worldName)} / ${w.mode==='survival'?'生存':'创造'}</td><td class="mono">${fmtBytes(w.size)}</td><td>${w.downloads}</td>
+    <td class="small muted">${fmtTime(w.ts)}</td>
+    <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="${BASE + w.downloadUrl}" target="_blank">下载</a> <button class="btn sm danger" onclick="wdDelete('${esc(w.id)}')">删除</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">暂无云存档</td></tr>';
+}
+async function wdDelete(id){ if(!confirm('删除该云存档？')) return; try { await api('/api/worlds/' + id, {method:'DELETE'}); toast('已删除'); loadWorlds(); } catch(e){ toast(e.message, true); } }
+
+/* ================= 排行榜 ================= */
+async function loadLeaderboard(){
+  const d = await api('/api/leaderboard?limit=100');
+  $('#lbBody').innerHTML = d.items.map(r => `<tr><td><b>${r.rank<=3?['🥇','🥈','🥉'][r.rank-1]:'#'+r.rank}</b></td><td><b>${esc(r.name)}</b></td><td>${fmtDur(r.playtime)}</td><td>${fmtNum(r.kills)}</td><td>${fmtNum(r.blocks)}</td><td style="color:var(--gold)"><b>${fmtNum(Math.round(r.score))}</b></td><td class="small muted">${fmtTime(r.updatedAt)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">暂无上榜记录</td></tr>';
+}
+
+/* ================= 聊天大厅 ================= */
+async function loadChat(){
+  const d = await api('/api/chat?limit=120');
+  const box = $('#chatList'); const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.innerHTML = d.messages.map(m => `<div class="chat-msg"><span class="who">${esc(m.from)}</span>${m.room?`<span class="tag mute" style="margin-right:6px">${esc(m.room)}</span>`:''}<span class="tm">${fmtTime(m.ts)}</span><div style="margin-top:4px;line-height:1.6">${esc(m.text)}</div></div>`).join('') || '<div class="empty">还没有人发言</div>';
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+$('#chatSend').onclick = async () => {
+  const text = $('#chatText').value.trim(); if (!text) return;
+  try { await api('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})}); $('#chatText').value=''; loadChat(); } catch(e){ toast(e.message, true); }
+};
+$('#chatText').addEventListener('keydown', e => { if (e.key==='Enter') $('#chatSend').click(); });
+
+/* ================= 审计与日志 ================= */
+async function loadAudit(){
+  const [au, ml] = await Promise.all([api('/api/admin/audit?limit=300'), api('/api/admin/masterlog?lines=200')]);
+  $('#auditCount').textContent = '最新 ' + au.items.length + ' 条';
+  $('#auditList').innerHTML = au.items.map(l => `<div class="audit-line">${esc(l)}</div>`).join('') || '<div class="empty">暂无审计记录</div>';
+  $('#masterLog').textContent = ml.log || '（暂无日志）';
+}
+
+/* ================= 通用组件 ================= */
+function copyText(t){ if (navigator.clipboard) navigator.clipboard.writeText(t).then(()=>toast('已复制：' + t)).catch(()=>fallbackCopy(t)); else fallbackCopy(t); }
+function fallbackCopy(t){ const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); try{document.execCommand('copy');toast('已复制：'+t);}catch(e){toast('复制失败',true);} ta.remove(); }
+function openModal(title, html){
+  $('#modalHost').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>${esc(title)}<button class="btn sm" onclick="closeModal()">关闭</button></h3>${html}</div></div>`;
+}
+function closeModal(){ $('#modalHost').innerHTML=''; }
+
+/* ================= 启动 ================= */
+window.addEventListener('load', async () => {
+  const params = new URLSearchParams(location.search);
+  if (params.get('base')) { BASE = params.get('base'); localStorage.setItem('ink_admin_base', BASE); localStorage.setItem('ink_admin_base_explicit','1'); }
+  if (TOKEN) {
+    try {
+      const r = await fetch(BASE + '/api/auth/me', { headers: headers() });
+      const d = await r.json().catch(()=>null);
+      if (r.ok && d && d.admin) { enterApp(); return; }
+    } catch(e){}
+    TOKEN=''; localStorage.removeItem('ink_admin_token');
+  }
+  showLogin('');
+});
+</script>
+</body>
+</html>

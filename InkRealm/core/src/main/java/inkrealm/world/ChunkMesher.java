@@ -1,0 +1,203 @@
+package inkrealm.world;
+
+import java.util.Arrays;
+
+/** Builds culled, ambient-occluded vertex arrays. Thread-safe: works only on snapshots. */
+public final class ChunkMesher {
+    public static final int FLOATS_PER_VERTEX = 9; // pos3, uv2, color4 (rgb shade, a emission)
+    private static final int SNAP = 18;
+
+    // Face order: +X, -X, +Y, -Y, +Z, -Z
+    private static final int[] NX = { 1, -1, 0, 0, 0, 0};
+    private static final int[] NY = { 0, 0, 1, -1, 0, 0};
+    private static final int[] NZ = { 0, 0, 0, 0, 1, -1};
+    private static final int[] UX = { 0, 0, 1, 1, 1, -1};
+    private static final int[] UY = { 0, 0, 0, 0, 0, 0};
+    private static final int[] UZ = {-1, 1, 0, 0, 0, 0};
+    private static final int[] VX = { 0, 0, 0, 0, 0, 0};
+    private static final int[] VY = { 1, 1, 0, 0, 1, 1};
+    private static final int[] VZ = { 0, 0, -1, 1, 0, 0};
+    private static final int[] BX = { 1, 0, 0, 0, 0, 1};
+    private static final int[] BY = { 0, 0, 1, 0, 0, 0};
+    private static final int[] BZ = { 1, 0, 1, 0, 1, 0};
+    private static final float[] SHADE = { 0.86f, 0.72f, 1.0f, 0.56f, 0.92f, 0.78f};
+    private static final int[] VA = {-1, 1, 1, -1};
+    private static final int[] VB = {-1, -1, 1, 1};
+    private static final float[] AO = {0.50f, 0.68f, 0.84f, 1.0f};
+    private static final int[] QUAD = {0, 1, 2, 2, 3, 0};
+
+    public static final class MeshData {
+        public final int cx, cz, version;
+        public final float[] opaque, water;
+        public MeshData(int cx, int cz, int version, float[] opaque, float[] water) {
+            this.cx = cx; this.cz = cz; this.version = version; this.opaque = opaque; this.water = water;
+        }
+    }
+
+    private static final class Builder {
+        float[] a = new float[4096 * 9];
+        int n = 0; // floats used
+        void ensure(int more) {
+            if (n + more > a.length) a = Arrays.copyOf(a, Math.max(a.length * 2, n + more));
+        }
+        int vertex(float x, float y, float z, float u, float v, float r, float g, float b, float e) {
+            ensure(FLOATS_PER_VERTEX);
+            a[n++] = x; a[n++] = y; a[n++] = z; a[n++] = u; a[n++] = v;
+            a[n++] = r; a[n++] = g; a[n++] = b; a[n++] = e;
+            return n;
+        }
+        float[] trim() { return n == 0 ? null : Arrays.copyOf(a, n); }
+    }
+
+    private ChunkMesher() {}
+
+    private static int snapAt(short[] snap, int x, int yi, int z) {
+        if (yi < 0 || yi >= Chunk.SY) return 0;
+        if (x < -1 || x > 16 || z < -1 || z > 16) return 0;
+        return snap[(yi * SNAP + (z + 1)) * SNAP + (x + 1)] & 0xFFFF;
+    }
+
+    private static boolean occl(short[] snap, int x, int yi, int z) {
+        return Blocks.isOpaque(snapAt(snap, x, yi, z));
+    }
+
+    /** snap must be 18 x SY x 18 (16-bit ids), ordered (yi * 18 + (z+1)) * 18 + (x+1). */
+    public static MeshData build(short[] snap, int cx, int cz, int version) {
+        Builder op = new Builder();
+        Builder wa = new Builder();
+        final float worldOx = cx * Chunk.SX, worldOz = cz * Chunk.SZ;
+        final float txt = 1f / Blocks.ATLAS_COLS;
+        final float tvt = 1f / Blocks.ATLAS_ROWS;
+        final float inset = 0.0012f;
+
+        for (int yi = 0; yi < Chunk.SY; yi++) {
+            final int y = yi + Chunk.MIN_Y;
+            for (int z = 0; z < Chunk.SZ; z++) {
+                for (int x = 0; x < Chunk.SX; x++) {
+                    int id = snapAt(snap, x, yi, z);
+                    if (id == 0) continue;
+                    BlockDef def = Blocks.def(id);
+                    if (def == null) continue;
+                    if (def.liquid) {
+                        for (int f = 0; f < 6; f++) {
+                            int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
+                            int nb = snapAt(snap, nx, nyi, nz);
+                            if (nb != 0) continue; // water only shows against air
+                            emitWater(wa, def, x, y, z, f, txt, tvt, inset, worldOx, worldOz);
+                        }
+                        continue;
+                    }
+                    if (id >= Blocks.WHEAT_0 && id <= Blocks.POTATO_2) {
+                        // 1.7.0 crops render as two crossed cut-out planes
+                        emitCross(op, def, x, y, z, txt, tvt, inset, worldOx, worldOz);
+                        continue;
+                    }
+                    // Fast path: deeply buried solid stone (the 300-block bedrock column) emits no faces at all.
+                    if (Blocks.isOpaque(id)
+                            && Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
+                            && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
+                            && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1))) continue;
+                    float vary = 0.94f + 0.06f * Noise.hash2(x + cx * 16, z + cz * 16 + y * 131, id * 17 + 5);
+                    for (int f = 0; f < 6; f++) {
+                        int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
+                        int nb = snapAt(snap, nx, nyi, nz);
+                        if (Blocks.isOpaque(nb)) continue;
+                        int tile = def.tileForFace(f);
+                        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+                        float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
+                        float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
+                        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+                        float baseX = x + BX[f], baseY = y + BY[f], baseZ = z + BZ[f];
+                        float shade = SHADE[f];
+                        float em = def.luminance;
+                        for (int q = 0; q < 6; q++) {
+                            int vi = QUAD[q];
+                            int a = VA[vi], b = VB[vi];
+                            float ao = 1f;
+                            if (em < 0.5f) {
+                                int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
+                                boolean s1 = occl(snap, nx + a * ux, nyi + a * uy, nz + a * uz);
+                                boolean s2 = occl(snap, nx + b * vx, nyi + b * vy, nz + b * vz);
+                                boolean c = occl(snap, nx + a * ux + b * vx, nyi + a * uy + b * vy, nz + a * uz + b * vz);
+                                int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
+                                ao = AO[lvl];
+                            }
+                            float vx = baseX + (vi == 0 || vi == 3 ? 0 : (vi == 1 || vi == 2 ? 1 : 0));
+                            // compute offsets cleanly from a,b: offset along u when a>0, along v when b>0
+                            float px = baseX + (a > 0 ? uxFor(f) : 0) + (b > 0 ? vxFor(f) : 0);
+                            float py = baseY + (a > 0 ? uyFor(f) : 0) + (b > 0 ? vyFor(f) : 0);
+                            float pz = baseZ + (a > 0 ? uzFor(f) : 0) + (b > 0 ? vzFor(f) : 0);
+                            float s = shade * vary * ao;
+                            if (em >= 0.5f) s = 1f;
+                            op.vertex(px + worldOx, py, pz + worldOz, uvs[vi * 2], uvs[vi * 2 + 1],
+                                    s, s, s, em);
+                        }
+                    }
+                }
+            }
+        }
+        return new MeshData(cx, cz, version, op.trim(), wa.trim());
+    }
+
+    private static int uxFor(int f) { return UX[f]; }
+    private static int uyFor(int f) { return UY[f]; }
+    private static int uzFor(int f) { return UZ[f]; }
+    private static int vxFor(int f) { return VX[f]; }
+    private static int vyFor(int f) { return VY[f]; }
+    private static int vzFor(int f) { return VZ[f]; }
+
+    /** Two crossed quads (double-sided) for cut-out crop sprites; uses the block's top tile. */
+    private static void emitCross(Builder op, BlockDef def, int x, int y, int z,
+                                  float txt, float tvt, float inset, float worldOx, float worldOz) {
+        int tile = def.topTile;
+        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+        float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
+        float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
+        float a0 = 0.08f, a1 = 0.92f, b0 = 0.08f, b1 = 0.92f;
+        float h = 1.0f;
+        float shade = 0.95f;
+        float[][] planes = {
+                {a0, b0, a1, b1}, {a1, b0, a0, b1}
+        };
+        for (float[] pl : planes) {
+            float x0 = x + pl[0] + worldOx, z0 = z + pl[1] + worldOz;
+            float x1 = x + pl[2] + worldOx, z1 = z + pl[3] + worldOz;
+            // front
+            op.vertex(x0, y, z0, u0, vb, shade, shade, shade, 0f);
+            op.vertex(x1, y, z1, u1, vb, shade, shade, shade, 0f);
+            op.vertex(x1, y + h, z1, u1, vt, shade, shade, shade, 0f);
+            op.vertex(x0, y, z0, u0, vb, shade, shade, shade, 0f);
+            op.vertex(x1, y + h, z1, u1, vt, shade, shade, shade, 0f);
+            op.vertex(x0, y + h, z0, u0, vt, shade, shade, shade, 0f);
+            // back
+            op.vertex(x1, y, z1, u1, vb, shade, shade, shade, 0f);
+            op.vertex(x0, y, z0, u0, vb, shade, shade, shade, 0f);
+            op.vertex(x0, y + h, z0, u0, vt, shade, shade, shade, 0f);
+            op.vertex(x1, y, z1, u1, vb, shade, shade, shade, 0f);
+            op.vertex(x0, y + h, z0, u0, vt, shade, shade, shade, 0f);
+            op.vertex(x1, y + h, z1, u1, vt, shade, shade, shade, 0f);
+        }
+    }
+
+    private static void emitWater(Builder wa, BlockDef def, int x, int y, int z, int f,
+                                  float txt, float tvt, float inset, float worldOx, float worldOz) {
+        int tile = def.tileForFace(f);
+        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+        float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
+        float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
+        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+        int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
+        float shade = SHADE[f];
+        float lower = 0.14f;
+        for (int q = 0; q < 6; q++) {
+            int vi = QUAD[q];
+            int a = VA[vi], b = VB[vi];
+            float px = x + BX[f] + (a > 0 ? ux : 0) + (b > 0 ? vx : 0);
+            float py = y + BY[f] + (a > 0 ? uy : 0) + (b > 0 ? vy : 0);
+            float pz = z + BZ[f] + (a > 0 ? uz : 0) + (b > 0 ? vz : 0);
+            // Trim the top surface of water so shorelines look calm and layers read clearly.
+            if (py >= y + 1) py -= lower;
+            wa.vertex(px + worldOx, py, pz + worldOz, uvs[vi * 2], uvs[vi * 2 + 1], shade, shade, shade, 0f);
+        }
+    }
+}

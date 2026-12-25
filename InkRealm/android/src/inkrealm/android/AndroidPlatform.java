@@ -1,0 +1,166 @@
+package inkrealm.android;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.AssetManager;
+import android.view.WindowManager;
+import android.widget.Toast;
+import com.badlogic.gdx.files.FileHandle;
+import inkrealm.core.Platform;
+import inkrealm.core.VoiceService;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.Properties;
+
+/**
+ * Android implementation of the shared Platform interface.
+ * All writable data (saves, accounts, settings, logs, mods) lives in the app's private files directory; bundled
+ * mods/content are seeded there once on first launch from APK assets/bundled.
+ */
+public class AndroidPlatform implements Platform {
+    private final Activity activity;
+    private final Context appContext;
+    private final File home;
+    private String appVersion = "1.9.0";
+
+    public AndroidPlatform(Activity activity) {
+        this.activity = activity;
+        this.appContext = activity.getApplicationContext();
+        this.home = appContext.getFilesDir();
+        for (String d : new String[]{"mods", "config", "saves", "content", "logs", "server-data"}) {
+            File dir = new File(home, d);
+            if (!dir.exists()) dir.mkdirs();
+        }
+        loadVersion();
+        seedBundled();
+    }
+
+    private void loadVersion() {
+        try {
+            Properties p = new Properties();
+            InputStream in = appContext.getAssets().open("version.properties");
+            p.load(in);
+            in.close();
+            String v = p.getProperty("version", "").trim();
+            if (!v.isEmpty()) appVersion = v;
+        } catch (Throwable ignored) {}
+    }
+
+    private void seedBundled() {
+        copyAssetDir("bundled/mods", new File(home, "mods"));
+        copyAssetDir("bundled/content", new File(home, "content"));
+    }
+
+    private void copyAssetDir(String assetDir, File destDir) {
+        AssetManager am = appContext.getAssets();
+        try {
+            String[] names = am.list(assetDir);
+            if (names == null) return;
+            if (!destDir.exists()) destDir.mkdirs();
+            for (String name : names) {
+                String localName = name;
+                if ("mods".equals(destDir.getName())) {
+                    if ("songfeng.jar".equals(name)) localName = "松风雅集.jar";
+                    else if ("zhuyue.jar".equals(name)) localName = "竹月园林.jar";
+                }
+                File out = new File(destDir, localName);
+                if (out.exists() && out.length() > 0) continue; // never overwrite player data / mod state
+                InputStream in = null;
+                OutputStream os = null;
+                try {
+                    in = am.open(assetDir + "/" + name);
+                    os = new FileOutputStream(out);
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                } catch (IOException ignored) {
+                } finally {
+                    try { if (in != null) in.close(); } catch (Exception ignored) {}
+                    try { if (os != null) os.close(); } catch (Exception ignored) {}
+                }
+            }
+        } catch (IOException ignored) {}
+    }
+
+    public void immersive() {
+        try {
+            activity.getWindow().getDecorView().setSystemUiVisibility(
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override public boolean isMobile() { return true; }
+
+    @Override public FileHandle dataFile(String relativePath) { return new FileHandle(new File(home, relativePath)); }
+
+    @Override public VoiceService createVoiceService() { return new AndroidVoiceService(activity, appContext); }
+
+    @Override public FileHandle pickModFile() { return null; }
+
+    @Override public void openFolder(FileHandle dir) {
+        // Sandboxed app-private storage is not browsable by a system file manager; show its path instead.
+        toast("模组目录：" + new File(home, "mods").getAbsolutePath());
+    }
+
+    @Override public boolean startLocalServer(int port) { return false; }
+
+    @Override public boolean isLocalServerRunning(int port) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress("127.0.0.1", port), 220);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try { s.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override public void shareText(final String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("墨境", text));
+        } catch (Throwable ignored) {}
+        toast("已复制：" + text);
+    }
+
+    private void toast(final String msg) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    @Override public void setKeepScreenOn(final boolean on) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (on) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    @Override public void setFullscreen(boolean on) { if (on) immersive(); }
+
+    @Override public void setDisplay(int mode, int w, int h) { immersive(); }
+
+    @Override public String getAppVersion() { return appVersion; }
+
+    @Override public String getHomePath() { return home.getAbsolutePath(); }
+}

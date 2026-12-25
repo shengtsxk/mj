@@ -1,0 +1,34 @@
+# ---- 构建产物与本地缓存（不入库）----
+**/target/
+*.class
+dist/
+
+# InkRealm 构建/测试产物
+InkRealm/android/build/
+InkRealm/android/InkRealm.apk
+InkRealm/android/assets/
+InkRealm/_dev/release/
+InkRealm/_dev/shots/
+InkRealm/_dev/logs/
+InkRealm/_dev/home/
+InkRealm/_dev/home_l4j/
+InkRealm/_dev/auto-home/
+InkRealm/_dev/deploy-test/
+InkRealm/_dev/server-data/
+InkRealm/_dev/*.pid
+InkRealm/x86-24_r08.zip
+InkRealm/dl2.done
+
+# 墨境主服务器 本地运行产物
+墨境主服务器/runtime/
+墨境主服务器/runtime-win/
+墨境主服务器/logs/
+墨境主服务器/data/*
+!墨境主服务器/data/feed.json
+墨境主服务器/build/
+墨境主服务器/lib/inkrealm-core-*.jar
+墨境主服务器/InkMaster.jar
+墨境主服务器/InkServer.jar
+
+.DS_Store
+Thumbs.db

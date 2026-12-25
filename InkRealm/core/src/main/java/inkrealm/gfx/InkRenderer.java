@@ -1,0 +1,1276 @@
+package inkrealm.gfx;
+
+import com.badlogic.gdx.Application;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.Vector4;
+import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.Disposable;
+import inkrealm.core.InkFiles;
+import inkrealm.entity.CharacterModel;
+import inkrealm.entity.Mob;
+import inkrealm.entity.RemotePlayer;
+import inkrealm.world.BlockDef;
+import inkrealm.world.BlockHit;
+import inkrealm.world.Blocks;
+import inkrealm.world.Chunk;
+import inkrealm.world.World;
+
+/** Renders the voxel scene into an off-screen FBO and applies the ink-wash + ray-traced post pass. */
+public class InkRenderer implements Disposable {
+    private static final int GL_DEPTH_COMPONENT24 = 0x81A6;
+    private static final int[] NX = { 1, -1, 0, 0, 0, 0};
+    private static final int[] NY = { 0, 0, 1, -1, 0, 0};
+    private static final int[] NZ = { 0, 0, 0, 0, 1, -1};
+    private static final float[] SHADE = { 0.88f, 0.74f, 1.0f, 0.58f, 0.93f, 0.80f};
+    private static final float[] FACE_U = { -1, -1, 1, 1, 1, -1};
+    private static final float[] FACE_V = { -1, 1, 1, -1, -1, 1};
+    // unit cube (centered at origin, extent 0.5) faces in CCW order: +X, -X, +Y, -Y, +Z, -Z
+    private static final float[][][] CUBE_FACES = {
+            {{0.5f,-0.5f,0.5f},{0.5f,-0.5f,-0.5f},{0.5f,0.5f,-0.5f},{0.5f,0.5f,0.5f}},
+            {{-0.5f,-0.5f,-0.5f},{-0.5f,-0.5f,0.5f},{-0.5f,0.5f,0.5f},{-0.5f,0.5f,-0.5f}},
+            {{-0.5f,0.5f,0.5f},{0.5f,0.5f,0.5f},{0.5f,0.5f,-0.5f},{-0.5f,0.5f,-0.5f}},
+            {{-0.5f,-0.5f,-0.5f},{0.5f,-0.5f,-0.5f},{0.5f,-0.5f,0.5f},{-0.5f,-0.5f,0.5f}},
+            {{-0.5f,-0.5f,0.5f},{0.5f,-0.5f,0.5f},{0.5f,0.5f,0.5f},{-0.5f,0.5f,0.5f}},
+            {{0.5f,-0.5f,-0.5f},{-0.5f,-0.5f,-0.5f},{-0.5f,0.5f,-0.5f},{0.5f,0.5f,-0.5f}}
+    };
+
+    private final Texture atlas;
+    private Texture moonTex;
+    private boolean moonTried;
+    private final ShaderProgram worldShader, waterShader, spriteShader, skyShader, postShader;
+    private final Mesh fsQuad, unitCube;
+    private final ShapeRenderer shapeRenderer;
+    private final Particles particles = new Particles();
+
+    private int fbo = 0, colorTex = 0, depthTex = 0, fboW = 0, fboH = 0;
+    private boolean fboComplete = false;
+    public boolean rtSupported = true;
+
+    // hand block cube
+    private Mesh handMesh;
+    private int handBlockId = -1;
+    private float[] handData;
+
+    private final Matrix4 invProjView = new Matrix4();
+    private final Matrix4 invProj = new Matrix4();
+    private final Matrix4 handMatrix = new Matrix4();
+    private final Matrix4 partMatrix = new Matrix4();
+    private final Matrix4 prevViewProj = new Matrix4();
+    private boolean hasPrevViewProj = false;
+    private final Vector3 fgFar = new Vector3(), fgPrev = new Vector3(), fgCur = new Vector3();
+    private final Vector4 clipTmp = new Vector4();
+    private final Vector3 sunView = new Vector3();
+    private final Array<Chunk> visible = new Array<Chunk>();
+    private final Array<Chunk> waterChunks = new Array<Chunk>();
+
+    private static final class Env {
+        final Vector3 sunDir = new Vector3();
+        final Vector3 moonDir = new Vector3();
+        final Vector3 light = new Vector3();
+        final Vector3 fog = new Vector3();
+        final Vector3 sunColor = new Vector3();
+        final Vector3 seasonTint = new Vector3(1f, 1f, 1f);
+        float day01, sunFactor, skyDayParam, fogDensity, sunVisible, dusk, night;
+        // smoothed weather / sky parameters
+        float cloud, precip, snow, thunder, fogAmt, wet, lightning;
+        float targetCloud, targetPrecip, targetSnow, targetThunder, targetFog, targetWet;
+        float windAngle, windStrength, moonPhase;
+        boolean envInit;
+        final Vector2 sunUV = new Vector2();
+    }
+    private final Env env = new Env();
+
+    // ---- nearby lantern point lights (updated a few times per second, uploaded as shader uniform arrays)
+    private static final int MAX_LIGHTS = 6;
+    private final float[] lightPos = new float[MAX_LIGHTS * 3];
+    private final float[] lightCol = new float[MAX_LIGHTS * 3];
+    private final float[] lightRad = new float[MAX_LIGHTS];
+    private final int[] lightIds = new int[MAX_LIGHTS];
+    private int lightCount = 0;
+    private float lightAccum = 1f;
+    private float lightLastX = Float.NaN, lightLastY, lightLastZ;
+
+    public InkRenderer(Texture atlas) {
+        this.atlas = atlas;
+        worldShader = Shaders.compile(Shaders.WORLD_VERT, Shaders.WORLD_FRAG, "world");
+        waterShader = Shaders.compile(Shaders.WATER_VERT, Shaders.WATER_FRAG, "water");
+        spriteShader = Shaders.compile(Shaders.SPRITE_VERT, Shaders.SPRITE_FRAG, "sprite3d");
+        skyShader = Shaders.compile(Shaders.SKY_VERT, Shaders.SKY_FRAG, "sky");
+        postShader = Shaders.compile(Shaders.POST_VERT, Shaders.POST_FRAG, "post");
+
+        fsQuad = new Mesh(false, 6, 0, new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"));
+        fsQuad.setVertices(new float[]{ -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 });
+
+        // unit textured cube used for remote players (paper tile tinted via u_tint)
+        float[] cube = new float[6 * 6 * 9];
+        int n = 0;
+        int paperTile = 32;
+        float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
+        int col = paperTile % Blocks.ATLAS_COLS, row = paperTile / Blocks.ATLAS_COLS;
+        float u0 = col * tx, u1 = (col + 1) * tx, vt = row * ty, vb = (row + 1) * ty;
+        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+        int[] quad = {0, 1, 2, 2, 3, 0};
+        for (int f = 0; f < 6; f++) {
+            for (int q = 0; q < 6; q++) {
+                int vi = quad[q];
+                cube[n++] = CUBE_FACES[f][vi][0];
+                cube[n++] = CUBE_FACES[f][vi][1];
+                cube[n++] = CUBE_FACES[f][vi][2];
+                cube[n++] = uvs[vi * 2];
+                cube[n++] = uvs[vi * 2 + 1];
+                float s = SHADE[f];
+                cube[n++] = s; cube[n++] = s; cube[n++] = s; cube[n++] = 0f;
+            }
+        }
+        unitCube = new Mesh(false, 36, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
+                new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+        unitCube.setVertices(cube);
+        shapeRenderer = new ShapeRenderer();
+    }
+
+    public Particles particles() { return particles; }
+
+    private void ensureFbo(int w, int h) {
+        w = Math.max(64, w); h = Math.max(64, h);
+        if (fbo != 0 && w == fboW && h == fboH) return;
+        disposeFbo();
+        fboW = w; fboH = h;
+        GL20 gl = Gdx.gl;
+        boolean desktop = Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop || Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.HeadlessDesktop || Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL;
+        try {
+            colorTex = gl.glGenTexture();
+            gl.glBindTexture(GL20.GL_TEXTURE_2D, colorTex);
+            gl.glTexImage2D(GL20.GL_TEXTURE_2D, 0, GL20.GL_RGBA, w, h, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_LINEAR);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_LINEAR);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_S, GL20.GL_CLAMP_TO_EDGE);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_T, GL20.GL_CLAMP_TO_EDGE);
+
+            depthTex = gl.glGenTexture();
+            gl.glBindTexture(GL20.GL_TEXTURE_2D, depthTex);
+            // GLES 2.0 requires internalformat == format for depth textures (GL_DEPTH_COMPONENT); a sized
+            // internalformat such as GL_DEPTH_COMPONENT16 is rejected with GL_INVALID_VALUE on strict ES2 drivers.
+            int internal = desktop ? GL_DEPTH_COMPONENT24 : GL20.GL_DEPTH_COMPONENT;
+            int type = desktop ? GL20.GL_UNSIGNED_INT : GL20.GL_UNSIGNED_SHORT;
+            gl.glTexImage2D(GL20.GL_TEXTURE_2D, 0, internal, w, h, 0, GL20.GL_DEPTH_COMPONENT, type, null);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_NEAREST);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_NEAREST);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_S, GL20.GL_CLAMP_TO_EDGE);
+            gl.glTexParameterf(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_T, GL20.GL_CLAMP_TO_EDGE);
+
+            fbo = gl.glGenFramebuffer();
+            gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, fbo);
+            gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_COLOR_ATTACHMENT0, GL20.GL_TEXTURE_2D, colorTex, 0);
+            gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_DEPTH_ATTACHMENT, GL20.GL_TEXTURE_2D, depthTex, 0);
+            int status = gl.glCheckFramebufferStatus(GL20.GL_FRAMEBUFFER);
+            fboComplete = status == GL20.GL_FRAMEBUFFER_COMPLETE;
+            if (!fboComplete) {
+                Gdx.app.error("InkRealm", "FBO incomplete: 0x" + Integer.toHexString(status));
+            }
+            gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
+            gl.glBindTexture(GL20.GL_TEXTURE_2D, 0);
+        } catch (Throwable t) {
+            Gdx.app.error("InkRealm", "FBO creation failed: " + t);
+            fboComplete = false;
+        }
+    }
+
+    private void disposeFbo() {
+        if (Gdx.gl == null) return;
+        if (fbo != 0) { Gdx.gl.glDeleteFramebuffer(fbo); fbo = 0; }
+        if (colorTex != 0) { Gdx.gl.glDeleteTexture(colorTex); colorTex = 0; }
+        if (depthTex != 0) { Gdx.gl.glDeleteTexture(depthTex); depthTex = 0; }
+        fboComplete = false;
+    }
+
+    public void resize() { if (fbo != 0) { disposeFbo(); fboW = fboH = 0; } }
+    
+
+    private static float smoothstep(float a, float b, float x) {
+        float t = MathUtils.clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private static final float fract(float x) { return x - (float) Math.floor(x); }
+
+    private void computeEnv(float timeOfDay, PerspectiveCamera cam, RenderOptions opt) {
+        float dt = MathUtils.clamp(opt.deltaSeconds, 0f, 0.1f);
+        boolean snap = !env.envInit;
+        env.envInit = true;
+        env.targetCloud = MathUtils.clamp(opt.cloud, 0f, 1f);
+        env.targetPrecip = MathUtils.clamp(opt.precipitation, 0f, 1f);
+        env.targetSnow = MathUtils.clamp(opt.snowfall, 0f, 1f);
+        env.targetThunder = MathUtils.clamp(opt.thunder, 0f, 1f);
+        env.targetFog = MathUtils.clamp(opt.weatherFog, 0f, 1f);
+        env.targetWet = MathUtils.clamp(opt.wet, 0f, 1f);
+        if (snap) {
+            env.cloud = env.targetCloud; env.precip = env.targetPrecip; env.snow = env.targetSnow;
+            env.thunder = env.targetThunder; env.fogAmt = env.targetFog; env.wet = env.targetWet;
+            env.windAngle = opt.windAngle; env.windStrength = opt.windStrength;
+            env.moonPhase = opt.moonPhase;
+            env.lightning = 0f;
+        } else {
+            float k = 1f - (float) Math.exp(-dt * 1.1f);
+            if (Math.abs(env.targetCloud - env.cloud) > 0.35f) k = 1f - (float) Math.exp(-dt * 3.2f);
+            env.cloud += (env.targetCloud - env.cloud) * k;
+            env.precip += (env.targetPrecip - env.precip) * k;
+            env.snow += (env.targetSnow - env.snow) * k;
+            env.thunder += (env.targetThunder - env.thunder) * k;
+            env.fogAmt += (env.targetFog - env.fogAmt) * k;
+            env.wet += (env.targetWet - env.wet) * k;
+            env.windAngle += (opt.windAngle - env.windAngle) * Math.min(1f, k * 0.8f);
+            env.windStrength += (opt.windStrength - env.windStrength) * k;
+            env.moonPhase = opt.moonPhase;
+        }
+
+        // deterministic lightning strikes during thunderstorms
+        float flash = 0f;
+        if (env.thunder > 0.05f) {
+            float slotF = opt.timeSeconds * 0.85f;
+            int slot = (int) Math.floor(slotF);
+            float rnd = fract((float) Math.sin(slot * 12.9898f + 4.1f) * 43758.5453f);
+            if (rnd > 0.72f) {
+                float ph = slotF - slot;
+                float envlp = (float) Math.exp(-ph * 6.5) * (0.55f + 0.45f * Math.abs((float) Math.sin(ph * 28f + rnd * 9f)));
+                flash = env.thunder * envlp;
+            }
+        }
+        env.lightning = flash;
+
+        // seasonal color grade
+        int season = MathUtils.clamp(opt.season, 0, 3);
+        switch (season) {
+            case 0: env.seasonTint.set(0.99f, 1.015f, 0.98f); break;   // spring: fresh green
+            case 1: env.seasonTint.set(1.03f, 1.012f, 0.95f); break;   // summer: warm & bright
+            case 2: env.seasonTint.set(1.05f, 0.982f, 0.90f); break;   // autumn: amber
+            default: env.seasonTint.set(0.925f, 0.985f, 1.05f); break; // winter: cool blue
+        }
+
+        // seasonal solar declination (summer sun rides higher, winter lower & shorter day)
+        float theta = (timeOfDay - 0.25f) * MathUtils.PI2;
+        float decl = (float) Math.sin(MathUtils.PI2 * (opt.dayOfYear - 80f) / 365f);
+        float sy = (float) (Math.sin(theta) * (0.86f + 0.15f * decl));
+        float cx = (float) Math.cos(theta);
+        env.sunDir.set(cx * 0.78f, sy, 0.34f + 0.30f * cx + 0.10f * decl).nor();
+        env.moonDir.set(-env.sunDir.x * 0.95f, -env.sunDir.y, -env.sunDir.z * 0.92f + 0.12f * Math.abs(cx)).nor();
+
+        float geoDay = smoothstep(-0.10f, 0.30f, env.sunDir.y);
+        float dusk = MathUtils.clamp(1f - Math.abs(env.sunDir.y) * 2.3f, 0f, 1f) * smoothstep(-0.22f, 0.05f, env.sunDir.y);
+        float weatherDim = 1f - 0.24f * env.cloud - 0.08f * env.precip - 0.06f * env.snow - 0.04f * env.fogAmt;
+        weatherDim = Math.max(0.55f, weatherDim);
+        float day01 = geoDay * weatherDim;
+        env.day01 = day01;
+        env.dusk = dusk * (1f - env.cloud * 0.4f);
+        env.night = 1f - geoDay;
+        env.skyDayParam = 0.05f + 0.44f * geoDay;
+
+        float lr = MathUtils.lerp(0.40f, MathUtils.lerp(1.08f, 1.12f, dusk * 0.50f), day01);
+        float lg = MathUtils.lerp(0.46f, MathUtils.lerp(1.06f, 0.96f, dusk * 0.50f), day01);
+        float lb = MathUtils.lerp(0.66f, MathUtils.lerp(1.02f, 0.86f, dusk * 0.50f), day01);
+        float stormK = 1f - 0.16f * env.thunder;
+        env.light.set(lr * env.seasonTint.x * stormK, lg * env.seasonTint.y * stormK, lb * env.seasonTint.z * stormK);
+        env.light.x += 0.50f * flash; env.light.y += 0.58f * flash; env.light.z += 0.78f * flash;
+
+        float fr = MathUtils.lerp(0.08f, MathUtils.lerp(0.56f, 0.92f, dusk * 0.65f), geoDay);
+        float fg = MathUtils.lerp(0.11f, MathUtils.lerp(0.76f, 0.72f, dusk * 0.65f), geoDay);
+        float fb = MathUtils.lerp(0.19f, MathUtils.lerp(0.94f, 0.54f, dusk * 0.65f), geoDay);
+        float greyK = MathUtils.clamp(env.cloud * 0.42f + env.precip * 0.20f + env.fogAmt * 0.50f + env.snow * 0.12f, 0f, 0.80f);
+        float gr = MathUtils.lerp(0.10f, 0.66f, geoDay), gg = MathUtils.lerp(0.13f, 0.72f, geoDay), gb = MathUtils.lerp(0.19f, 0.80f, geoDay);
+        fr = MathUtils.lerp(fr, gr, greyK); fg = MathUtils.lerp(fg, gg, greyK); fb = MathUtils.lerp(fb, gb, greyK);
+        env.fog.set(fr * MathUtils.lerp(1f, env.seasonTint.x, 0.5f), fg * MathUtils.lerp(1f, env.seasonTint.y, 0.5f), fb * MathUtils.lerp(1f, env.seasonTint.z, 0.5f));
+        env.fog.x += 0.12f * flash; env.fog.y += 0.14f * flash; env.fog.z += 0.18f * flash;
+
+        // 1.9.0: 远处不再起雾——基础雾密度降到原来的 1/15，只在浓雾/暴雨天保留少量空气透视
+        env.fogDensity = (0.055f / Math.max(36f, opt.viewDistance * 16f))
+                * (1f + 0.45f * env.cloud + 0.80f * env.precip + 0.60f * env.snow + 2.2f * env.fogAmt) + env.fogAmt * 0.0012f;
+        env.sunColor.set(MathUtils.lerp(0.85f, 1.0f, dusk), MathUtils.lerp(0.40f, 0.72f, dusk), MathUtils.lerp(0.24f, 0.42f, dusk));
+        env.sunColor.set(env.sunColor.x * MathUtils.lerp(1f, env.seasonTint.x, 0.3f),
+                env.sunColor.y * MathUtils.lerp(1f, env.seasonTint.y, 0.3f),
+                env.sunColor.z * MathUtils.lerp(1f, env.seasonTint.z, 0.3f));
+        env.sunFactor = smoothstep(-0.04f, 0.08f, env.sunDir.y) * geoDay
+                * (1f - 0.86f * env.cloud) * (1f - 0.35f * env.precip) * (1f - 0.40f * env.snow) * (1f - 0.5f * env.fogAmt);
+        env.sunFactor = MathUtils.clamp(env.sunFactor, 0f, 1f);
+
+        // sun position in view space & screen space for ray-traced shadows and god rays
+        float[] v = cam.view.val;
+        float sx = env.sunDir.x, sy2 = env.sunDir.y, sz = env.sunDir.z;
+        sunView.set(v[Matrix4.M00] * sx + v[Matrix4.M01] * sy2 + v[Matrix4.M02] * sz,
+                v[Matrix4.M10] * sx + v[Matrix4.M11] * sy2 + v[Matrix4.M12] * sz,
+                v[Matrix4.M20] * sx + v[Matrix4.M21] * sy2 + v[Matrix4.M22] * sz).nor();
+        Vector3 farPoint = new Vector3(cam.position).add(env.sunDir.x * 500f, env.sunDir.y * 500f, env.sunDir.z * 500f);
+        clipTmp.set(farPoint.x, farPoint.y, farPoint.z, 1f);
+        float[] pm = cam.combined.val;
+        float cw = pm[Matrix4.M03] * clipTmp.x + pm[Matrix4.M13] * clipTmp.y + pm[Matrix4.M23] * clipTmp.z + pm[Matrix4.M33] * clipTmp.w;
+        float cxp = pm[Matrix4.M00] * clipTmp.x + pm[Matrix4.M10] * clipTmp.y + pm[Matrix4.M20] * clipTmp.z + pm[Matrix4.M30] * clipTmp.w;
+        float cyp = pm[Matrix4.M01] * clipTmp.x + pm[Matrix4.M11] * clipTmp.y + pm[Matrix4.M21] * clipTmp.z + pm[Matrix4.M31] * clipTmp.w;
+        env.sunVisible = 0f;
+        if (cw > 0.01f) {
+            float ux = (cxp / cw) * 0.5f + 0.5f, uy = (cyp / cw) * 0.5f + 0.5f;
+            env.sunUV.set(ux, uy);
+            if (ux > -0.15f && ux < 1.15f && uy > -0.15f && uy < 1.15f) env.sunVisible = env.sunFactor;
+        }
+    }
+
+    private void refreshLights(World world, Vector3 camPos, float dt) {
+        lightAccum += Math.min(0.12f, Math.max(0f, dt));
+        boolean moved = Float.isNaN(lightLastX) || Math.abs(camPos.x - lightLastX) > 2.5f || Math.abs(camPos.y - lightLastY) > 2.5f || Math.abs(camPos.z - lightLastZ) > 2.5f;
+        if (lightAccum < 0.28f && !moved) return;
+        lightAccum = 0f;
+        lightLastX = camPos.x; lightLastY = camPos.y; lightLastZ = camPos.z;
+        float[] bestD = new float[MAX_LIGHTS]; int[] bestX = new int[MAX_LIGHTS], bestY = new int[MAX_LIGHTS], bestZ = new int[MAX_LIGHTS], bestId = new int[MAX_LIGHTS];
+        int count = 0;
+        for (int i = 0; i < MAX_LIGHTS; i++) bestD[i] = Float.MAX_VALUE;
+        int ccx = ((int) Math.floor(camPos.x)) >> 4, ccz = ((int) Math.floor(camPos.z)) >> 4;
+        int y0 = Math.max(Chunk.MIN_Y + 1, (int) Math.floor(camPos.y) - 12), y1 = Math.min(Chunk.MAX_Y - 1, (int) Math.floor(camPos.y) + 12);
+        int cxp = (int) Math.floor(camPos.x), czp = (int) Math.floor(camPos.z);
+        for (int dcx = -2; dcx <= 2; dcx++) {
+            for (int dcz = -2; dcz <= 2; dcz++) {
+                Chunk c = world.getChunk(ccx + dcx, ccz + dcz);
+                if (c == null || !c.generated) continue;
+                int bx = c.cx << 4, bz = c.cz << 4;
+                for (int lz = 0; lz < 16; lz++) {
+                    int wz = bz + lz;
+                    for (int lx = 0; lx < 16; lx++) {
+                        int wx = bx + lx;
+                        int ddx = wx - cxp, ddz = wz - czp;
+                        if (ddx * ddx + ddz * ddz > 24 * 24) continue;
+                        for (int y = y0; y <= y1; y++) {
+                            int id = c.get(lx, y, lz);
+                            if (id == 0) continue;
+                            BlockDef def = Blocks.def(id);
+                            if (def == null || def.luminance <= 0.5f) continue;
+                            float ex = wx + 0.5f - camPos.x, ey = y + 0.5f - camPos.y, ez = wz + 0.5f - camPos.z;
+                            float d2 = ex * ex + ey * ey + ez * ez;
+                            if (d2 > 26f * 26f) continue;
+                            if (d2 < bestD[MAX_LIGHTS - 1]) {
+                                int slot = MAX_LIGHTS - 1;
+                                while (slot > 0 && d2 < bestD[slot - 1]) {
+                                    bestD[slot] = bestD[slot - 1]; bestX[slot] = bestX[slot - 1]; bestY[slot] = bestY[slot - 1]; bestZ[slot] = bestZ[slot - 1]; bestId[slot] = bestId[slot - 1];
+                                    slot--;
+                                }
+                                bestD[slot] = d2; bestX[slot] = wx; bestY[slot] = y; bestZ[slot] = wz; bestId[slot] = id;
+                                if (count < MAX_LIGHTS) count++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lightCount = count;
+        for (int i = 0; i < count; i++) {
+            BlockDef def = Blocks.def(bestId[i]);
+            boolean cool = def != null && (def.name.contains("月") || def.key.toLowerCase().contains("moon") || def.key.toLowerCase().contains("bamboo"));
+            float lum = def == null ? 1f : def.luminance;
+            float inten = (0.80f + lum * 0.62f) * (0.58f + 0.62f * env.night);
+            lightPos[i * 3] = bestX[i] + 0.5f; lightPos[i * 3 + 1] = bestY[i] + 0.5f; lightPos[i * 3 + 2] = bestZ[i] + 0.5f;
+            if (cool) { lightCol[i * 3] = 0.66f * inten; lightCol[i * 3 + 1] = 0.82f * inten; lightCol[i * 3 + 2] = 1.02f * inten; }
+            else { lightCol[i * 3] = 1.00f * inten; lightCol[i * 3 + 1] = 0.60f * inten; lightCol[i * 3 + 2] = 0.28f * inten; }
+            lightRad[i] = 8.5f + lum * 4.5f;
+        }
+    }
+
+    private void setLightUniforms(ShaderProgram sh) {
+        sh.setUniformf("u_lnum", (float) lightCount);
+        if (lightCount > 0) {
+            sh.setUniform3fv("u_lpos", lightPos, 0, lightCount * 3);
+            sh.setUniform3fv("u_lcol", lightCol, 0, lightCount * 3);
+            sh.setUniform1fv("u_lrad", lightRad, 0, lightCount);
+        }
+    }
+
+    public void render(World world, PerspectiveCamera cam, RenderOptions opt) {
+        int backW = Gdx.graphics.getWidth(), backH = Gdx.graphics.getHeight();
+        float scale = MathUtils.clamp(opt.renderScale, 0.4f, 1f);
+        ensureFbo((int) (backW * scale), (int) (backH * scale));
+        GL20 gl = Gdx.gl;
+        cam.update();
+        computeEnv(opt.timeOfDay, cam, opt);
+
+        if (!fboComplete) {
+            gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
+            gl.glViewport(0, 0, backW, backH);
+            gl.glClearColor(env.fog.x, env.fog.y, env.fog.z, 1);
+            gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+            return;
+        }
+
+        gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, fbo);
+        gl.glViewport(0, 0, fboW, fboH);
+        gl.glDisable(GL20.GL_SCISSOR_TEST);
+        gl.glDepthMask(true);
+        gl.glDisable(GL20.GL_BLEND);
+        gl.glDisable(GL20.GL_CULL_FACE);
+        gl.glClearColor(env.fog.x, env.fog.y, env.fog.z, 1f);
+        gl.glClearDepthf(1f);
+        gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+        gl.glActiveTexture(GL20.GL_TEXTURE0);
+        atlas.bind(0);
+
+        // ---- sky dome (fullscreen ray reconstruction)
+        invProjView.set(cam.combined).inv();
+        gl.glDisable(GL20.GL_DEPTH_TEST);
+        gl.glDepthMask(false);
+        skyShader.begin();
+        if (!moonTried) {
+            moonTried = true;
+            try {
+                moonTex = new Texture(InkFiles.asset("ui/moon.png"));
+                moonTex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+                moonTex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+            } catch (Throwable t) { moonTex = null; }
+        }
+        if (moonTex != null) {
+            moonTex.bind(1);
+            skyShader.setUniformi("u_moonTex", 1);
+            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+        }
+        skyShader.setUniformMatrix("u_invVP", invProjView);
+        skyShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        skyShader.setUniformf("u_sunDir", env.sunDir.x, env.sunDir.y, env.sunDir.z);
+        skyShader.setUniformf("u_time", opt.timeSeconds);
+        skyShader.setUniformf("u_day", env.skyDayParam);
+        skyShader.setUniformf("u_moonDir", env.moonDir.x, env.moonDir.y, env.moonDir.z);
+        skyShader.setUniformf("u_wind", (float) Math.cos(env.windAngle) * env.windStrength, (float) Math.sin(env.windAngle) * env.windStrength);
+        skyShader.setUniformf("u_cloud", env.cloud);
+        skyShader.setUniformf("u_precip", env.precip);
+        skyShader.setUniformf("u_thunder", env.thunder);
+        skyShader.setUniformf("u_fogAmt", env.fogAmt);
+        skyShader.setUniformf("u_moonPhase", env.moonPhase);
+        skyShader.setUniformf("u_season", (float) MathUtils.clamp(opt.season, 0, 3));
+        skyShader.setUniformf("u_lightning", env.lightning);
+        fsQuad.render(skyShader, GL20.GL_TRIANGLES);
+        skyShader.end();
+
+        gl.glDepthMask(true);
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+        gl.glDepthFunc(GL20.GL_LEQUAL);
+        gl.glEnable(GL20.GL_CULL_FACE);
+        gl.glCullFace(GL20.GL_BACK);
+
+        // ---- collect chunks
+        visible.clear();
+        waterChunks.clear();
+        for (Chunk c : world.chunks.values()) {
+            // Keep drawing the last uploaded mesh while an edited chunk is being rebuilt off-thread.
+            // Skipping stale chunks here made the whole chunk vanish for a few frames on every block place/break (screen flash).
+            if (c.opaqueMesh == null && c.waterMesh == null) continue;
+            float mx = c.cx * 16f + 8f, mz = c.cz * 16f + 8f;
+            if (!cam.frustum.boundsInFrustum(mx, (Chunk.MIN_Y + Chunk.MAX_Y) * 0.5f, mz, 10.5f, (Chunk.MAX_Y - Chunk.MIN_Y) * 0.5f + 4f, 10.5f)) continue;
+            visible.add(c);
+            if (c.waterMesh != null) waterChunks.add(c);
+        }
+
+        // ---- opaque terrain
+        worldShader.begin();
+        worldShader.setUniformMatrix("u_projView", cam.combined);
+        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        worldShader.setUniformf("u_wave", 0f);
+        worldShader.setUniformf("u_time", opt.timeSeconds);
+        worldShader.setUniformf("u_fogDensity", env.fogDensity);
+        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+        worldShader.setUniformf("u_alpha", 1f);
+        worldShader.setUniformf("u_emissive", 0f);
+        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        worldShader.setUniformf("u_wet", env.wet);
+        worldShader.setUniformi("u_tex", 0);
+        refreshLights(world, cam.position, opt.deltaSeconds);
+        setLightUniforms(worldShader);
+        for (int i = 0; i < visible.size; i++) {
+            Chunk c = visible.get(i);
+            if (c.opaqueMesh != null) c.opaqueMesh.render(worldShader, GL20.GL_TRIANGLES);
+        }
+        worldShader.end();
+
+        // ---- remote wanderers
+        if (opt.remotes != null && opt.remotes.size > 0) renderRemotes(cam, opt, env, gl);
+        if (opt.thirdPerson && opt.selfModel != null) renderSelf(cam, opt, env, gl);
+        if (opt.mobs != null && opt.mobs.size > 0) renderMobs(cam, opt, env, gl);
+
+        // ---- ink water (sorted back to front)
+        if (waterChunks.size > 0) {
+            waterChunks.sort((a, b) -> {
+                float da = (a.cx * 16f + 8f - cam.position.x) * (a.cx * 16f + 8f - cam.position.x) + (a.cz * 16f + 8f - cam.position.z) * (a.cz * 16f + 8f - cam.position.z);
+                float db = (b.cx * 16f + 8f - cam.position.x) * (b.cx * 16f + 8f - cam.position.x) + (b.cz * 16f + 8f - cam.position.z) * (b.cz * 16f + 8f - cam.position.z);
+                return Float.compare(db, da);
+            });
+            gl.glEnable(GL20.GL_BLEND);
+            gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            gl.glDepthMask(false);
+            gl.glDisable(GL20.GL_CULL_FACE);
+            atlas.bind(0);
+            waterShader.begin();
+            waterShader.setUniformMatrix("u_projView", cam.combined);
+            waterShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+            waterShader.setUniformf("u_wave", 1f);
+            waterShader.setUniformf("u_time", opt.timeSeconds);
+            waterShader.setUniformf("u_fogDensity", env.fogDensity * 0.72f);
+            waterShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+            waterShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+            waterShader.setUniformf("u_alpha", 0.88f);
+            waterShader.setUniformf("u_sunDir", env.sunDir.x, env.sunDir.y, env.sunDir.z);
+            waterShader.setUniformf("u_sunColor", env.sunColor.x, env.sunColor.y, env.sunColor.z);
+            waterShader.setUniformf("u_day01", env.day01);
+            waterShader.setUniformf("u_dusk", env.dusk);
+            waterShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+            waterShader.setUniformi("u_tex", 0);
+            setLightUniforms(waterShader);
+            for (int i = 0; i < waterChunks.size; i++) {
+                Mesh m = waterChunks.get(i).waterMesh;
+                if (m != null) m.render(waterShader, GL20.GL_TRIANGLES);
+            }
+            waterShader.end();
+            gl.glEnable(GL20.GL_CULL_FACE);
+            gl.glDepthMask(true);
+            gl.glDisable(GL20.GL_BLEND);
+        }
+
+        // ---- particles
+        particles.density = opt.particleDensity <= 0 ? 0f : (opt.particleDensity == 1 ? 0.5f : (opt.particleDensity == 2 ? 1f : 1.8f));
+        if (opt.drawParticles && !opt.cinematic && opt.particleDensity > 0) {
+            particles.update(Math.min(0.1f, Math.max(0f, opt.deltaSeconds)), world);
+            gl.glEnable(GL20.GL_BLEND);
+            gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            gl.glDepthMask(false);
+            gl.glDisable(GL20.GL_CULL_FACE);
+            atlas.bind(0);
+            spriteShader.begin();
+            spriteShader.setUniformMatrix("u_projView", cam.combined);
+            spriteShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+            spriteShader.setUniformi("u_tex", 0);
+            particles.render(spriteShader, cam, atlas, opt.timeSeconds);
+            spriteShader.end();
+            gl.glEnable(GL20.GL_CULL_FACE);
+            gl.glDepthMask(true);
+            gl.glDisable(GL20.GL_BLEND);
+        } else if (!opt.drawParticles) {
+            particles.clear();
+        }
+
+        // ---- target block outline
+        if (opt.drawOutline && opt.outline != null) {
+            gl.glEnable(GL20.GL_DEPTH_TEST);
+            gl.glDisable(GL20.GL_CULL_FACE);
+            gl.glLineWidth(2f);
+            shapeRenderer.setProjectionMatrix(cam.combined);
+            shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
+            shapeRenderer.setColor(0.05f, 0.065f, 0.07f, 1f);
+            shapeRenderer.box(opt.outline.x - 0.004f, opt.outline.y - 0.004f, opt.outline.z - 0.004f, 1.008f, 1.008f, 1.008f);
+            shapeRenderer.end();
+            gl.glLineWidth(1f);
+            gl.glEnable(GL20.GL_CULL_FACE);
+            gl.glDisable(GL20.GL_BLEND);
+            gl.glEnable(GL20.GL_DEPTH_TEST);
+            gl.glDepthMask(true);
+        }
+
+        // ---- first-person held block
+        if (opt.drawHand && opt.handBlockId > 0 && !opt.cinematic) {
+            if (handBlockId != opt.handBlockId) rebuildHandMesh(opt.handBlockId);
+            if (handMesh != null) {
+                gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+                float sw = MathUtils.clamp(opt.handSwing, 0f, 1f);
+                float swing = (float) Math.sin(sw * Math.PI);
+                float bobX = MathUtils.sin(opt.handBob) * 0.012f;
+                float bobY = Math.abs(MathUtils.cos(opt.handBob)) * 0.014f;
+                handMatrix.set(cam.projection)
+                        .translate(0.68f - 0.13f * swing + bobX, -0.60f - 0.12f * swing - bobY, -1.10f - 0.05f * swing)
+                        .rotate(Vector3.Y, -36f + 24f * swing)
+                        .rotate(Vector3.X, 10f - 62f * swing)
+                        .rotate(Vector3.Z, 8f * swing)
+                        .scale(0.27f, 0.27f, 0.27f);
+                atlas.bind(0);
+                gl.glDisable(GL20.GL_CULL_FACE);
+                worldShader.begin();
+                worldShader.setUniformMatrix("u_projView", handMatrix);
+                worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+                worldShader.setUniformf("u_wave", 0f);
+                worldShader.setUniformf("u_time", opt.timeSeconds);
+                worldShader.setUniformf("u_fogDensity", 0f);
+                worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+                worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+                worldShader.setUniformf("u_alpha", 1f);
+                worldShader.setUniformf("u_emissive", 0f);
+                worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+                worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+                worldShader.setUniformf("u_wet", env.wet * 0.4f);
+                worldShader.setUniformf("u_lnum", 0f);
+                worldShader.setUniformi("u_tex", 0);
+                handMesh.render(worldShader, GL20.GL_TRIANGLES);
+                worldShader.end();
+                gl.glEnable(GL20.GL_CULL_FACE);
+            }
+        }
+
+        // ---- post-process to backbuffer
+        gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
+        gl.glViewport(0, 0, backW, backH);
+        gl.glDisable(GL20.GL_DEPTH_TEST);
+        gl.glDisable(GL20.GL_CULL_FACE);
+        gl.glDisable(GL20.GL_BLEND);
+        gl.glActiveTexture(GL20.GL_TEXTURE0);
+        gl.glBindTexture(GL20.GL_TEXTURE_2D, colorTex);
+        gl.glActiveTexture(GL20.GL_TEXTURE1);
+        gl.glBindTexture(GL20.GL_TEXTURE_2D, depthTex);
+        // ---- frame generation (vendor hardware only): estimate the half-frame screen motion of the view axis,
+        //      then let the post pass blend a synthesized in-between frame toward the previous view for silky motion.
+        float fgOn = 0f, fgX = 0f, fgY = 0f;
+        float mvX = 0f, mvY = 0f;
+        boolean wantMotion = opt.frameGen || opt.motionBlur > 0;
+        if (wantMotion && hasPrevViewProj && opt.deltaSeconds < 0.12f) {
+            fgFar.set(cam.direction).scl(400f).add(cam.position);
+            fgPrev.set(fgFar).prj(prevViewProj);
+            fgCur.set(fgFar).prj(cam.combined);
+            float dx = fgCur.x - fgPrev.x;
+            float dy = fgCur.y - fgPrev.y;
+            float fullMag = (float) Math.sqrt(dx * dx + dy * dy);
+            if (fullMag <= 0.24f) {
+                mvX = dx * 0.5f; mvY = dy * 0.5f;
+                float m2 = (float) Math.sqrt(mvX * mvX + mvY * mvY);
+                if (m2 > 0.045f) { mvX *= 0.045f / m2; mvY *= 0.045f / m2; }
+                if (m2 < 0.00018f) { mvX = 0f; mvY = 0f; }
+            }
+            if (opt.frameGen) {
+                fgX = (dx * 0.25f); fgY = (dy * 0.25f);
+                float mag = (float) Math.sqrt(fgX * fgX + fgY * fgY);
+                if (mag > 0.12f) { fgX = 0f; fgY = 0f; fgOn = 0f; }
+                else if (mag > 0.00015f) {
+                    if (mag > 0.05f) { fgX *= 0.05f / mag; fgY *= 0.05f / mag; }
+                    fgOn = 1f;
+                }
+            }
+        }
+        float motionOn = 0f;
+        if (opt.motionBlur > 0 && (mvX != 0f || mvY != 0f)) {
+            motionOn = opt.motionBlur > 1 ? 2f : 1f;
+            if (opt.motionBlur > 1) { mvX *= 1.5f; mvY *= 1.5f; }
+        }
+        prevViewProj.set(cam.combined);
+        hasPrevViewProj = true;
+        postShader.begin();
+        postShader.setUniformi("u_scene", 0);
+        postShader.setUniformi("u_depth", 1);
+        postShader.setUniformf("u_texel", 1f / fboW, 1f / fboH);
+        invProj.set(cam.projection).inv(); postShader.setUniformMatrix("u_invProj", invProj);
+        postShader.setUniformMatrix("u_proj", cam.projection);
+        postShader.setUniformf("u_sunView", sunView.x, sunView.y, sunView.z);
+        postShader.setUniformf("u_sunUV", env.sunUV.x, env.sunUV.y);
+        postShader.setUniformf("u_sunVisible", env.sunVisible);
+        postShader.setUniformf("u_sunFactor", env.sunFactor);
+        postShader.setUniformf("u_rt", (float) MathUtils.clamp(opt.rtMode, 0, 2));
+        postShader.setUniformf("u_rtStrength", opt.rtStrength);
+        postShader.setUniformf("u_time", opt.timeSeconds);
+        postShader.setUniformf("u_near", cam.near);
+        postShader.setUniformf("u_far", cam.far);
+        postShader.setUniformf("u_ink", opt.inkStrength);
+        postShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        postShader.setUniformf("u_bloom", (opt.postQuality >= 1 && opt.cinematicBloom) ? 1f : 0f);
+        postShader.setUniformf("u_shadow", (float) MathUtils.clamp(opt.shadowQuality, 0, 3));
+        postShader.setUniformf("u_post", (float) MathUtils.clamp(opt.postQuality, 0, 3));
+        postShader.setUniformf("u_motion", motionOn);
+        postShader.setUniformf("u_motionVec", mvX, mvY);
+        postShader.setUniformf("u_night", env.night);
+        postShader.setUniformf("u_dusk", env.dusk);
+        int up = MathUtils.clamp(opt.upscaler, 0, 3);
+        float sharpen = MathUtils.clamp(opt.superSample, 0, 100) / 100f * 0.55f;
+        if (up > 0) {
+            float baseSh = up == 1 ? 0.42f : (up == 3 ? 0.38f : 0.32f);
+            float lowRes = 1f - MathUtils.clamp(opt.renderScale, 0.5f, 1f);
+            sharpen += baseSh * (0.55f + 1.8f * lowRes);
+        }
+        if (opt.aaMode >= 3) sharpen += 0.10f;
+        postShader.setUniformf("u_gpuRt", opt.gpuRt > 0 ? 1f : 0f);
+        postShader.setUniformf("u_aa", (float) MathUtils.clamp(opt.aaMode, 0, 3));
+        postShader.setUniformf("u_upscaler", (float) up);
+        postShader.setUniformf("u_sharpen", sharpen);
+        postShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        postShader.setUniformf("u_cloud", env.cloud);
+        postShader.setUniformf("u_precip", env.precip);
+        postShader.setUniformf("u_snow", env.snow);
+        postShader.setUniformf("u_thunder", env.thunder);
+        postShader.setUniformf("u_lightning", env.lightning);
+        postShader.setUniformf("u_fogAmt", env.fogAmt);
+        postShader.setUniformf("u_wet", env.wet);
+        postShader.setUniformf("u_frameGen", fgOn);
+        postShader.setUniformf("u_fgShift", fgX, fgY);
+        fsQuad.render(postShader, GL20.GL_TRIANGLES);
+        postShader.end();
+        gl.glActiveTexture(GL20.GL_TEXTURE0);
+        gl.glBindTexture(GL20.GL_TEXTURE_2D, 0);
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+    }
+
+    private void renderRemotes(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+        gl.glEnable(GL20.GL_CULL_FACE);
+        gl.glCullFace(GL20.GL_BACK);
+        atlas.bind(0);
+        worldShader.begin();
+        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        worldShader.setUniformf("u_wave", 0f);
+        worldShader.setUniformf("u_time", opt.timeSeconds);
+        worldShader.setUniformf("u_fogDensity", env.fogDensity);
+        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+        worldShader.setUniformf("u_alpha", 1f);
+        worldShader.setUniformf("u_emissive", 0f);
+        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        worldShader.setUniformf("u_wet", env.wet * 0.6f);
+        worldShader.setUniformf("u_lnum", 0f);
+        worldShader.setUniformi("u_tex", 0);
+        for (int i = 0; i < opt.remotes.size; i++) {
+            RemotePlayer rp = opt.remotes.get(i);
+            if (!rp.initialized) continue;
+            float walk = rp.moving ? (float) Math.sin(rp.walkPhase) * 0.62f : 0f;
+            float breathe = (float) Math.sin(opt.timeSeconds * 1.7f + i * 1.3f) * 0.012f;
+            float[] rob = rp.robe;
+            float rr = rob[0], rg = rob[1], rb = rob[2];
+            float[] pants = {0.16f, 0.18f, 0.20f};
+            float[] skin = {0.89f, 0.84f, 0.75f};
+            float[] hat = {0.45f, 0.38f, 0.28f};
+            float[] darkHat = {0.30f, 0.25f, 0.19f};
+            // legs (pivot at hip 0.78)
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, -0.14f, 0.78f, 0f, walk, -0.39f, 0.24f, 0.78f, 0.26f, pants);
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0.14f, 0.78f, 0f, -walk, -0.39f, 0.24f, 0.78f, 0.26f, pants);
+            // robe / torso
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.12f, 0f, 0f, 0f, 0.52f, 0.74f, 0.30f, new float[]{rr * 0.94f, rg * 0.94f, rb * 0.94f});
+            // inner collar
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.42f, 0.035f, 0f, 0f, 0.30f, 0.14f, 0.28f, skin);
+            // arms
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, -0.37f, 1.40f, 0f, -walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, new float[]{rr * 0.82f, rg * 0.82f, rb * 0.82f});
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0.37f, 1.40f, 0f, walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, new float[]{rr * 0.82f, rg * 0.82f, rb * 0.82f});
+            // head
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.66f, 0f, 0f, 0f, 0.42f, 0.44f, 0.42f, skin);
+            // bamboo hat brim + crown
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.89f, 0f, 0f, 0f, 0.82f, 0.075f, 0.82f, hat);
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.96f, 0f, 0f, 0f, 0.40f, 0.16f, 0.40f, darkHat);
+            // ribbon accent
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.50f, 0.16f, 0f, 0f, 0.16f, 0.10f, 0.06f, new float[]{Math.min(1f, rr + 0.15f), Math.min(1f, rg + 0.12f), Math.min(1f, rb + 0.10f)});
+        }
+        worldShader.end();
+    }
+
+    /** Draws the player's own selected/uploaded character model (F5 third-person). */
+    private void renderSelf(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+        gl.glEnable(GL20.GL_CULL_FACE);
+        gl.glCullFace(GL20.GL_BACK);
+        gl.glDisable(GL20.GL_BLEND);
+        atlas.bind(0);
+        worldShader.begin();
+        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        worldShader.setUniformf("u_wave", 0f);
+        worldShader.setUniformf("u_time", opt.timeSeconds);
+        worldShader.setUniformf("u_fogDensity", 0f);
+        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+        worldShader.setUniformf("u_alpha", 1f);
+        worldShader.setUniformf("u_emissive", 0f);
+        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        worldShader.setUniformf("u_wet", env.wet * 0.6f);
+        worldShader.setUniformf("u_lnum", 0f);
+        worldShader.setUniformi("u_tex", 0);
+        CharacterModel m = opt.selfModel;
+        float walk = (float) Math.sin(opt.selfWalk) * 0.62f;
+        float breathe = (float) Math.sin(opt.timeSeconds * 1.7f) * 0.012f;
+        for (int i = 0; i < m.parts.size(); i++) {
+            CharacterModel.Part p = m.parts.get(i);
+            float rotX = p.anim(walk);
+            partMatrix.set(cam.combined).translate(opt.selfX, opt.selfY + breathe, opt.selfZ).rotate(Vector3.Y, opt.selfYaw - 180f)
+                    .translate(p.px, p.py, p.pz).rotate(Vector3.X, (float) Math.toDegrees(rotX))
+                    .translate(p.ox, p.oy, p.oz).scale(p.sx, p.sy, p.sz);
+            worldShader.setUniformMatrix("u_projView", partMatrix);
+            worldShader.setUniformf("u_tint", p.r, p.g, p.b);
+            unitCube.render(worldShader, GL20.GL_TRIANGLES);
+        }
+        worldShader.end();
+    }
+
+    private void drawPart(PerspectiveCamera cam, RemotePlayer rp, float wx, float wy, float wz, float yaw,
+                          float lx, float ly, float lz, float rotX, float offsetY,
+                          float sx, float sy, float sz, float[] col) {
+        drawPartRaw(cam, wx, wy, wz, yaw, lx, ly, lz, rotX, offsetY, sx, sy, sz, col);
+    }
+
+    /** 1.7.0: uniform scale applied to box figures while drawing (0.64 for baby villagers, 1 otherwise). */
+    private float mobScale = 1f;
+
+    private void drawPartRaw(PerspectiveCamera cam, float wx, float wy, float wz, float yaw,
+                             float lx, float ly, float lz, float rotX, float offsetY,
+                             float sx, float sy, float sz, float[] col) {
+        partMatrix.set(cam.combined).translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, yaw - 180f)
+                .translate(lx, ly, lz).rotate(Vector3.X, (float) Math.toDegrees(rotX)).translate(0f, offsetY, 0f)
+                .scale(sx, sy, sz);
+        worldShader.setUniformMatrix("u_projView", partMatrix);
+        // Box-built figures (mobs, remote wanderers) live in scaled local space, so the shader's
+        // world-space fog distance would wrongly evaluate to full fog and turn them into flat
+        // fog-colored silhouettes. They are close-range figures: keep them crisp and fog-free.
+        worldShader.setUniformf("u_fogDensity", 0f);
+        worldShader.setUniformf("u_tint", col[0], col[1], col[2]);
+        unitCube.render(worldShader, GL20.GL_TRIANGLES);
+    }
+
+    private static float[] hurtTint(float[] c, float hurt) {
+        if (hurt <= 0f) return c;
+        return new float[]{c[0] + (1f - c[0]) * hurt * 0.65f, c[1] * (1f - hurt * 0.45f), c[2] * (1f - hurt * 0.45f)};
+    }
+
+    /** Renders deer, boars and ink-wolves with simple ink-wash box silhouettes, mirrored to their yaw. */
+    private void renderMobs(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+        gl.glEnable(GL20.GL_CULL_FACE);
+        gl.glCullFace(GL20.GL_BACK);
+        gl.glDisable(GL20.GL_BLEND);
+        atlas.bind(0);
+        worldShader.begin();
+        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        worldShader.setUniformf("u_wave", 0f);
+        worldShader.setUniformf("u_time", opt.timeSeconds);
+        worldShader.setUniformf("u_fogDensity", env.fogDensity);
+        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+        worldShader.setUniformf("u_alpha", 1f);
+        worldShader.setUniformf("u_emissive", 0f);
+        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        worldShader.setUniformf("u_wet", 0f);
+        worldShader.setUniformf("u_lnum", 0f);
+        worldShader.setUniformi("u_tex", 0);
+        for (int i = 0; i < opt.mobs.size; i++) {
+            Mob m = opt.mobs.get(i);
+            if (!m.alive) continue;
+            float walk = (float) Math.sin(m.walkPhase) * 0.6f;
+            float bob = (float) Math.sin(opt.timeSeconds * 2.1f + i * 1.7f) * 0.015f;
+            float hurt = Math.min(1f, m.hurtFlash * 3.2f);
+            float wx = m.x, wy = m.y + bob, wz = m.z, yaw = m.yaw;
+            if (m.type == Mob.DEER) {
+                float[] coat = hurtTint(new float[]{0.64f, 0.49f, 0.33f}, hurt);
+                float[] belly = hurtTint(new float[]{0.90f, 0.85f, 0.74f}, hurt);
+                float[] dark = hurtTint(new float[]{0.38f, 0.28f, 0.19f}, hurt);
+                // legs
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.62f, -0.28f, walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.62f, -0.28f, -walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.62f, 0.28f, -walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.62f, 0.28f, walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
+                // torso + belly
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.86f, 0f, 0f, 0f, 0.44f, 0.42f, 0.92f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.70f, 0.02f, 0f, 0f, 0.36f, 0.14f, 0.74f, belly);
+                // neck + head
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.10f, -0.38f, -0.35f, 0f, 0.20f, 0.46f, 0.20f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.36f, -0.54f, 0f, 0f, 0.24f, 0.24f, 0.34f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.30f, -0.72f, 0f, 0f, 0.16f, 0.14f, 0.12f, dark);
+                // ears + antlers
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.16f, 1.45f, -0.50f, 0f, 0f, 0.06f, 0.12f, 0.07f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.16f, 1.45f, -0.50f, 0f, 0f, 0.06f, 0.12f, 0.07f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.10f, 1.56f, -0.50f, 0f, 0f, 0.045f, 0.30f, 0.045f, belly);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.10f, 1.56f, -0.50f, 0f, 0f, 0.045f, 0.30f, 0.045f, belly);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.17f, 1.66f, -0.50f, 0f, 0f, 0.20f, 0.045f, 0.045f, belly);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.17f, 1.66f, -0.50f, 0f, 0f, 0.20f, 0.045f, 0.045f, belly);
+                // tail
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.92f, 0.48f, 0.5f, 0f, 0.10f, 0.10f, 0.16f, belly);
+            } else if (m.type == Mob.BOAR) {
+                float[] coat = hurtTint(new float[]{0.50f, 0.37f, 0.28f}, hurt);
+                float[] dark = hurtTint(new float[]{0.33f, 0.24f, 0.18f}, hurt);
+                float[] tusk = new float[]{0.94f, 0.90f, 0.80f};
+                float[] snout = hurtTint(new float[]{0.62f, 0.44f, 0.40f}, hurt);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.18f, 0.42f, -0.26f, walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.18f, 0.42f, -0.26f, -walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.18f, 0.42f, 0.26f, -walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.18f, 0.42f, 0.26f, walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.56f, 0f, 0f, 0f, 0.56f, 0.50f, 0.92f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.62f, -0.56f, 0.1f, 0f, 0.42f, 0.40f, 0.34f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.52f, -0.78f, 0f, 0f, 0.24f, 0.18f, 0.12f, snout);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.14f, 0.64f, -0.74f, 0f, 0f, 0.05f, 0.14f, 0.05f, tusk);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.14f, 0.64f, -0.74f, 0f, 0f, 0.05f, 0.14f, 0.05f, tusk);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.22f, 0.86f, -0.44f, 0f, 0f, 0.08f, 0.14f, 0.08f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.22f, 0.86f, -0.44f, 0f, 0f, 0.08f, 0.14f, 0.08f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.70f, 0.48f, 0f, 0f, 0.06f, 0.20f, 0.06f, dark);
+            } else if (m.type == Mob.WOLF) {
+                float[] coat = hurtTint(new float[]{0.50f, 0.53f, 0.60f}, hurt);
+                float[] belly = hurtTint(new float[]{0.68f, 0.69f, 0.70f}, hurt);
+                float[] dark = hurtTint(new float[]{0.22f, 0.23f, 0.26f}, hurt);
+                float[] eye = m.aggro ? new float[]{1.0f, 0.72f, 0.28f} : new float[]{0.90f, 0.86f, 0.56f};
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.56f, -0.28f, walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.56f, -0.28f, -walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.56f, 0.28f, -walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.56f, 0.28f, walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.78f, 0f, 0f, 0f, 0.42f, 0.44f, 0.94f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.62f, 0.02f, 0f, 0f, 0.34f, 0.14f, 0.76f, belly);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.08f, -0.50f, 0f, 0f, 0.34f, 0.32f, 0.36f, coat);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.00f, -0.74f, 0f, 0f, 0.20f, 0.18f, 0.20f, belly);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.02f, -0.85f, 0f, 0f, 0.09f, 0.07f, 0.05f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.12f, 1.27f, -0.48f, 0f, 0f, 0.09f, 0.16f, 0.09f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.12f, 1.27f, -0.48f, 0f, 0f, 0.09f, 0.16f, 0.09f, dark);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.10f, 1.13f, -0.69f, 0f, 0f, 0.06f, 0.05f, 0.04f, eye);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.10f, 1.13f, -0.69f, 0f, 0f, 0.06f, 0.05f, 0.04f, eye);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.56f, 0.5f + (float) Math.sin(opt.timeSeconds * 6f + i) * 0.12f, 0f, 0.12f, 0.12f, 0.44f, coat);
+            } else {
+                renderExtraMob(cam, m, wx, wy + m.hoverOffset(), wz, yaw, walk, hurt, opt.timeSeconds + i * 1.3f);
+            }
+        }
+        worldShader.end();
+    }
+
+    private void mb(PerspectiveCamera cam, float wx, float wy, float wz, float yaw, float x, float y, float z, float sx, float sy, float sz, float[] c) {
+        drawPartRaw(cam, wx, wy, wz, yaw, x, y, z, 0f, 0f, sx, sy, sz, c);
+    }
+
+    private void ml(PerspectiveCamera cam, float wx, float wy, float wz, float yaw, float x, float topY, float z, float swing, float len, float w, float d, float[] c) {
+        drawPartRaw(cam, wx, wy, wz, yaw, x, topY, z, swing, -len * 0.5f, w, len, d, c);
+    }
+
+    /** 1.6.0: horse, sheep, pig, cow, dog, chicken, duck, swallow, goose, villager, merchant and worker. */
+    private void renderExtraMob(PerspectiveCamera cam, Mob m, float wx, float wy, float wz, float yaw, float walk, float hurt, float t) {
+        mobScale = m.baby ? 0.62f : 1f;
+        if (m.type == Mob.HORSE) {
+            float[] coat = hurtTint(new float[]{0.47f, 0.31f, 0.19f}, hurt);
+            float[] dark = hurtTint(new float[]{0.16f, 0.12f, 0.09f}, hurt);
+            float[] pale = hurtTint(new float[]{0.72f, 0.57f, 0.42f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.24f, 0.98f, -0.54f, walk, 0.96f, 0.17f, 0.19f, dark);
+            ml(cam, wx, wy, wz, yaw, 0.24f, 0.98f, -0.54f, -walk, 0.96f, 0.17f, 0.19f, dark);
+            ml(cam, wx, wy, wz, yaw, -0.24f, 0.98f, 0.54f, -walk, 0.96f, 0.17f, 0.19f, dark);
+            ml(cam, wx, wy, wz, yaw, 0.24f, 0.98f, 0.54f, walk, 0.96f, 0.17f, 0.19f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.32f, 0f, 0.64f, 0.64f, 1.52f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.16f, 0f, 0.66f, 0.18f, 1.18f, pale);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.82f, -0.70f, 0.34f, 0.86f, 0.42f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.32f, -0.92f, 0.32f, 0.36f, 0.64f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.24f, -1.26f, 0.24f, 0.24f, 0.22f, pale);
+            mb(cam, wx, wy, wz, yaw, -0.11f, 2.58f, -0.84f, 0.08f, 0.18f, 0.08f, dark);
+            mb(cam, wx, wy, wz, yaw, 0.11f, 2.58f, -0.84f, 0.08f, 0.18f, 0.08f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.28f, -0.56f, 0.11f, 0.78f, 0.26f, dark);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.52f, 0.84f, 0.32f + (float) Math.sin(t * 4.2f) * 0.14f, 0f, 0.11f, 0.72f, 0.14f, dark);
+        } else if (m.type == Mob.SHEEP) {
+            float[] wool = hurtTint(new float[]{0.94f, 0.92f, 0.86f}, hurt);
+            float[] dark = hurtTint(new float[]{0.21f, 0.20f, 0.19f}, hurt);
+            float[] cream = hurtTint(new float[]{0.84f, 0.80f, 0.72f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.20f, 0.48f, -0.36f, walk, 0.46f, 0.13f, 0.15f, dark);
+            ml(cam, wx, wy, wz, yaw, 0.20f, 0.48f, -0.36f, -walk, 0.46f, 0.13f, 0.15f, dark);
+            ml(cam, wx, wy, wz, yaw, -0.20f, 0.48f, 0.36f, -walk, 0.46f, 0.13f, 0.15f, dark);
+            ml(cam, wx, wy, wz, yaw, 0.20f, 0.48f, 0.36f, walk, 0.46f, 0.13f, 0.15f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.80f, 0f, 0.72f, 0.62f, 1.04f, wool);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.13f, 0.08f, 0.56f, 0.16f, 0.74f, cream);
+            mb(cam, wx, wy, wz, yaw, -0.42f, 0.84f, 0.18f, 0.10f, 0.40f, 0.44f, cream);
+            mb(cam, wx, wy, wz, yaw, 0.42f, 0.84f, 0.18f, 0.10f, 0.40f, 0.44f, cream);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.95f, -0.62f, 0.34f, 0.36f, 0.36f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.16f, -0.60f, 0.30f, 0.14f, 0.26f, wool);
+            mb(cam, wx, wy, wz, yaw, -0.20f, 0.94f, -0.64f, 0.10f, 0.12f, 0.10f, dark);
+            mb(cam, wx, wy, wz, yaw, 0.20f, 0.94f, -0.64f, 0.10f, 0.12f, 0.10f, dark);
+        } else if (m.type == Mob.PIG) {
+            float[] coat = hurtTint(new float[]{0.93f, 0.62f, 0.62f}, hurt);
+            float[] snout = hurtTint(new float[]{0.98f, 0.74f, 0.74f}, hurt);
+            float[] hoof = hurtTint(new float[]{0.40f, 0.27f, 0.25f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.20f, 0.40f, -0.34f, walk, 0.38f, 0.14f, 0.15f, hoof);
+            ml(cam, wx, wy, wz, yaw, 0.20f, 0.40f, -0.34f, -walk, 0.38f, 0.14f, 0.15f, hoof);
+            ml(cam, wx, wy, wz, yaw, -0.20f, 0.40f, 0.34f, -walk, 0.38f, 0.14f, 0.15f, hoof);
+            ml(cam, wx, wy, wz, yaw, 0.20f, 0.40f, 0.34f, walk, 0.38f, 0.14f, 0.15f, hoof);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.68f, 0f, 0.66f, 0.56f, 1.00f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.78f, -0.58f, 0.48f, 0.44f, 0.40f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.72f, -0.84f, 0.26f, 0.18f, 0.14f, snout);
+            mb(cam, wx, wy, wz, yaw, -0.19f, 1.02f, -0.54f, 0.16f, 0.14f, 0.08f, coat);
+            mb(cam, wx, wy, wz, yaw, 0.19f, 1.02f, -0.54f, 0.16f, 0.14f, 0.08f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.58f, 0.07f, 0.10f, 0.14f, snout);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.90f, 0.64f, 0.09f, 0.12f, 0.06f, coat);
+        } else if (m.type == Mob.COW) {
+            float[] coat = hurtTint(new float[]{0.37f, 0.26f, 0.19f}, hurt);
+            float[] white = hurtTint(new float[]{0.92f, 0.88f, 0.80f}, hurt);
+            float[] pink = hurtTint(new float[]{0.90f, 0.63f, 0.62f}, hurt);
+            float[] horn = hurtTint(new float[]{0.86f, 0.80f, 0.62f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.24f, 0.76f, -0.48f, walk, 0.74f, 0.17f, 0.19f, coat);
+            ml(cam, wx, wy, wz, yaw, 0.24f, 0.76f, -0.48f, -walk, 0.74f, 0.17f, 0.19f, coat);
+            ml(cam, wx, wy, wz, yaw, -0.24f, 0.76f, 0.48f, -walk, 0.74f, 0.17f, 0.19f, coat);
+            ml(cam, wx, wy, wz, yaw, 0.24f, 0.76f, 0.48f, walk, 0.74f, 0.17f, 0.19f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.10f, 0f, 0.68f, 0.68f, 1.28f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.20f, 0.18f, 0.70f, 0.38f, 0.44f, white);
+            mb(cam, wx, wy, wz, yaw, 0.02f, 1.00f, -0.30f, 0.70f, 0.30f, 0.28f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.44f, -0.82f, 0.42f, 0.40f, 0.48f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.30f, -1.10f, 0.32f, 0.26f, 0.18f, pink);
+            mb(cam, wx, wy, wz, yaw, -0.22f, 1.68f, -0.76f, 0.08f, 0.18f, 0.08f, horn);
+            mb(cam, wx, wy, wz, yaw, 0.22f, 1.68f, -0.76f, 0.08f, 0.18f, 0.08f, horn);
+            mb(cam, wx, wy, wz, yaw, -0.28f, 1.46f, -0.72f, 0.14f, 0.08f, 0.10f, coat);
+            mb(cam, wx, wy, wz, yaw, 0.28f, 1.46f, -0.72f, 0.14f, 0.08f, 0.10f, coat);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.20f, 0.72f, 0.36f + (float) Math.sin(t * 3.6f) * 0.14f, 0f, 0.09f, 0.64f, 0.09f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.76f, 0.66f, 0.12f, 0.18f, 0.12f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.06f, 0.30f, 0.14f, 0.28f, pink);
+        } else if (m.type == Mob.DOG) {
+            float[] coat = hurtTint(new float[]{0.70f, 0.51f, 0.31f}, hurt);
+            float[] cream = hurtTint(new float[]{0.92f, 0.85f, 0.72f}, hurt);
+            float[] dark = hurtTint(new float[]{0.23f, 0.18f, 0.14f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.16f, 0.52f, -0.28f, walk, 0.50f, 0.11f, 0.13f, coat);
+            ml(cam, wx, wy, wz, yaw, 0.16f, 0.52f, -0.28f, -walk, 0.50f, 0.11f, 0.13f, coat);
+            ml(cam, wx, wy, wz, yaw, -0.16f, 0.52f, 0.28f, -walk, 0.50f, 0.11f, 0.13f, coat);
+            ml(cam, wx, wy, wz, yaw, 0.16f, 0.52f, 0.28f, walk, 0.50f, 0.11f, 0.13f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.72f, 0f, 0.38f, 0.38f, 0.82f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.62f, -0.18f, 0.32f, 0.14f, 0.44f, cream);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.98f, -0.46f, 0.34f, 0.32f, 0.34f, coat);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.89f, -0.68f, 0.20f, 0.16f, 0.20f, cream);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.90f, -0.80f, 0.09f, 0.08f, 0.07f, dark);
+            mb(cam, wx, wy, wz, yaw, -0.20f, 1.02f, -0.43f, 0.10f, 0.24f, 0.10f, dark);
+            mb(cam, wx, wy, wz, yaw, 0.20f, 1.02f, -0.43f, 0.10f, 0.24f, 0.10f, dark);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.94f, 0.46f, 0.75f + (float) Math.sin(t * 8.5f) * 0.28f, 0f, 0.10f, 0.44f, 0.10f, coat);
+        } else if (m.type == Mob.CHICKEN) {
+            float[] white = hurtTint(new float[]{0.96f, 0.94f, 0.89f}, hurt);
+            float[] cream = hurtTint(new float[]{0.86f, 0.84f, 0.78f}, hurt);
+            float[] red = hurtTint(new float[]{0.80f, 0.20f, 0.16f}, hurt);
+            float[] yel = hurtTint(new float[]{0.94f, 0.72f, 0.24f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.12f, 0.34f, 0.02f, walk * 0.5f, 0.34f, 0.05f, 0.05f, yel);
+            ml(cam, wx, wy, wz, yaw, 0.12f, 0.34f, 0.02f, -walk * 0.5f, 0.34f, 0.05f, 0.05f, yel);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.54f, 0f, 0.38f, 0.36f, 0.54f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.88f, -0.30f, 0.24f, 0.24f, 0.24f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.04f, -0.30f, 0.06f, 0.14f, 0.20f, red);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.86f, -0.47f, 0.09f, 0.08f, 0.15f, yel);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.78f, -0.42f, 0.06f, 0.10f, 0.06f, red);
+            mb(cam, wx, wy, wz, yaw, -0.22f, 0.56f, 0.02f, 0.06f, 0.24f, 0.34f, cream);
+            mb(cam, wx, wy, wz, yaw, 0.22f, 0.56f, 0.02f, 0.06f, 0.24f, 0.34f, cream);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.72f, 0.32f, 0.14f, 0.28f, 0.14f, cream);
+        } else if (m.type == Mob.DUCK) {
+            float[] white = hurtTint(new float[]{0.97f, 0.96f, 0.91f}, hurt);
+            float[] cream = hurtTint(new float[]{0.86f, 0.84f, 0.78f}, hurt);
+            float[] orange = hurtTint(new float[]{0.95f, 0.58f, 0.18f}, hurt);
+            float[] dark = hurtTint(new float[]{0.20f, 0.20f, 0.22f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.11f, 0.28f, 0.02f, walk * 0.5f, 0.28f, 0.05f, 0.05f, orange);
+            ml(cam, wx, wy, wz, yaw, 0.11f, 0.28f, 0.02f, -walk * 0.5f, 0.28f, 0.05f, 0.05f, orange);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.48f, 0f, 0.40f, 0.32f, 0.62f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.78f, -0.32f, 0.22f, 0.26f, 0.22f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.74f, -0.52f, 0.21f, 0.06f, 0.22f, orange);
+            mb(cam, wx, wy, wz, yaw, -0.23f, 0.50f, 0.04f, 0.06f, 0.20f, 0.36f, cream);
+            mb(cam, wx, wy, wz, yaw, 0.23f, 0.50f, 0.04f, 0.06f, 0.20f, 0.36f, cream);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.60f, 0.36f, 0.14f, 0.14f, 0.18f, white);
+            mb(cam, wx, wy, wz, yaw, -0.07f, 0.82f, -0.40f, 0.04f, 0.05f, 0.04f, dark);
+            mb(cam, wx, wy, wz, yaw, 0.07f, 0.82f, -0.40f, 0.04f, 0.05f, 0.04f, dark);
+        } else if (m.type == Mob.SWALLOW) {
+            float[] blue = hurtTint(new float[]{0.11f, 0.15f, 0.29f}, hurt);
+            float[] white = hurtTint(new float[]{0.93f, 0.91f, 0.86f}, hurt);
+            float[] rust = hurtTint(new float[]{0.72f, 0.29f, 0.17f}, hurt);
+            float[] dark = hurtTint(new float[]{0.05f, 0.06f, 0.09f}, hurt);
+            float flap = (float) Math.sin(t * 14f) * 0.16f;
+            mb(cam, wx, wy, wz, yaw, 0f, 0f, 0f, 0.22f, 0.18f, 0.42f, blue);
+            mb(cam, wx, wy, wz, yaw, 0f, -0.06f, 0.02f, 0.19f, 0.08f, 0.32f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.08f, -0.26f, 0.18f, 0.16f, 0.18f, blue);
+            mb(cam, wx, wy, wz, yaw, 0f, -0.02f, -0.22f, 0.14f, 0.07f, 0.10f, rust);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.06f, -0.37f, 0.06f, 0.05f, 0.10f, dark);
+            mb(cam, wx, wy, wz, yaw, -0.33f, 0.04f + flap, 0.02f, 0.50f, 0.045f, 0.24f, blue);
+            mb(cam, wx, wy, wz, yaw, 0.33f, 0.04f + flap, 0.02f, 0.50f, 0.045f, 0.24f, blue);
+            mb(cam, wx, wy, wz, yaw, -0.10f, 0.02f, 0.38f, 0.07f, 0.04f, 0.46f, blue);
+            mb(cam, wx, wy, wz, yaw, 0.10f, 0.02f, 0.38f, 0.07f, 0.04f, 0.46f, blue);
+        } else if (m.type == Mob.GOOSE) {
+            float[] white = hurtTint(new float[]{0.94f, 0.93f, 0.89f}, hurt);
+            float[] grey = hurtTint(new float[]{0.64f, 0.67f, 0.70f}, hurt);
+            float[] orange = hurtTint(new float[]{0.95f, 0.60f, 0.20f}, hurt);
+            float[] dark = hurtTint(new float[]{0.12f, 0.12f, 0.14f}, hurt);
+            ml(cam, wx, wy, wz, yaw, -0.13f, 0.42f, 0.04f, walk * 0.4f, 0.42f, 0.06f, 0.06f, orange);
+            ml(cam, wx, wy, wz, yaw, 0.13f, 0.42f, 0.04f, -walk * 0.4f, 0.42f, 0.06f, 0.06f, orange);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.72f, 0f, 0.46f, 0.40f, 0.84f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.14f, -0.36f, 0.17f, 0.52f, 0.18f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.46f, -0.44f, 0.23f, 0.23f, 0.27f, white);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.44f, -0.64f, 0.12f, 0.08f, 0.24f, orange);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.44f, -0.78f, 0.10f, 0.07f, 0.06f, dark);
+            mb(cam, wx, wy, wz, yaw, -0.27f, 0.74f, 0.04f, 0.06f, 0.28f, 0.54f, grey);
+            mb(cam, wx, wy, wz, yaw, 0.27f, 0.74f, 0.04f, 0.06f, 0.28f, 0.54f, grey);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.80f, 0.46f, 0.22f, 0.18f, 0.22f, grey);
+            // goose neck black mask line
+            mb(cam, wx, wy, wz, yaw, 0f, 1.52f, -0.50f, 0.16f, 0.08f, 0.16f, dark);
+        } else if (m.type == Mob.INK_GHOUL) {
+            // 墨傀：浓墨凝成的瘦长人形，肩生墨角，双眼泛青光，下摆滴墨
+            float[] ink = hurtTint(new float[]{0.08f, 0.09f, 0.13f}, hurt);
+            float[] robe = hurtTint(new float[]{0.14f, 0.16f, 0.23f}, hurt);
+            float[] edge = hurtTint(new float[]{0.30f, 0.36f, 0.47f}, hurt);
+            float[] glow = new float[]{0.50f, 0.95f, 1.0f};
+            float sway = (float) Math.sin(t * 2.2f) * 0.08f;
+            ml(cam, wx, wy, wz, yaw, -0.17f, 0.92f, 0f, walk * 0.9f, 0.92f, 0.16f, 0.19f, ink);
+            ml(cam, wx, wy, wz, yaw, 0.17f, 0.92f, 0f, -walk * 0.9f, 0.92f, 0.16f, 0.19f, ink);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.30f, 0f, 0.48f, 0.72f, 0.30f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.06f, 0f, 0.54f, 0.10f, 0.34f, edge);
+            mb(cam, wx, wy, wz, yaw, sway * 0.4f, 0.62f, 0f, 0.60f, 0.58f, 0.38f, ink); // 滴墨下摆
+            mb(cam, wx, wy, wz, yaw, -0.26f, 1.68f, 0f, 0.26f, 0.20f, 0.36f, robe); // 肩甲
+            mb(cam, wx, wy, wz, yaw, 0.26f, 1.68f, 0f, 0.26f, 0.20f, 0.36f, robe);
+            mb(cam, wx, wy, wz, yaw, -0.40f, 1.82f, 0.04f, 0.09f, 0.34f, 0.09f, edge); // 墨角
+            mb(cam, wx, wy, wz, yaw, 0.40f, 1.82f, 0.04f, 0.09f, 0.34f, 0.09f, edge);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.34f, 1.56f, 0f, walk * 0.6f + 0.25f, -0.42f, 0.15f, 0.88f, 0.17f, ink);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.34f, 1.56f, 0f, -walk * 0.6f - 0.25f, -0.42f, 0.15f, 0.88f, 0.17f, ink);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.98f, -0.02f, 0.36f, 0.38f, 0.34f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.02f, -0.20f, 0.28f, 0.16f, 0.08f, ink);
+            mb(cam, wx, wy, wz, yaw, -0.11f, 2.05f, -0.21f, 0.09f, 0.06f, 0.04f, glow);
+            mb(cam, wx, wy, wz, yaw, 0.11f, 2.05f, -0.21f, 0.09f, 0.06f, 0.04f, glow);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.28f, 0.06f, 0.42f, 0.10f, 0.40f, edge);
+        } else if (m.type == Mob.BONE_FIEND) {
+            // 白骨妖：森白骨架上覆残甲，眼窝燃着赤火，肋骨根根外露
+            float[] bone = hurtTint(new float[]{0.90f, 0.88f, 0.80f}, hurt);
+            float[] ash = hurtTint(new float[]{0.58f, 0.56f, 0.52f}, hurt);
+            float[] dark = hurtTint(new float[]{0.13f, 0.12f, 0.14f}, hurt);
+            float[] ember = new float[]{1.0f, 0.36f, 0.18f};
+            ml(cam, wx, wy, wz, yaw, -0.14f, 0.98f, 0f, walk, 0.98f, 0.10f, 0.12f, bone);
+            ml(cam, wx, wy, wz, yaw, 0.14f, 0.98f, 0f, -walk, 0.98f, 0.10f, 0.12f, bone);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.02f, 0f, 0.42f, 0.14f, 0.24f, ash);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.36f, 0.02f, 0.09f, 0.78f, 0.09f, bone); // 脊柱
+            for (int rb = 0; rb < 4; rb++) {
+                float ry = 1.20f + rb * 0.17f;
+                mb(cam, wx, wy, wz, yaw, -0.17f, ry, 0f, 0.30f, 0.055f, 0.22f, bone);
+                mb(cam, wx, wy, wz, yaw, 0.17f, ry, 0f, 0.30f, 0.055f, 0.22f, bone);
+            }
+            mb(cam, wx, wy, wz, yaw, -0.26f, 1.58f, 0f, 0.20f, 0.12f, 0.30f, dark); // 残甲肩
+            mb(cam, wx, wy, wz, yaw, 0.26f, 1.58f, 0f, 0.20f, 0.12f, 0.30f, dark);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.30f, 1.56f, 0f, walk * 0.7f + 0.2f, -0.36f, 0.09f, 0.78f, 0.10f, bone);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.30f, 1.06f, 0f, 0.9f, 0.16f, 0.05f, 0.34f, 0.05f, bone); // 骨爪
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.30f, 1.56f, 0f, -walk * 0.7f - 0.2f, -0.36f, 0.09f, 0.78f, 0.10f, bone);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.30f, 1.06f, 0f, -0.9f, 0.16f, 0.05f, 0.34f, 0.05f, bone);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.98f, 0f, 0.34f, 0.34f, 0.36f, bone); // 颅骨
+            mb(cam, wx, wy, wz, yaw, 0f, 1.88f, -0.16f, 0.24f, 0.12f, 0.12f, bone);
+            mb(cam, wx, wy, wz, yaw, -0.09f, 2.02f, -0.18f, 0.09f, 0.09f, 0.05f, dark);
+            mb(cam, wx, wy, wz, yaw, 0.09f, 2.02f, -0.18f, 0.09f, 0.09f, 0.05f, dark);
+            mb(cam, wx, wy, wz, yaw, -0.09f, 2.02f, -0.20f, 0.05f, 0.05f, 0.03f, ember);
+            mb(cam, wx, wy, wz, yaw, 0.09f, 2.02f, -0.20f, 0.05f, 0.05f, 0.03f, ember);
+            mb(cam, wx, wy, wz, yaw, -0.16f, 2.22f, 0.04f, 0.07f, 0.26f, 0.07f, bone); // 骨角
+            mb(cam, wx, wy, wz, yaw, 0.16f, 2.22f, 0.04f, 0.07f, 0.26f, 0.07f, bone);
+        } else if (m.type == Mob.STONE_APE) {
+            // 山魈：披苔巨猿，双臂粗壮垂地，赤鼻白须，怒目而视
+            float[] stone = hurtTint(new float[]{0.40f, 0.38f, 0.35f}, hurt);
+            float[] dark = hurtTint(new float[]{0.24f, 0.22f, 0.20f}, hurt);
+            float[] moss = hurtTint(new float[]{0.26f, 0.42f, 0.22f}, hurt);
+            float[] flesh = hurtTint(new float[]{0.72f, 0.60f, 0.50f}, hurt);
+            float[] nose = hurtTint(new float[]{0.82f, 0.24f, 0.17f}, hurt);
+            float[] eye = new float[]{1.0f, 0.82f, 0.30f};
+            ml(cam, wx, wy, wz, yaw, -0.26f, 0.86f, 0f, walk * 0.7f, 0.86f, 0.26f, 0.28f, dark);
+            ml(cam, wx, wy, wz, yaw, 0.26f, 0.86f, 0f, -walk * 0.7f, 0.86f, 0.26f, 0.28f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.28f, 0f, 0.86f, 0.94f, 0.62f, stone);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.50f, 0f, 0.90f, 0.42f, 0.66f, moss); // 苔藓肩背
+            mb(cam, wx, wy, wz, yaw, -0.50f, 1.66f, 0f, 0.34f, 0.34f, 0.52f, stone); // 石肩
+            mb(cam, wx, wy, wz, yaw, 0.50f, 1.66f, 0f, 0.34f, 0.34f, 0.52f, stone);
+            // 粗长双臂：肩→肘→拳，蓝灰长拳
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.62f, 1.52f, 0f, walk * 0.55f + 0.3f, -0.50f, 0.30f, 0.96f, 0.34f, stone);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.62f, 0.62f, 0f, 0.25f, -0.20f, 0.40f, 0.44f, 0.42f, dark);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.62f, 1.52f, 0f, -walk * 0.55f - 0.3f, -0.50f, 0.30f, 0.96f, 0.34f, stone);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.62f, 0.62f, 0f, -0.25f, -0.20f, 0.40f, 0.44f, 0.42f, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.02f, -0.06f, 0.52f, 0.50f, 0.48f, stone); // 头
+            mb(cam, wx, wy, wz, yaw, 0f, 1.96f, -0.34f, 0.88f, 0.20f, 0.22f, flesh); // 眉骨
+            mb(cam, wx, wy, wz, yaw, 0f, 1.90f, -0.48f, 0.46f, 0.26f, 0.22f, flesh); // 口鼻
+            mb(cam, wx, wy, wz, yaw, 0f, 1.92f, -0.60f, 0.16f, 0.18f, 0.08f, nose);
+            mb(cam, wx, wy, wz, yaw, -0.20f, 2.04f, -0.36f, 0.10f, 0.07f, 0.06f, eye);
+            mb(cam, wx, wy, wz, yaw, 0.20f, 2.04f, -0.36f, 0.10f, 0.07f, 0.06f, eye);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.76f, -0.44f, 0.34f, 0.12f, 0.12f, new float[]{0.88f, 0.86f, 0.80f}); // 白须
+            mb(cam, wx, wy, wz, yaw, -0.50f, 1.86f, 0.02f, 0.16f, 0.12f, 0.16f, moss);
+        } else if (m.type == Mob.CRIMSON_FIEND) {
+            // 赤魇：赤红小魔，双角如焰，悬浮跳跃，爪间拖着暗红火尾
+            float[] red = hurtTint(new float[]{0.50f, 0.11f, 0.13f}, hurt);
+            float[] deep = hurtTint(new float[]{0.28f, 0.06f, 0.08f}, hurt);
+            float[] horn = hurtTint(new float[]{0.93f, 0.82f, 0.62f}, hurt);
+            float[] eye = new float[]{1.0f, 0.78f, 0.22f};
+            float[] fire = new float[]{0.95f, 0.42f, 0.16f};
+            float hoverY = 0.22f + 0.10f * (float) Math.sin(t * 5.2f);
+            float armS = (float) Math.sin(t * 6f) * 0.35f;
+            mb(cam, wx, wy + hoverY, wz, yaw, 0f, 0.95f, 0f, 0.56f, 0.70f, 0.44f, red);
+            mb(cam, wx, wy + hoverY, wz, yaw, 0f, 0.78f, -0.12f, 0.42f, 0.22f, 0.26f, deep);
+            mb(cam, wx, wy + hoverY, wz, yaw, 0f, 1.42f, -0.02f, 0.42f, 0.40f, 0.40f, red);
+            mb(cam, wx, wy + hoverY, wz, yaw, 0f, 1.38f, -0.20f, 0.26f, 0.14f, 0.08f, deep);
+            mb(cam, wx, wy + hoverY, wz, yaw, -0.11f, 1.44f, -0.21f, 0.09f, 0.06f, 0.04f, eye);
+            mb(cam, wx, wy + hoverY, wz, yaw, 0.11f, 1.44f, -0.21f, 0.09f, 0.06f, 0.04f, eye);
+            mb(cam, wx, wy + hoverY, wz, yaw, -0.18f, 1.72f, 0.02f, 0.08f, 0.32f, 0.08f, horn); // 双角
+            mb(cam, wx, wy + hoverY, wz, yaw, 0.18f, 1.72f, 0.02f, 0.08f, 0.32f, 0.08f, horn);
+            drawPartRaw(cam, wx, wy + hoverY, wz, yaw, -0.34f, 1.24f, 0f, armS + 0.4f, -0.32f, 0.13f, 0.52f, 0.14f, red);
+            drawPartRaw(cam, wx, wy + hoverY, wz, yaw, 0.34f, 1.24f, 0f, -armS - 0.4f, -0.32f, 0.13f, 0.52f, 0.14f, red);
+            mb(cam, wx, wy + hoverY, wz, yaw, -0.38f, 0.92f, 0f, 0.15f, 0.18f, 0.10f, horn);
+            mb(cam, wx, wy + hoverY, wz, yaw, 0.38f, 0.92f, 0f, 0.15f, 0.18f, 0.10f, horn);
+            mb(cam, wx, wy + hoverY, wz, yaw, -0.16f, 0.54f, 0f, 0.17f, 0.30f, 0.17f, deep); // 短腿
+            mb(cam, wx, wy + hoverY, wz, yaw, 0.16f, 0.54f, 0f, 0.17f, 0.30f, 0.17f, deep);
+            // 暗红火尾（随时间摆动）
+            drawPartRaw(cam, wx, wy + hoverY, wz, yaw, 0f, 0.70f, 0.34f, 0.55f + (float) Math.sin(t * 7f) * 0.25f, 0.08f, 0.12f, 0.52f, 0.12f, deep);
+            drawPartRaw(cam, wx, wy + hoverY, wz, yaw, 0f, 0.66f, 0.62f, 0.55f + (float) Math.sin(t * 7f + 1f) * 0.35f, 0.10f, 0.20f, 0.26f, 0.18f, fire);
+        } else if (m.type == Mob.VILLAGER || m.type == Mob.MERCHANT || m.type == Mob.WORKER) {
+            float[] robe, sash, hat, skin = hurtTint(new float[]{0.95f, 0.78f, 0.62f}, hurt), hair = hurtTint(new float[]{0.10f, 0.10f, 0.12f}, hurt);
+            if (m.type == Mob.MERCHANT) { robe = hurtTint(new float[]{0.60f, 0.20f, 0.16f}, hurt); sash = hurtTint(new float[]{0.94f, 0.77f, 0.34f}, hurt); hat = hurtTint(new float[]{0.11f, 0.11f, 0.13f}, hurt); }
+            else if (m.type == Mob.WORKER) { robe = hurtTint(new float[]{0.45f, 0.35f, 0.23f}, hurt); sash = hurtTint(new float[]{0.86f, 0.82f, 0.68f}, hurt); hat = hurtTint(new float[]{0.75f, 0.62f, 0.36f}, hurt); }
+            else { robe = hurtTint(new float[]{0.24f, 0.42f, 0.48f}, hurt); sash = hurtTint(new float[]{0.86f, 0.82f, 0.68f}, hurt); hat = hair; }
+            float armSwing = m.hired ? (float) Math.sin(t * 6f) * 0.4f : walk * 0.35f;
+            ml(cam, wx, wy, wz, yaw, -0.14f, 0.78f, 0f, walk, 0.78f, 0.20f, 0.24f, robe);
+            ml(cam, wx, wy, wz, yaw, 0.14f, 0.78f, 0f, -walk, 0.78f, 0.20f, 0.24f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.14f, 0f, 0.54f, 0.76f, 0.32f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 0.96f, 0f, 0.56f, 0.11f, 0.35f, sash);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.48f, 0f, 0.50f, 0.12f, 0.34f, sash);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.37f, 1.46f, 0f, armSwing, -0.30f, 0.15f, 0.62f, 0.18f, robe);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.37f, 1.46f, 0f, -armSwing, -0.30f, 0.15f, 0.62f, 0.18f, robe);
+            mb(cam, wx, wy, wz, yaw, -0.38f, 0.84f, 0f, 0.13f, 0.14f, 0.15f, skin);
+            mb(cam, wx, wy, wz, yaw, 0.38f, 0.84f, 0f, 0.13f, 0.14f, 0.15f, skin);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.78f, 0f, 0.36f, 0.36f, 0.36f, skin);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.80f, -0.18f, 0.06f, 0.07f, 0.04f, hair);
+            if (m.type == Mob.WORKER) {
+                mb(cam, wx, wy, wz, yaw, 0f, 2.02f, 0f, 0.66f, 0.07f, 0.66f, hat);
+                mb(cam, wx, wy, wz, yaw, 0f, 2.12f, 0f, 0.30f, 0.16f, 0.30f, hat);
+            } else if (m.type == Mob.MERCHANT) {
+                mb(cam, wx, wy, wz, yaw, 0f, 2.00f, 0f, 0.50f, 0.08f, 0.48f, hat);
+                mb(cam, wx, wy, wz, yaw, 0f, 2.10f, 0f, 0.30f, 0.16f, 0.30f, hat);
+                mb(cam, wx, wy, wz, yaw, 0f, 2.06f, -0.14f, 0.08f, 0.08f, 0.04f, new float[]{0.94f, 0.77f, 0.34f});
+            } else {
+                mb(cam, wx, wy, wz, yaw, 0f, 2.00f, 0.04f, 0.40f, 0.10f, 0.38f, hat);
+                mb(cam, wx, wy, wz, yaw, 0f, 2.10f, 0.11f, 0.18f, 0.14f, 0.18f, hat);
+            }
+            if (m.type == Mob.WORKER && m.hired) {
+                mb(cam, wx, wy, wz, yaw, 0.18f, 1.34f, -0.17f, 0.10f, 0.10f, 0.04f, new float[]{0.96f, 0.82f, 0.36f});
+            }
+        }
+        mobScale = 1f;
+    }
+
+    private void rebuildHandMesh(int blockId) {
+        if (handMesh != null) { handMesh.dispose(); handMesh = null; }
+        handBlockId = blockId;
+        BlockDef def = Blocks.def(blockId);
+        if (def == null) return;
+        float[] data = new float[6 * 6 * 9];
+        int n = 0;
+        float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
+        float inset = 0.0012f;
+        int[] quad = {0, 1, 2, 2, 3, 0};
+        for (int f = 0; f < 6; f++) {
+            int tile = def.tileForFace(f);
+            int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+            float u0 = col * tx + inset, u1 = (col + 1) * tx - inset, vt = row * ty + inset, vb = (row + 1) * ty - inset;
+            float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+            for (int q = 0; q < 6; q++) {
+                int vi = quad[q];
+                data[n++] = CUBE_FACES[f][vi][0];
+                data[n++] = CUBE_FACES[f][vi][1];
+                data[n++] = CUBE_FACES[f][vi][2];
+                data[n++] = uvs[vi * 2];
+                data[n++] = uvs[vi * 2 + 1];
+                float s = def.luminance > 0.5f ? 1f : SHADE[f];
+                data[n++] = s; data[n++] = s; data[n++] = s;
+                data[n++] = def.luminance;
+            }
+        }
+        handData = data;
+        handMesh = new Mesh(false, 36, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
+                new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+        handMesh.setVertices(data);
+    }
+
+    public void resetHand() { handBlockId = -1; if (handMesh != null) { handMesh.dispose(); handMesh = null; } }
+
+    @Override public void dispose() {
+        disposeFbo();
+        worldShader.dispose(); waterShader.dispose(); spriteShader.dispose(); skyShader.dispose(); postShader.dispose();
+        fsQuad.dispose(); unitCube.dispose();
+        if (handMesh != null) { handMesh.dispose(); handMesh = null; }
+        if (moonTex != null) { moonTex.dispose(); moonTex = null; }
+        shapeRenderer.dispose();
+        particles.dispose();
+    }
+}

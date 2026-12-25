@@ -1,0 +1,27 @@
+# 墨境联机服务器 · Nginx 反向代理示例
+# 1) HTTP 状态页 / 健康检查（80 → 8788）
+# 2) 联机 TCP 25570 透传（需要 nginx 带 stream 模块；也可直接放行 25570 端口）
+# 将 server_name 换成你的域名，然后 nginx -t && systemctl reload nginx
+
+server {
+    listen 80;
+    server_name ink.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:8788;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 5s;
+    }
+}
+
+# ---- TCP 透传（放在 http {} 之外的顶层配置中；若使用宝塔/共享主机可忽略，直接放行 25570）
+# stream {
+#     upstream inkrealm_tcp { server 127.0.0.1:25570; }
+#     server {
+#         listen 25570;
+#         proxy_connect_timeout 5s;
+#         proxy_timeout 600s;
+#         proxy_pass inkrealm_tcp;
+#     }
+# }

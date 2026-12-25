@@ -1,0 +1,2979 @@
+package inkrealm.screen;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.InputMultiplexer;
+import com.badlogic.gdx.InputProcessor;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.InputListener;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
+import com.badlogic.gdx.utils.Align;
+import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.JsonValue;
+import inkrealm.core.Assets;
+import inkrealm.core.InkGame;
+import inkrealm.core.PlatformHost;
+import inkrealm.core.Session;
+import inkrealm.core.VoiceService;
+import inkrealm.core.save.PlayerState;
+import inkrealm.entity.CharacterModel;
+import inkrealm.core.save.SaveManager;
+import inkrealm.core.save.WorldMeta;
+import inkrealm.entity.Mob;
+import inkrealm.entity.Player;
+import inkrealm.entity.RemotePlayer;
+import inkrealm.gfx.RenderOptions;
+import inkrealm.net.NetClient;
+import inkrealm.ui.InkButton;
+import inkrealm.ui.InkUI;
+import inkrealm.ui.InventoryPanel;
+import inkrealm.ui.SettingsPanel;
+import inkrealm.ui.SmeltPanel;
+import inkrealm.ui.SocialPanel;
+import inkrealm.ui.StackHolder;
+import inkrealm.ui.TouchControls;
+import inkrealm.ui.TradePanel;
+import inkrealm.world.BlockDef;
+import inkrealm.world.BlockHit;
+import inkrealm.world.Blocks;
+import inkrealm.world.Chunk;
+import inkrealm.world.Crafting;
+import inkrealm.world.ItemDef;
+import inkrealm.world.World;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
+/** Core gameplay: first-person voxel building, ray-traced ink rendering, HUD, chat, friends, voice and multiplayer sync. */
+public class GameScreen extends InkScreen {
+    // ---- world / player
+    private final World world;
+    private final WorldMeta meta;
+    private final PlayerState st;
+    private final NetClient net;
+    private final boolean multiplayer;
+    private final Player player = new Player();
+    private final PerspectiveCamera cam;
+    private final RenderOptions opt = new RenderOptions();
+    private final Vector3 tmpEye = new Vector3(), tmpDir = new Vector3(), tmpBack = new Vector3();
+    private final int[] hotbar;
+    private final int[] counts;
+    private boolean creative;
+    private int selected;
+    private final boolean mobile;
+    private final VoiceService voice;
+    private final TouchControls touch;
+    private final InputMultiplexer inputMux;
+
+    // ---- game state
+    private int overlay = 0; // 0 playing, 1 pause, 2 settings, 3 social, 4 inventory, 5 trade
+    private boolean leftToMenu = false, disposed = false;
+    private float autoSaveTimer = 0f, playSession = 0f;
+    private float breakCD = 0f, placeCD = 0f, handSwing = 0f, bobPhase = 0f, movingAmt = 0f, walkDist = 0f;
+    private float lookGrace = 0f;
+    private boolean cursorWasPlaying = false;
+    private float blockNameToast = 0f, toastTimer = 0f, chatVisibleTimer = 0f, lastNoAuthToast = -10f;
+    private String blockName = "", toastText = "";
+    private boolean showDebug = false;
+    private BlockHit hit;
+    // ---- 1.5.0 third-person character model (人物建模)
+    private CharacterModel characterModel;
+    private long modelStamp = -1L;
+    private float modelCheckTimer = 0f;
+    private boolean leftDown = false, rightDown = false, prevTouchBreak = false, prevTouchPlace = false;
+    private long lastJumpTap = 0L;
+    private boolean sprintLatch = false;
+    private float underwaterCooldown = 0f;
+    private float saveShowTimer = 0f;
+    private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
+    // 1.9.0 平滑视角：触屏/鼠标转动先写入目标角度，镜头按帧指数追随，消除移动时的抖动
+    private float viewYaw = 0f, viewPitch = 0f; private boolean viewInit = false;
+    private final Vector3 hudProj = new Vector3();
+
+    // ---- network / social / voice
+    private final Map<String, RemotePlayer> remotes = new HashMap<String, RemotePlayer>();
+    private final Array<RemotePlayer> renderRemotes = new Array<RemotePlayer>();
+    private float moveSendTimer = 0f, pingTimer = 0f;
+    private int lastSocialVersion = -1;
+    private boolean voiceActive = false;
+    private String lastVoiceFrom = ""; private float lastVoiceTime = -10f;
+    private boolean voiceErrorShown = false;
+    private String pauseSub = "";
+
+    // ---- chat
+    private static class ChatLine { String from, text; Color color; float t0; boolean system; }
+    private final Array<ChatLine> chatLines = new Array<ChatLine>();
+    private boolean chatOpen = false;
+    private TextField chatField;
+    private StackHolder chatBar;
+
+    // ---- overlays
+    private Table pauseLayer, settingsLayer, socialLayer, inventoryLayer, tradeLayer, smeltLayer;
+    private TradePanel tradePanel;
+    private SmeltPanel smeltPanel;
+    // ---- 1.7.0 farming, light HUD, horse riding & villager breeding
+    private boolean showLight = false;
+    private float farmTimer = 0f, breedTimer = 1.2f;
+    private final java.util.HashMap<Long, Float> cropGrowth = new java.util.HashMap<Long, Float>();
+    // ---- 1.6.0 signs, climate, combat feel, city hints
+    private StackHolder signBar;
+    private TextField signField;
+    private boolean signOpen = false;
+    private int signEditX, signEditY, signEditZ;
+    private float slashTimer = 0f;
+    private int slashSide = 1, slashSeq = 0;
+    private float bodyWarmth = 50f, tempTick = 0f, tempWarnTimer = 0f, tempBodyC = 36.8f;
+    private int tempState = 0;
+    private float envHeat = 0f, envCool = 0f, tempScanTimer = 0f;
+    private String weatherHint = "";
+    private long lastCityKey = Long.MIN_VALUE;
+    private Table pauseButtons;
+    private Label pauseInfo;
+    private SettingsPanel settingsPanel;
+    private SocialPanel socialPanel;
+    private final TextureRegion[] tileRegions = new TextureRegion[256];
+    // ---- 1.3.0 survival: mobs, health, armour, circuits
+    private final Array<Mob> mobs = new Array<Mob>();
+    private int nextMobId = 1;
+    private float mobSpawnTimer = 2.2f, circuitTimer = 0f, hurtFlash = 0f, playerAttackCD = 0f;
+    private float circuitAccum = 0f;
+    private float playerHp = 100f;
+    private final int[] armor = new int[4];
+    // ---- 1.2.0 sky / calendar / weather
+    private final inkrealm.world.WorldCalendar.Sample sky = new inkrealm.world.WorldCalendar.Sample();
+    private int weatherOverride = -1;
+
+    public GameScreen(InkGame game, World world, WorldMeta meta, PlayerState st, NetClient net) {
+        super(game);
+        this.world = world; this.meta = meta; this.st = st; this.net = net;
+        this.multiplayer = net != null;
+        this.mobile = PlatformHost.get().isMobile();
+        if (st.hotbar == null || st.hotbar.length < 9) st.hotbar = PlayerState.creativeDefault().hotbar;
+        if (st.counts == null || st.counts.length < 9) st.counts = new int[9];
+        this.hotbar = new int[9]; this.counts = new int[9];
+        System.arraycopy(st.hotbar, 0, hotbar, 0, 9);
+        System.arraycopy(st.counts, 0, counts, 0, 9);
+        this.creative = st.creative;
+        this.selected = MathUtils.clamp(st.selected, 0, 8);
+        if (st.armor == null || st.armor.length < 4) st.armor = new int[4];
+        System.arraycopy(st.armor, 0, armor, 0, 4);
+        playerHp = (st.hp > 0f && st.hp <= 100f) ? st.hp : 100f;
+        if (multiplayer) creative = !"survival".equals(net.mode);
+        game.settings.rtMode = MathUtils.clamp(meta.rtMode, 0, 2);
+        if (!creative && !st.gotStarterSilver) {
+            st.gotStarterSilver = true;
+            Crafting.give(hotbar, counts, Blocks.SILVER, 30);
+        }
+
+        syncCharacterModel(true);
+        player.teleport(st.x, st.y, st.z, st.yaw, st.pitch);
+        player.flying = creative && st.flying;
+        if (!st.hasPosition) {
+            int[] sp = world.generator.findSpawn();
+            player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, bestSpawnYaw(sp), -7f);
+            st.hasPosition = true;
+            st.x = player.pos.x; st.y = player.pos.y; st.z = player.pos.z;
+        }
+        cam = new PerspectiveCamera(game.settings.fov, 16f / 9f, 720f);
+        cam.near = 0.08f; cam.far = 640f; cam.update();
+        opt.viewDistance = game.settings.viewDistance;
+        opt.rtMode = game.settings.rtMode;
+        opt.inkStrength = game.settings.inkStrength;
+        opt.drawHand = true;
+
+        voice = PlatformHost.get().createVoiceService();
+        if (voice != null) voice.setVolume(game.settings.voiceVolume);
+
+        buildChat();
+        buildSignBar();
+        buildOverlays();
+
+        touch = new TouchControls(new TouchControls.Callback() {
+            @Override public void onLook(float dx, float dy) { addLook(dx, dy, true); }
+            @Override public void onJump() { onJumpTap(); }
+            @Override public void onFlyToggle() { toggleFly(); }
+            @Override public void onBreak(boolean down) { if (down) breakCD = 0f; }
+            @Override public void onPlace(boolean down) { if (down) placeCD = 0f; }
+            @Override public void onHotbar(int index) { selectSlot(index); }
+            @Override public void onMenu() { openPause(); }
+            @Override public void onChat() { openChat(""); }
+            @Override public void onSocial() { openSocial(); }
+            @Override public void onVoice(boolean down) { if (down) startVoice(); else stopVoice(); }
+        });
+        touch.creative = creative;
+        touch.flying = player.flying;
+        touch.setVisible(false);
+        touch.setTouchable(Touchable.disabled);
+        stage.addActor(touch);
+        // keep interactive layers above touch controls: they are re-added now
+        stage.addActor(chatBar);
+        stage.addActor(pauseLayer);
+        stage.addActor(settingsLayer);
+        stage.addActor(socialLayer);
+        stage.addActor(inventoryLayer);
+        stage.addActor(signBar);
+        stage.addActor(tradeLayer);
+        stage.addActor(smeltLayer);
+
+        inputMux = new InputMultiplexer(stage, gameplayInput, new InputAdapter() {
+            @Override public boolean keyDown(int keycode) {
+                if (overlay == 4 && (keycode == Input.Keys.E || keycode == Input.Keys.ESCAPE)) { setOverlay(0); return true; }
+                if (overlay == 3 && (keycode == Input.Keys.O || keycode == Input.Keys.ESCAPE)) { setOverlay(0); return true; }
+                if (overlay == 5 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                if (overlay == 6 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                if (overlay == 1 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+        if (multiplayer) initNetwork();
+    }
+
+    // ====================================================================== setup helpers
+    private float bestSpawnYaw(int[] sp) {
+        // Face the most open, downhill vista from the spawn point instead of staring into a hillside.
+        return world.generator.bestVistaYaw(sp);
+    }
+
+    private void buildChat() {
+        chatBar = new StackHolder();
+        chatBar.background(InkUI.patch22, new Color(0.055f, 0.07f, 0.075f, 0.86f), 1f);
+        Table t = new Table();
+        t.left();
+        t.pad(6, 14, 6, 12);
+        t.add(InkUI.label("对 话", Assets.b19, new Color(0.88f, 0.80f, 0.62f, 0.95f))).padRight(12);
+        chatField = InkUI.textField("说点什么…（Enter 发送 · Esc 取消 · /help 查看指令）", 19, 860, 42, false);
+        chatField.setMaxLength(160);
+        chatField.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) { submitChat(); return true; }
+                if (keycode == Input.Keys.ESCAPE) { closeChat(); return true; }
+                return false;
+            }
+        });
+        t.add(chatField).width(860).height(42);
+        chatBar.content(t);
+        chatBar.setBounds(24, 98, 960, 54);
+        chatBar.setVisible(false);
+        chatBar.setTouchable(Touchable.disabled);
+    }
+
+    private void buildSignBar() {
+        signBar = new StackHolder();
+        signBar.background(InkUI.patch22, new Color(0.055f, 0.07f, 0.075f, 0.90f), 1f);
+        Table t = new Table();
+        t.left();
+        t.pad(6, 14, 6, 12);
+        t.add(InkUI.label("题 字", Assets.b19, new Color(0.88f, 0.80f, 0.62f, 0.95f))).padRight(12);
+        signField = InkUI.textField("在告示牌上题字（Enter 落笔 · Esc 取消）", 19, 760, 42, false);
+        signField.setMaxLength(48);
+        signField.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) { commitSign(); return true; }
+                if (keycode == Input.Keys.ESCAPE) { closeSign(); return true; }
+                return false;
+            }
+        });
+        t.add(signField).width(760).height(42);
+        signBar.content(t);
+        signBar.setSize(940, 54);
+        signBar.setVisible(false);
+        signBar.setTouchable(Touchable.disabled);
+        // Capture ESC / Enter before the focused TextField can swallow them.
+        stage.addCaptureListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (!signOpen) return false;
+                if (keycode == Input.Keys.ESCAPE) { closeSign(); return true; }
+                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) { commitSign(); return true; }
+                return false;
+            }
+        });
+    }
+
+    private void openSignEditor(int x, int y, int z) {
+        if (overlay != 0 || chatOpen) return;
+        signEditX = x; signEditY = y; signEditZ = z;
+        int id = world.getBlock(x, y, z);
+        if (id != Blocks.SIGN_LARGE && id != Blocks.SIGN_SMALL) return;
+        closeChatSilently();
+        String cur = world.signAt(x, y, z);
+        signField.setText(cur == null ? "" : cur);
+        signOpen = true;
+        float W = viewport.getWorldWidth(), H = viewport.getWorldHeight();
+        signBar.setBounds(W / 2f - 470f, H / 2f + 56f, 940f, 54f);
+        signBar.setVisible(true);
+        signBar.setTouchable(Touchable.enabled);
+        stage.setKeyboardFocus(signField);
+        updateCursorAndControls();
+    }
+
+    private void commitSign() {
+        if (!signOpen) return;
+        String text = signField.getText() == null ? "" : signField.getText().trim();
+        if (text.length() > 48) text = text.substring(0, 48);
+        world.setSign(signEditX, signEditY, signEditZ, text);
+        if (Assets.audio != null) Assets.audio.click();
+        toast(text.isEmpty() ? "已擦去告示牌字迹" : "题字已落于告示牌（" + defName(world.getBlock(signEditX, signEditY, signEditZ)) + "）");
+        closeSign();
+    }
+
+    private void closeSign() {
+        if (!signOpen) return;
+        signOpen = false;
+        if (signBar != null) {
+            signBar.setVisible(false);
+            signBar.setTouchable(Touchable.disabled);
+        }
+        try { stage.setKeyboardFocus(null); } catch (Throwable ignored) {}
+        updateCursorAndControls();
+    }
+
+    private void closeSignSilently() {
+        if (!signOpen) return;
+        signOpen = false;
+        if (signBar != null) { signBar.setVisible(false); signBar.setTouchable(Touchable.disabled); }
+    }
+
+    private static Table darkLayer() {
+        Table layer = new Table();
+        layer.setFillParent(true);
+        layer.setBackground(new TextureRegionDrawable(InkUI.whiteRegion));
+        layer.setColor(0.035f, 0.05f, 0.055f, 0.66f);
+        layer.setVisible(false);
+        layer.setTouchable(Touchable.disabled);
+        layer.addListener(new InputListener() {
+            @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) { return true; }
+        });
+        return layer;
+    }
+
+    private void buildOverlays() {
+        // ---------------- pause
+        pauseLayer = darkLayer();
+        StackHolder pp = new StackHolder();
+        pp.background(InkUI.patch28, new Color(1f, 0.985f, 0.955f, 0.97f), 1f);
+        pp.setSize(480, 520);
+        Table pc = new Table();
+        pc.top();
+        pc.pad(24, 34, 22, 34);
+        pc.add(InkUI.label("暂 停 · 山 河 小 憩", Assets.t46, InkUI.TEXT)).padBottom(4).row();
+        pauseInfo = InkUI.label("", Assets.b16, InkUI.TEXT_MUTED);
+        pc.add(pauseInfo).width(410).padBottom(12).row();
+        pauseButtons = new Table();
+        pc.add(pauseButtons).width(410).row();
+        pc.add().expandY().row();
+        pc.add(InkUI.label("WASD 行走 · 双击 W / R 冲刺 · 空格 跳跃/上浮 · Shift 潜行/下降\nF 飞行(创造) · 左键 凿除 · 右键 放置 · 滚轮/1-9 切换方块\nE 方块图鉴 · O 社交好友 · 按住 V 传音 · Enter/T 聊天 · F3 调试", Assets.b14, InkUI.TEXT_MUTED, true)).width(410).left().padTop(8).row();
+        pp.content(pc);
+        pauseLayer.add(pp).width(480).height(520);
+        pauseLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- settings
+        settingsLayer = darkLayer();
+        settingsPanel = new SettingsPanel(game.settings, new Runnable() {
+            @Override public void run() {
+                game.settings.applyAudio();
+                if (voice != null) voice.setVolume(game.settings.voiceVolume);
+                meta.rtMode = game.settings.rtMode;
+                applySettingsToOpt();
+                if (Assets.renderer != null) Assets.renderer.rtSupported = true;
+                applyUiScale();
+            }
+        }, new Runnable() {
+            @Override public void run() { setOverlay(0); }
+        });
+        settingsLayer.add(settingsPanel).width(SettingsPanel.PANEL_W).height(SettingsPanel.PANEL_H);
+        settingsLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE) { game.settings.save(); setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- social
+        socialLayer = darkLayer();
+        socialPanel = new SocialPanel(net, new Runnable() {
+            @Override public void run() { setOverlay(0); }
+        });
+        socialLayer.add(socialPanel).width(SocialPanel.PW).height(SocialPanel.PH);
+        socialLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- inventory
+        inventoryLayer = darkLayer();
+        inventoryLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.E) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- 1.6.0 ancient-town trading panel
+        tradeLayer = darkLayer();
+        tradeLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- 1.7.0 furnace smelting panel
+        smeltLayer = darkLayer();
+        smeltLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+    }
+
+    private void initNetwork() {
+        net.listener = new NetClient.Listener() {
+            @Override public void onDisconnected(String reason) {
+                if (disposed || leftToMenu) return;
+                if (net != null) net.listener = null;
+                addSystem("与服务器的连接已断开：" + reason);
+                pauseSub = "连接已断开：" + reason;
+                stopVoice();
+                openPause();
+            }
+        };
+        lastSocialVersion = net.socialVersion;
+        String me = net.username;
+        for (String n : net.playersSnapshot()) if (n != null && !n.equals(me)) ensureRemote(n, true);
+    }
+
+    private RemotePlayer ensureRemote(String name, boolean snap) {
+        if (name == null || name.isEmpty()) return null;
+        RemotePlayer rp = remotes.get(name);
+        if (rp == null) {
+            rp = new RemotePlayer(name);
+            remotes.put(name, rp);
+            renderRemotes.add(rp);
+        }
+        return rp;
+    }
+
+    // ====================================================================== input
+    private final InputProcessor gameplayInput = new InputAdapter() {
+        @Override public boolean keyDown(int keycode) {
+            if (overlay != 0 || chatOpen || signOpen) return false;
+            if (keycode == Input.Keys.ESCAPE) { openPause(); return true; }
+            if (keycode == Input.Keys.ENTER || keycode == Input.Keys.T || keycode == Input.Keys.SLASH) {
+                final String prefix = keycode == Input.Keys.SLASH ? "/" : "";
+                // Defer one frame so the same keystroke's keyTyped event cannot leak a stray 't' or '/' into the field.
+                Gdx.app.postRunnable(new Runnable() { @Override public void run() { if (overlay == 0 && !chatOpen) openChat(prefix); } });
+                return true;
+            }
+            if (keycode == Input.Keys.E) { openInventory(); return true; }
+            if (keycode == Input.Keys.O) { openSocial(); return true; }
+            if (keycode == Input.Keys.V) { startVoice(); return true; }
+            if (keycode == Input.Keys.F) { toggleFly(); return true; }
+            if (keycode == Input.Keys.F3) { showDebug = !showDebug; return true; }
+            if (keycode == Input.Keys.L) {
+                showLight = !showLight;
+                toast(showLight ? "光照强度显示已开启 · 右侧面板显示天空光 / 方块光 / 综合光（再按 L 关闭）" : "光照强度显示已关闭");
+                return true;
+            }
+            if (keycode == Input.Keys.F5) {
+                game.settings.thirdPerson = !game.settings.thirdPerson;
+                game.settings.save();
+                toast(game.settings.thirdPerson ? "第三人称 · 人物模型已显示（F5 切回）" : "第一人称视角（F5 切到第三人称）");
+                return true;
+            }
+            if (keycode == Input.Keys.SPACE) { onJumpTap(); return true; }
+            if (keycode >= Input.Keys.NUM_1 && keycode <= Input.Keys.NUM_9) { selectSlot(keycode - Input.Keys.NUM_1); return true; }
+            return false;
+        }
+        @Override public boolean keyUp(int keycode) {
+            if (keycode == Input.Keys.V) { stopVoice(); return true; }
+            if (keycode == Input.Keys.W) sprintLatch = false;
+            return false;
+        }
+        @Override public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (overlay != 0 || chatOpen || signOpen) return false;
+            if (button == Input.Buttons.LEFT) { leftDown = true; breakCD = 0f; return true; }
+            if (button == Input.Buttons.RIGHT) { rightDown = true; placeCD = 0f; return true; }
+            if (button == Input.Buttons.MIDDLE) { pickBlock(); return true; }
+            return false;
+        }
+        @Override public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            if (button == Input.Buttons.LEFT) leftDown = false;
+            if (button == Input.Buttons.RIGHT) rightDown = false;
+            return false;
+        }
+        @Override public boolean scrolled(float amountX, float amountY) {
+            if (overlay != 0 || chatOpen || signOpen) return false;
+            if (amountY != 0) { selectSlot((selected + (amountY > 0 ? 1 : 8)) % 9); return true; }
+            return false;
+        }
+    };
+
+    private void addLook(float dx, float dy, boolean touchLook) {
+        if (overlay != 0 || chatOpen || signOpen) return;
+        float s = game.settings.sensitivity * (touchLook ? game.settings.touchSensitivity * 2.15f : 0.13f);
+        if (!touchLook) { dx = MathUtils.clamp(dx, -90f, 90f); dy = MathUtils.clamp(dy, -90f, 90f); }
+        player.yaw -= dx * s;
+        player.pitch -= dy * s * (game.settings.invertY ? -1f : 1f);
+        player.pitch = MathUtils.clamp(player.pitch, -89f, 89f);
+    }
+
+    private void onJumpTap() {
+        long now = System.nanoTime();
+        if (creative && now - lastJumpTap < 300_000_000L) { toggleFly(); lastJumpTap = 0L; }
+        else lastJumpTap = now;
+    }
+
+    private void toggleFly() {
+        if (!creative) { toast("生存模式无法御风飞行"); return; }
+        player.flying = !player.flying;
+        player.vel.y = 0f;
+        touch.flying = player.flying;
+        toast(player.flying ? "御风而行 · 飞行开启（空格升 / Shift 降）" : "落地生根 · 飞行关闭");
+    }
+
+    private void selectSlot(int i) {
+        if (i < 0 || i > 8) return;
+        if (selected != i) { selected = i; blockNameToast = 2.2f; }
+    }
+
+    // ====================================================================== overlays & chat
+    private void setOverlay(int o) {
+        if (overlay == o && o != 0) return;
+        overlay = o;
+        boolean showPause = o == 1, showSet = o == 2, showSoc = o == 3, showInv = o == 4, showTrade = o == 5, showSmelt = o == 6;
+        closeSignSilently();
+        if (pauseLayer != null) {
+            pauseLayer.setVisible(showPause);
+            pauseLayer.setTouchable(showPause ? Touchable.enabled : Touchable.disabled);
+            if (showPause) rebuildPauseButtons();
+        }
+        if (settingsLayer != null) {
+            settingsLayer.setVisible(showSet);
+            settingsLayer.setTouchable(showSet ? Touchable.enabled : Touchable.disabled);
+        }
+        if (socialLayer != null) {
+            socialLayer.setVisible(showSoc);
+            socialLayer.setTouchable(showSoc ? Touchable.enabled : Touchable.disabled);
+            if (showSoc) { socialPanel.refresh(); }
+        }
+        if (inventoryLayer != null) {
+            inventoryLayer.setVisible(showInv);
+            inventoryLayer.setTouchable(showInv ? Touchable.enabled : Touchable.disabled);
+        }
+        if (tradeLayer != null) {
+            tradeLayer.setVisible(showTrade);
+            tradeLayer.setTouchable(showTrade ? Touchable.enabled : Touchable.disabled);
+            if (showTrade && tradePanel != null) tradePanel.refresh();
+        }
+        if (smeltLayer != null) {
+            smeltLayer.setVisible(showSmelt);
+            smeltLayer.setTouchable(showSmelt ? Touchable.enabled : Touchable.disabled);
+        }
+        if (o != 0) { stopVoice(); closeChatSilently(); }
+        updateCursorAndControls();
+        if (o == 1) stage.setKeyboardFocus(pauseLayer);
+        else if (o == 2) stage.setKeyboardFocus(settingsLayer);
+        else if (o == 3) stage.setKeyboardFocus(socialLayer);
+        else if (o == 4) stage.setKeyboardFocus(inventoryLayer);
+        else if (o == 5) stage.setKeyboardFocus(tradeLayer);
+        else if (o == 6) stage.setKeyboardFocus(smeltLayer);
+        else stage.setKeyboardFocus(null);
+    }
+
+    private void updateCursorAndControls() {
+        boolean playing = overlay == 0 && !chatOpen && !signOpen;
+        boolean showTouch = mobile && playing;
+        if (touch != null) {
+            touch.setVisible(showTouch);
+            touch.setTouchable(showTouch ? Touchable.enabled : Touchable.disabled);
+            if (!showTouch) { touch.moveX = touch.moveY = 0f; touch.breaking = touch.placing = false; touch.jumpHeld = touch.descendHeld = false; }
+        }
+        if (chatBar != null) {
+            chatBar.setVisible(chatOpen);
+            chatBar.setTouchable(chatOpen ? Touchable.enabled : Touchable.disabled);
+        }
+        if (signBar != null) {
+            signBar.setVisible(signOpen);
+            signBar.setTouchable(signOpen ? Touchable.enabled : Touchable.disabled);
+        }
+        boolean wasPlaying = cursorWasPlaying;
+        cursorWasPlaying = playing;
+        if (playing && !wasPlaying && !mobile) lookGrace = 0.22f;
+        try { Gdx.input.setCursorCatched(playing && !mobile); } catch (Throwable ignored) {}
+    }
+
+    private void openPause() {
+        if (overlay != 0) return;
+        if (pauseSub == null || pauseSub.isEmpty() || !pauseSub.startsWith("连接已断开")) pauseSub = (multiplayer ? "联机 · " : "卷宗 · ") + meta.name + " · " + (creative ? "创造" : "生存");
+        setOverlay(1);
+    }
+
+    private void openTrade(final Mob trader) {
+        if (overlay != 0) return;
+        tradePanel = new TradePanel(hotbar, counts, new TradePanel.HireAction() {
+            @Override public boolean hire() {
+                if (Crafting.countOf(hotbar, counts, Blocks.SILVER) < TradePanel.HIRE_PRICE) return false;
+                float wx = trader != null ? trader.x + 1.2f : player.pos.x + 1.2f;
+                float wz = trader != null ? trader.z + 0.8f : player.pos.z + 0.8f;
+                float wy = player.pos.y;
+                int bx = (int) Math.floor(wx), bz = (int) Math.floor(wz);
+                int gy = (int) Math.floor(wy);
+                int ground = -1;
+                for (int yy = gy + 2; yy >= gy - 5; yy--) {
+                    if (Blocks.isSolid(world.getBlock(bx, yy, bz))) { ground = yy; break; }
+                }
+                if (ground < 0) ground = gy - 1;
+                Mob w = new Mob(Mob.WORKER, bx + 0.5f, ground + 1f, bz + 0.5f);
+                w.id = nextMobId++;
+                w.hired = true;
+                w.workTimer = 8f + (float) Math.random() * 6f;
+                mobs.add(w);
+                Crafting.take(hotbar, counts, Blocks.SILVER, TradePanel.HIRE_PRICE);
+                toast("已招募工人 · 他会跟随你，并定时带回采集所得");
+                return true;
+            }
+        }, new Runnable() {
+            @Override public void run() { setOverlay(0); }
+        });
+        tradePanel.setNote(trader != null && trader.type == Mob.MERCHANT ? "行商 · 以银两互通有无（银锭可合成银两）" : "村民 · 买卖山货，也可招募工人");
+        tradeLayer.clearChildren();
+        tradeLayer.add(tradePanel).width(TradePanel.PW).height(TradePanel.PH);
+        setOverlay(5);
+    }
+
+    private void openSmelt() {
+        if (overlay != 0) return;
+        smeltPanel = new SmeltPanel(hotbar, counts, new Runnable() {
+            @Override public void run() { setOverlay(0); }
+        });
+        smeltLayer.clearChildren();
+        smeltLayer.add(smeltPanel).width(SmeltPanel.PW).height(SmeltPanel.PH);
+        setOverlay(6);
+    }
+
+    private void openSocial() {
+        if (overlay != 0) return;
+        socialPanel.refresh();
+        setOverlay(3);
+    }
+
+    private void openInventory() {
+        if (overlay != 0) return;
+        showInventoryPanel();
+        setOverlay(4);
+    }
+
+    /** Rebuilds the palette/crafting panel in place (used after each craft so costs refresh immediately). */
+    private void showInventoryPanel() {
+        InventoryPanel ip = new InventoryPanel(creative, hotbar, counts, new inkrealm.ui.InkUI.IntListener() {
+            @Override public void changed(int id) {
+                ItemDef it = Blocks.item(id);
+                if (!creative && it != null && it.isArmor()) { equipArmorFromHotbar(id, it); return; }
+                if (!creative && it != null && it.type == ItemDef.FOOD) { eatFood(it); return; }
+                if (Blocks.isHidden(id) && !creative) return;
+                hotbar[selected] = id;
+                if (creative) counts[selected] = 0;
+                blockNameToast = 2.2f;
+                toast("「" + defName(id) + "」已放入第 " + (selected + 1) + " 格");
+                setOverlay(0);
+            }
+        }, new inkrealm.ui.InkUI.IntListener() {
+            @Override public void changed(int rid) {
+                if (rid < 0 || rid >= Crafting.recipes().size) return;
+                Crafting.Recipe r = Crafting.recipes().get(rid);
+                if (Crafting.craft(r, hotbar, counts)) {
+                    toast("已合成「" + r.name + "」");
+                    if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.62f);
+                    showInventoryPanel();
+                } else {
+                    toast("材料不足 · 无法合成「" + r.name + "」");
+                }
+            }
+        }, new Runnable() { @Override public void run() { setOverlay(0); } });
+        inventoryLayer.clearChildren();
+        inventoryLayer.add(ip).width(InventoryPanel.PW).height(InventoryPanel.PH);
+    }
+
+    private void equipArmorFromHotbar(int id, ItemDef it) {
+        for (int i = 0; i < 9; i++) {
+            if (hotbar[i] == id && counts[i] > 0) {
+                counts[i]--;
+                int old = armor[it.armorSlot];
+                armor[it.armorSlot] = id;
+                if (old != 0) Crafting.give(hotbar, counts, old, 1);
+                if (counts[i] <= 0) hotbar[i] = Blocks.AIR;
+                toast("已穿戴「" + it.name + "」 · 护甲 +" + armorTotal());
+                showInventoryPanel();
+                return;
+            }
+        }
+    }
+
+    private void eatFood(ItemDef it) {
+        for (int i = 0; i < 9; i++) {
+            if (hotbar[i] == it.id && counts[i] > 0) {
+                if (playerHp >= 99.5f && it.id != Blocks.ICED_TEA) { toast("生命已满，留着" + it.name + "吧"); return; }
+                counts[i]--;
+                if (counts[i] <= 0) hotbar[i] = Blocks.AIR;
+                playerHp = Math.min(100f, playerHp + it.foodHeal);
+                if (it.id == Blocks.ICED_TEA) {
+                    bodyWarmth = Math.max(0f, bodyWarmth - 26f);
+                    toast("饮下「冰镇凉茶」 · 暑气顿消，体温下降");
+                } else {
+                    toast("食用「" + it.name + "」 · 生命恢复 " + it.foodHeal);
+                }
+                if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.8f);
+                showInventoryPanel();
+                return;
+            }
+        }
+    }
+
+    private void rebuildPauseButtons() {
+        pauseInfo.setText(pauseSub);
+        pauseButtons.clearChildren();
+        pauseButtons.add(new InkButton("继 续 旅 程", InkButton.PRIMARY, 26, true, 400, 52, new Runnable() {
+            @Override public void run() { setOverlay(0); }
+        })).width(400).height(52).padBottom(9).row();
+        String saveLabel = multiplayer ? "保存进度（联机自动同步）" : "保 存 进 度";
+        InkButton saveBtn = new InkButton(saveLabel, InkButton.PAPER, 20, true, 400, 44, new Runnable() {
+            @Override public void run() {
+                if (multiplayer) { toast("联机世界由服务器实时保存，无需手动存档"); setOverlay(0); return; }
+                saveNow(); setOverlay(0);
+            }
+        });
+        pauseButtons.add(saveBtn).width(400).height(44).padBottom(9).row();
+        pauseButtons.add(new InkButton("设 置", InkButton.PAPER, 20, true, 400, 44, new Runnable() {
+            @Override public void run() { setOverlay(2); }
+        })).width(400).height(44).padBottom(9).row();
+        pauseButtons.add(new InkButton(multiplayer ? "断开连接 · 返回标题" : "保存并返回标题", InkButton.INK, 20, true, 400, 44, new Runnable() {
+            @Override public void run() { leaveGame(); }
+        })).width(400).height(44);
+    }
+
+    private void openChat(String prefix) {
+        if (overlay != 0 || chatOpen) return;
+        chatOpen = true;
+        chatField.setText(prefix == null ? "" : prefix);
+        chatField.setCursorPosition(chatField.getText().length());
+        updateCursorAndControls();
+        stage.setKeyboardFocus(chatField);
+        chatField.setFocusTraversal(true);
+        try { if (Gdx.input.isPeripheralAvailable(Input.Peripheral.OnscreenKeyboard)) Gdx.input.setOnscreenKeyboardVisible(true); } catch (Throwable ignored) {}
+    }
+
+    private void closeChat() {
+        if (!chatOpen) return;
+        chatOpen = false;
+        chatField.setText("");
+        stage.setKeyboardFocus(null);
+        try { if (Gdx.input.isPeripheralAvailable(Input.Peripheral.OnscreenKeyboard)) Gdx.input.setOnscreenKeyboardVisible(false); } catch (Throwable ignored) {}
+        updateCursorAndControls();
+    }
+
+    private void closeChatSilently() {
+        if (!chatOpen) return;
+        chatOpen = false;
+        if (chatField != null) chatField.setText("");
+        try { if (Gdx.input.isPeripheralAvailable(Input.Peripheral.OnscreenKeyboard)) Gdx.input.setOnscreenKeyboardVisible(false); } catch (Throwable ignored) {}
+    }
+
+    private void submitChat() {
+        if (!chatOpen) return;
+        String text = chatField.getText() == null ? "" : chatField.getText().trim();
+        closeChat();
+        if (text.isEmpty()) return;
+        if (text.startsWith("/")) { handleCommand(text); updateCursorAndControls(); return; }
+        if (multiplayer) {
+            if (net.connected) { net.sendChat(text); addChat(myName(), text, false); }
+            else toast("尚未连接到服务器，消息未发送");
+        } else {
+            addChat(myName(), text, false);
+        }
+        chatVisibleTimer = 6.5f;
+        updateCursorAndControls();
+    }
+
+    private String myName() {
+        if (Session.username != null && !Session.username.isEmpty()) return Session.username;
+        if (net != null && net.username != null && !net.username.isEmpty()) return net.username;
+        return "旅人";
+    }
+
+    private void handleCommand(String text) {
+        String[] p = text.split(" ", 3);
+        String cmd = p[0].toLowerCase();
+        if ("/help".equals(cmd)) {
+            addSystem("/spawn 回出生点 · /time <0~1> 调时辰 · /fly 飞行 · /gamemode creative|survival");
+            addSystem("/weather clear|cloudy|overcast|rain|thunder|snow|fog|auto 改天气(单机)");
+            addSystem("/season spring|summer|autumn|winter 换季 · /day <数字> 跳转日期 · /w 私信 · /friend 加好友");
+            addSystem("/mob deer|boar|wolf|horse|sheep|pig|cow|dog|chicken|duck|swallow|goose|villager|merchant|worker [距离] 唤来生物");
+            addSystem("/city 传送至最近古城 · /kit 领取 1.6.0 演示套装 · /kit17 领取 1.7.0 演示套装 · /heal 回满生命与体温");
+            addSystem("按 L 开关光照强度面板 · 右键熔炉开炉冶炼 · 面向马匹持马鞍右键骑乘（Shift 下马）");
+            return;
+        }
+        if ("/spawn".equals(cmd)) {
+            int[] sp = world.generator.findSpawn();
+            player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, player.yaw, 0f);
+            toast("已回到落笔之处");
+            return;
+        }
+        if ("/fly".equals(cmd)) { toggleFly(); return; }
+        if ("/time".equals(cmd)) {
+            if (multiplayer) { addSystem("联机世界的时辰由服务器统一掌控"); return; }
+            if (p.length >= 2) {
+                try { float v = Float.parseFloat(p[1]); world.timeOfDay = MathUtils.clamp(v, 0f, 1f); toast("时辰已调至 " + clockText()); return; } catch (Exception ignored) {}
+            }
+            addSystem("用法：/time 0.25（0=子夜 · 0.25=清晨 · 0.5=正午 · 0.75=黄昏）");
+            return;
+        }
+        if ("/weather".equals(cmd)) {
+            if (p.length < 2) { addSystem("用法：/weather clear|cloudy|overcast|rain|thunder|snow|fog|auto（晴/多云/阴/小雨/雷阵雨/落雪/大雾）"); return; }
+            int w = inkrealm.world.WorldCalendar.parseWeather(p[1]);
+            if (w == -1) { addSystem("未知天气 · clear / cloudy / overcast / rain / thunder / snow / fog / auto"); return; }
+            weatherOverride = (w == -2) ? -1 : w;
+            inkrealm.world.WorldCalendar.sample(world.dayCount, world.timeOfDay, world.worldType, weatherOverride, sky);
+            addSystem(w == -2 ? "天气恢复自然轮转 · 今日 " + sky.weatherName : "天气已改为：" + sky.weatherName + (multiplayer ? "（本地视野，服务器时间同步）" : "（本卷宗内有效）"));
+            return;
+        }
+        if ("/season".equals(cmd)) {
+            if (p.length < 2) { addSystem("用法：/season spring|summer|autumn|winter（春/夏/秋/冬）"); return; }
+            int sn = inkrealm.world.WorldCalendar.parseSeason(p[1]);
+            if (sn < 0) { addSystem("未知季节 · spring / summer / autumn / winter"); return; }
+            if (multiplayer) { addSystem("联机世界的季节随服务器统一时间推进"); return; }
+            world.dayCount = inkrealm.world.WorldCalendar.dayCountForSeason(world.dayCount, sn);
+            inkrealm.world.WorldCalendar.sample(world.dayCount, world.timeOfDay, world.worldType, weatherOverride, sky);
+            addSystem("时节流转至 " + sky.seasonName + "季 · " + sky.month + "月" + sky.dayOfMonth + "日 · " + sky.weatherName + " " + sky.temperature + "°C");
+            return;
+        }
+        if ("/day".equals(cmd)) {
+            if (multiplayer) { addSystem("联机世界的日期由服务器统一掌控"); return; }
+            if (p.length >= 2) {
+                try {
+                    world.dayCount = Math.max(0, Integer.parseInt(p[1]));
+                    inkrealm.world.WorldCalendar.sample(world.dayCount, world.timeOfDay, world.worldType, weatherOverride, sky);
+                    addSystem("日期已跳至 第" + sky.year + "年 " + sky.month + "月" + sky.dayOfMonth + "日 · " + sky.seasonName + "季 · " + sky.weatherName);
+                    return;
+                } catch (Exception ignored) {}
+            }
+            addSystem("用法：/day 30（第 0 天为 3月1日春始，每 365 天一年）");
+            return;
+        }
+        if ("/gamemode".equals(cmd)) {
+            if (multiplayer) { addSystem("联机模式由服务器决定"); return; }
+            if (p.length >= 2 && ("creative".equalsIgnoreCase(p[1]) || "survival".equalsIgnoreCase(p[1]))) {
+                creative = "creative".equalsIgnoreCase(p[1]);
+                meta.mode = creative ? "creative" : "survival";
+                st.creative = creative;
+                if (!creative) {
+                    player.flying = false; touch.flying = false;
+                    if (!st.gotStarterSilver) { st.gotStarterSilver = true; Crafting.give(hotbar, counts, Blocks.SILVER, 30); addSystem("行囊中备有 30 两纹银，可去古城集市交易或招募工人"); }
+                }
+                touch.creative = creative;
+                addSystem("游戏模式已切换为：" + (creative ? "创造" : "生存"));
+            } else addSystem("用法：/gamemode creative 或 /gamemode survival");
+            return;
+        }
+        if ("/mob".equals(cmd)) {
+            String kind = p.length >= 2 ? p[1].toLowerCase() : "deer";
+            int type;
+            if (kind.equals("boar")) type = Mob.BOAR;
+            else if (kind.equals("wolf")) type = Mob.WOLF;
+            else if (kind.equals("deer")) type = Mob.DEER;
+            else if (kind.equals("horse")) type = Mob.HORSE;
+            else if (kind.equals("sheep")) type = Mob.SHEEP;
+            else if (kind.equals("pig")) type = Mob.PIG;
+            else if (kind.equals("cow")) type = Mob.COW;
+            else if (kind.equals("dog")) type = Mob.DOG;
+            else if (kind.equals("chicken")) type = Mob.CHICKEN;
+            else if (kind.equals("duck")) type = Mob.DUCK;
+            else if (kind.equals("swallow")) type = Mob.SWALLOW;
+            else if (kind.equals("goose")) type = Mob.GOOSE;
+            else if (kind.equals("villager")) type = Mob.VILLAGER;
+            else if (kind.equals("merchant")) type = Mob.MERCHANT;
+            else if (kind.equals("worker")) type = Mob.WORKER;
+            else if (kind.startsWith("b")) type = Mob.BOAR;
+            else if (kind.startsWith("w")) type = Mob.WOLF;
+            else type = Mob.DEER;
+            float dist = 3.5f;
+            if (p.length >= 3) { try { dist = MathUtils.clamp(Float.parseFloat(p[2]), 1.5f, 24f); } catch (Exception ignored) {} }
+            float dx = (float) -Math.sin(player.yaw * MathUtils.degreesToRadians);
+            float dz = (float) -Math.cos(player.yaw * MathUtils.degreesToRadians);
+            float mx = player.pos.x + dx * dist, mz = player.pos.z + dz * dist;
+            int bx = (int) Math.floor(mx), bz = (int) Math.floor(mz);
+            int gy = (int) Math.floor(player.pos.y + 1.5f), ground = -1;
+            for (int yy = gy; yy >= gy - 8; yy--) { if (Blocks.isSolid(world.getBlock(bx, yy, bz))) { ground = yy; break; } }
+            if (ground < 0) ground = (int) Math.floor(player.pos.y);
+            Mob m = new Mob(type, bx + 0.5f, ground + 1f, bz + 0.5f);
+            m.id = nextMobId++;
+            m.tx = m.x; m.tz = m.z; m.wanderTimer = 6f;
+            mobs.add(m);
+            addSystem("已唤来「" + m.name() + "」");
+            return;
+        }
+        if ("/city".equals(cmd)) {
+            int[] ct = world.generator.cityNear(player.pos.x, player.pos.z, 300f);
+            if (ct == null) { addSystem("方寸之内未寻到古城 · 可向远方探索（古城随机分布，间距不一，约 120 至 260 格）"); return; }
+            int tx = ct[0] + 7, tz = ct[1] + 1;
+            player.teleport(tx + 0.5f, ct[2] + 2.2f, tz + 0.5f, player.yaw, -4f);
+            player.vel.set(0f, 0f, 0f);
+            addSystem("已抵达最近的古城中心（" + ct[0] + ", " + ct[1] + "）· 周围可寻村民、行商与工人");
+            return;
+        }
+        if ("/kit".equals(cmd)) {
+            int[] ids = {Blocks.DIAMOND_SWORD, Blocks.BATTERY, Blocks.SOLAR_PANEL, Blocks.HAND_CRANK, Blocks.COPPER_WIRE,
+                    Blocks.SIGNAL_LAMP, Blocks.THRESHOLD, Blocks.SIGN_LARGE, Blocks.CAMPFIRE};
+            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 64; }
+            selected = 0;
+            toast("已备好 1.6.0 演示套装（钻石剑/电源/电路/告示牌/篝火）");
+            return;
+        }
+        if ("/kit17".equals(cmd)) {
+            int[] ids = {Blocks.DIAMOND_PICK, Blocks.FURNACE, Blocks.WHEAT_SEED, Blocks.RICE_SEED, Blocks.CORN_SEED,
+                    Blocks.POTATO, Blocks.SADDLE, Blocks.ELECTRIC_MOTOR, Blocks.DIAMOND_CHEST};
+            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 16; }
+            selected = 0;
+            toast("已备好 1.7.0 演示套装（钻石镐/熔炉/种子/马铃薯/马鞍/电动马达/钻石胸甲）");
+            return;
+        }
+        if ("/heal".equals(cmd)) {
+            playerHp = 100f;
+            bodyWarmth = 50f; tempState = 0;
+            toast("生命已回满 100 / 100 · 体温已复常");
+            return;
+        }
+        if ("/w".equals(cmd)) {
+            if (!multiplayer) { addSystem("单机模式下没有可私信的旅人"); return; }
+            if (p.length < 3) { addSystem("用法：/w 好友名字 消息内容"); return; }
+            net.sendDm(p[1], p[2]);
+            addSystem("你对 " + p[1] + " 私语：" + p[2]);
+            return;
+        }
+        if ("/friend".equals(cmd)) {
+            if (!multiplayer) { addSystem("联机后才能添加好友"); return; }
+            if (p.length < 2) { addSystem("用法：/friend 旅人名字"); return; }
+            net.friendReq(p[1]);
+            addSystem("已向 " + p[1] + " 发送好友请求");
+            return;
+        }
+        addSystem("未知指令 · 输入 /help 查看可用指令");
+    }
+
+    private void addChat(String from, String text, boolean fromOther) {
+        ChatLine l = new ChatLine();
+        l.from = from; l.text = text; l.color = InkUI.PAPER_HI; l.t0 = elapsed; l.system = false;
+        chatLines.add(l);
+        while (chatLines.size > 60) chatLines.removeIndex(0);
+        chatVisibleTimer = 7.5f;
+        if (fromOther && Assets.audio != null) Assets.audio.sfx("message", 1f, 0.7f);
+    }
+
+    private void addSystem(String text) {
+        ChatLine l = new ChatLine();
+        l.from = null; l.text = text; l.color = new Color(0.93f, 0.82f, 0.56f, 1f); l.t0 = elapsed; l.system = true;
+        chatLines.add(l);
+        while (chatLines.size > 60) chatLines.removeIndex(0);
+        chatVisibleTimer = 7.5f;
+    }
+
+    private void addDm(String from, String text) {
+        ChatLine l = new ChatLine();
+        l.from = "私信 · " + from; l.text = text; l.color = new Color(0.98f, 0.66f, 0.52f, 1f); l.t0 = elapsed; l.system = false;
+        chatLines.add(l);
+        while (chatLines.size > 60) chatLines.removeIndex(0);
+        chatVisibleTimer = 7.5f;
+        if (Assets.audio != null) Assets.audio.sfx("message", 1f, 0.75f);
+    }
+
+    private void toast(String s) { toastText = s == null ? "" : s; toastTimer = 2.4f; }
+
+    // ====================================================================== voice
+    private void startVoice() {
+        if (multiplayer) {
+            if (net == null || !net.connected) { toast("尚未连接到服务器"); return; }
+            if (voiceActive) return;
+            boolean ok = false;
+            try { ok = voice != null && voice.start(); } catch (Throwable ignored) {}
+            if (!ok) {
+                if (!voiceErrorShown) {
+                    voiceErrorShown = true;
+                    addSystem("无法开启麦克风：" + (voice == null ? "当前平台未提供录音设备" : voice.status()));
+                }
+                return;
+            }
+            voiceActive = true;
+            if (voice != null) voice.setVolume(game.settings.voiceVolume);
+            if (Assets.audio != null) Assets.audio.sfx("voice_on", 1f, 0.7f);
+        } else {
+            if (!voiceErrorShown) { voiceErrorShown = true; addSystem("语音传音仅在联机房间中可用（按住 V 说话，经服务器实时转发）"); }
+        }
+    }
+
+    private void stopVoice() {
+        if (!voiceActive) return;
+        voiceActive = false;
+        try { if (voice != null) voice.stop(); } catch (Throwable ignored) {}
+        if (Assets.audio != null) Assets.audio.sfx("voice_off", 1f, 0.6f);
+    }
+
+    // ====================================================================== gameplay loop
+    @Override protected void onShown() {
+        Gdx.input.setInputProcessor(inputMux);
+        Gdx.input.setCursorCatched(!mobile);
+        if (Assets.audio != null) Assets.audio.playMusic("bgm_ink");
+        PlatformHost.get().setKeepScreenOn(true);
+        setOverlay(0);
+    }
+
+    @Override public void resize(int width, int height) {
+        viewport.update(width, height, true);
+        onResize(width, height);
+    }
+
+    @Override protected void onResize(int width, int height) {
+        if (cam != null) {
+            cam.viewportWidth = viewport.getWorldWidth();
+            cam.viewportHeight = viewport.getWorldHeight();
+            cam.update();
+        }
+    }
+
+    @Override public void pause() {
+        super.pause();
+        if (!multiplayer && !leftToMenu) saveNowSilent();
+        stopVoice();
+    }
+
+    @Override public void hide() {
+        stopVoice();
+        try { Gdx.input.setCursorCatched(false); } catch (Throwable ignored) {}
+        PlatformHost.get().setKeepScreenOn(false);
+        super.hide();
+    }
+
+    private void saveNowSilent() {
+        try {
+            st.x = player.pos.x; st.y = player.pos.y; st.z = player.pos.z;
+            st.yaw = player.yaw; st.pitch = player.pitch; st.hasPosition = true;
+            st.selected = selected; st.hotbar = hotbar; st.counts = counts; st.creative = creative; st.flying = player.flying;
+            st.hp = playerHp; st.armor = armor;
+            meta.timeOfDay = world.timeOfDay;
+            meta.dayCount = world.dayCount;
+            meta.rtMode = game.settings.rtMode;
+            meta.mode = creative ? "creative" : "survival";
+            SaveManager.save(world, meta, st);
+        } catch (Throwable t) { System.err.println("[InkRealm] save failed: " + t); }
+    }
+
+    private void saveNow() {
+        if (multiplayer) { toast("联机世界由服务器实时保存"); return; }
+        saveNowSilent();
+        toast("已落款保存 · 进度不会丢失");
+        if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.5f);
+        saveShowTimer = 1.2f;
+    }
+
+    private void leaveGame() {
+        if (leftToMenu) return;
+        leftToMenu = true;
+        stopVoice();
+        if (!multiplayer) saveNowSilent();
+        if (net != null) { net.listener = null; try { net.disconnect(); } catch (Throwable ignored) {} }
+        try { Gdx.input.setCursorCatched(false); } catch (Throwable ignored) {}
+        PlatformHost.get().setKeepScreenOn(false);
+        leaveToScreen(new MainMenuScreen(game));
+    }
+
+    private void processNetwork(float delta) {
+        if (!multiplayer) return;
+        // incoming chat / dm
+        Array<NetClient.ChatEvent> cs = net.drainChats();
+        for (int i = 0; i < cs.size; i++) {
+            NetClient.ChatEvent e = cs.get(i);
+            if (e.from == null || e.from.equals(net.username)) continue;
+            if (!e.text.startsWith("[私信]")) addChat(e.from, e.text, true);
+        }
+        Array<NetClient.DmEvent> ds = net.drainDms();
+        for (int i = 0; i < ds.size; i++) {
+            NetClient.DmEvent e = ds.get(i);
+            if (e.from != null && !e.from.equals(net.username)) addDm(e.from, e.text);
+        }
+        Array<String> js = net.drainJoined();
+        for (int i = 0; i < js.size; i++) {
+            String n = js.get(i);
+            if (n != null && !n.isEmpty() && !n.equals(net.username)) addSystem("旅人「" + n + "」踏入了这幅山河");
+        }
+        Array<String> ls = net.drainLeft();
+        for (int i = 0; i < ls.size; i++) {
+            String n = ls.get(i);
+            if (n == null) continue;
+            RemotePlayer rp = remotes.remove(n);
+            if (rp != null) renderRemotes.removeValue(rp, true);
+            if (!n.equals(net.username)) addSystem("旅人「" + n + "」暂别山河");
+        }
+        Array<NetClient.BlockEvent> bes = net.drainBlocks();
+        for (int i = 0; i < bes.size; i++) {
+            NetClient.BlockEvent e = bes.get(i);
+            world.applyEdit(e.x, e.y, e.z, e.id);
+        }
+        Array<NetClient.MoveEvent> ms = net.drainMoves();
+        for (int i = 0; i < ms.size; i++) {
+            NetClient.MoveEvent e = ms.get(i);
+            if (e.name == null || e.name.equals(net.username)) continue;
+            RemotePlayer rp = ensureRemote(e.name, true);
+            rp.setTarget(e.x, e.y, e.z, e.yaw, e.pitch, e.moving, !rp.initialized);
+        }
+        Array<String> reqs = net.drainFriendRequests();
+        for (int i = 0; i < reqs.size; i++) {
+            String n = reqs.get(i);
+            addSystem("收到来自「" + n + "」的好友请求 · 按 O 打开社交面板接受");
+            if (overlay == 3) socialPanel.refresh();
+        }
+        Array<String> fev = net.drainFriendEvents();
+        for (int i = 0; i < fev.size; i++) addSystem(fev.get(i));
+        if (net.socialVersion != lastSocialVersion) {
+            lastSocialVersion = net.socialVersion;
+            if (overlay == 3) socialPanel.refresh();
+        }
+        // voice frames: send & receive
+        if (voice != null) {
+            if (voiceActive) {
+                for (int n = 0; n < 3; n++) {
+                    byte[] frame = voice.pollFrame();
+                    if (frame == null) break;
+                    if (net.connected && frame.length > 0) net.sendVoice(inkrealm.core.B64.encode(frame));
+                }
+            }
+            Array<NetClient.VoiceEvent> vs = net.drainVoices();
+            for (int i = 0; i < vs.size; i++) {
+                NetClient.VoiceEvent e = vs.get(i);
+                if (e.from == null || e.from.equals(net.username)) continue;
+                try {
+                    byte[] pcm = inkrealm.core.B64.decode(e.data);
+                    if (voiceActive) voice.enqueuePlayback(pcm);
+                    else voice.enqueuePlayback(pcm);
+                    lastVoiceFrom = e.from; lastVoiceTime = elapsed;
+                } catch (Throwable ignored) {}
+            }
+        }
+        // remote interpolation
+        for (int i = 0; i < renderRemotes.size; i++) renderRemotes.get(i).update(delta);
+        // shared time
+        world.timeOfDay += (net.timeOfDay - world.timeOfDay) * Math.min(1f, delta * 1.5f);
+        if (world.timeOfDay < 0f) world.timeOfDay += 1f;
+        // outgoing movement & heartbeat
+        moveSendTimer += delta;
+        if (moveSendTimer >= 0.075f) {
+            moveSendTimer = 0f;
+            float hs = (float) Math.hypot(player.vel.x, player.vel.z);
+            net.sendMove(player.pos.x, player.pos.y, player.pos.z, player.yaw, player.pitch, hs > 0.4f || !player.onGround);
+        }
+        pingTimer += delta;
+        if (pingTimer > 8f) { pingTimer = 0f; net.ping(); }
+    }
+
+    private void processPlaying(float delta) {
+        // ---------- look input
+        if (!mobile) {
+            if (lookGrace > 0f) {
+                lookGrace -= delta;
+                Gdx.input.getDeltaX(); Gdx.input.getDeltaY();
+            } else {
+                int dx = Gdx.input.getDeltaX(), dy = Gdx.input.getDeltaY();
+                if (dx != 0 || dy != 0) addLook(dx, dy, false);
+            }
+        }
+        // ---------- keyboard / touch movement
+        float fwd = 0f, strafe = 0f;
+        boolean jump = false, descend = false, sprint = false;
+        if (!mobile) {
+            if (Gdx.input.isKeyPressed(Input.Keys.W)) fwd += 1f;
+            if (Gdx.input.isKeyPressed(Input.Keys.S)) fwd -= 1f;
+            if (Gdx.input.isKeyPressed(Input.Keys.D)) strafe += 1f;
+            if (Gdx.input.isKeyPressed(Input.Keys.A)) strafe -= 1f;
+            jump = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+            descend = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+            sprint = sprintLatch || Gdx.input.isKeyPressed(Input.Keys.R) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT);
+            if (player.flying) player.sneaking = false;
+            else player.sneaking = (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) && !sprint;
+            if (player.flying) { descend = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT); jump = Gdx.input.isKeyPressed(Input.Keys.SPACE); }
+        } else {
+            float my = touch.moveY, mx = touch.moveX;
+            fwd = my; strafe = mx;
+            jump = touch.jumpHeld; descend = touch.descendHeld;
+            player.sneaking = false;
+            sprint = Math.hypot(mx, my) > 0.92f;
+        }
+        if (player.flying) { /* jump = ascend, descend = down */ }
+        else if (player.inWater) descend = false;
+
+        if (player.riding != null) updateRiding(delta, fwd, jump, descend, sprint);
+        else player.update(world, delta, fwd, strafe, jump, descend, sprint);
+
+        // splash when entering water
+        underwaterCooldown -= delta;
+        if (player.inWater && underwaterCooldown <= 0f) {
+            underwaterCooldown = 3.0f;
+            if (Assets.audio != null) Assets.audio.sfx("splash", 0.9f, 0.5f);
+        }
+        // footsteps & bob
+        float hs = (float) Math.hypot(player.vel.x, player.vel.z);
+        boolean stepping = player.onGround && hs > 0.8f;
+        if (stepping) {
+            walkDist += hs * delta;
+            bobPhase += hs * delta * 1.9f;
+            if (walkDist > 2.3f) {
+                walkDist = 0f;
+                if (Assets.audio != null) Assets.audio.sfx("step", 0.85f + (float) Math.random() * 0.3f, 0.32f);
+            }
+        }
+        float targetMove = stepping ? Math.min(1f, hs / 4.5f) : 0f;
+        movingAmt += (targetMove - movingAmt) * Math.min(1f, delta * 8f);
+
+        // ambient petals / atmosphere
+        if (game.settings.particles && game.settings.particleDensity > 0 && Math.random() < delta * 2.2f * (game.settings.particleDensity == 1 ? 0.5f : (game.settings.particleDensity == 2 ? 1f : 1.7f))) {
+            float px = player.pos.x + (float) (Math.random() - 0.5f) * 16f;
+            float pz = player.pos.z + (float) (Math.random() - 0.5f) * 16f;
+            float py = player.pos.y + 4f + (float) Math.random() * 5f;
+            if (world.getBlock((int) Math.floor(px), (int) Math.floor(py), (int) Math.floor(pz)) == Blocks.AIR) {
+                boolean red = "bamboo".equals(world.worldType) || Math.random() < 0.25f;
+                Assets.renderer.particles().spawnPetal(px, py, pz, red);
+            }
+        }
+
+        // ---------- raycast and block interaction
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        player.lookDir(tmpDir);
+        float reach = creative ? 6.2f : 5.4f;
+        hit = world.raycast(tmpEye, tmpDir, reach);
+        breakCD -= delta; placeCD -= delta; playerAttackCD -= delta;
+        if (hurtFlash > 0f) hurtFlash -= delta;
+        handSwing = Math.max(0f, handSwing - delta * 4.4f);
+
+        boolean wantBreak = leftDown || (mobile && touch.breaking);
+        boolean wantPlace = rightDown || (mobile && (touch.placing || touch.consumeTapPlace()));
+        if (wantBreak && breakCD <= 0f) {
+            ItemDef wh = Blocks.item(hotbar[selected]);
+            boolean sword = wh != null && wh.type == ItemDef.TOOL_SWORD;
+            if (!tryAttackMob()) {
+                if (sword) {
+                    doWeaponSlash(wh, MathUtils.clamp(wh.damage / 7f, 0.45f, 1.35f));
+                    breakCD = 0.38f;
+                    playerAttackCD = 0.34f;
+                } else tryBreak();
+            }
+        }
+        if (wantPlace && placeCD <= 0f) { tryPlace(); }
+        updateMobs(delta);
+        updateCircuit(delta);
+        updateTemperature(delta);
+        updateFarming(delta);
+        if (slashTimer > 0f) slashTimer = Math.max(0f, slashTimer - delta);
+        int[] cityNow = world.generator.cityNear(player.pos.x, player.pos.z, 40f);
+        if (cityNow != null) {
+            long ck = ((long) cityNow[0] << 32) ^ (cityNow[1] & 0xffffffffL);
+            if (ck != lastCityKey) {
+                lastCityKey = ck;
+                toast("已入古城 · 右键村民/行商可交易；右键工人可花 25 两招募");
+                addSystem("古城内：行商收购矿石、出售补给；码头集市可花 25 两银招募工人随行采集");
+            }
+        }
+        if (mobile) {
+            if (!prevTouchBreak && touch.breaking) breakCD = 0f;
+            if (!prevTouchPlace && touch.placing) placeCD = 0f;
+            prevTouchBreak = touch.breaking; prevTouchPlace = touch.placing;
+        }
+        // timers
+        if (blockNameToast > 0) blockNameToast -= delta;
+        if (toastTimer > 0) toastTimer -= delta;
+        if (saveShowTimer > 0) saveShowTimer -= delta;
+        if (chatVisibleTimer > 0) chatVisibleTimer -= delta;
+        if (!multiplayer) {
+            playSession += delta;
+            world.timeOfDay += delta * world.timeRate * 0.85f;
+            if (world.timeOfDay >= 1f) { world.timeOfDay -= 1f; world.dayCount++; }
+            autoSaveTimer += delta;
+            if (autoSaveTimer >= 45f) {
+                autoSaveTimer = 0f;
+                if (game.settings.autoSave) { saveNowSilent(); saveShowTimer = 1.2f; }
+            }
+        }
+    }
+
+    private int playSecondAcc = 0;
+    private float playSecondTimer = 0f;
+
+    private boolean isOre(int id) {
+        return id == Blocks.COAL_ORE || id == Blocks.IRON_ORE || id == Blocks.COPPER_ORE || id == Blocks.GOLD_ORE || id == Blocks.INK_CRYSTAL_ORE
+                || id == Blocks.DIAMOND_ORE || id == Blocks.CARBON_ORE || id == Blocks.SILVER_ORE || id == Blocks.EMERALD_ORE || id == Blocks.TUNGSTEN_ORE;
+    }
+
+    private int oreDrop(int oreId) {
+        if (oreId == Blocks.COAL_ORE) return Blocks.COAL;
+        // 1.7.0 smelting chain: metal ores now drop ore blocks which must be smelted in a furnace into ingots
+        if (oreId == Blocks.IRON_ORE) return Blocks.IRON_ORE;
+        if (oreId == Blocks.COPPER_ORE) return Blocks.COPPER_ORE;
+        if (oreId == Blocks.GOLD_ORE) return Blocks.GOLD_ORE;
+        if (oreId == Blocks.DIAMOND_ORE) return Blocks.DIAMOND;
+        if (oreId == Blocks.CARBON_ORE) return Blocks.CARBON;
+        if (oreId == Blocks.SILVER_ORE) return Blocks.SILVER_ORE;
+        if (oreId == Blocks.EMERALD_ORE) return Blocks.EMERALD;
+        if (oreId == Blocks.TUNGSTEN_ORE) return Blocks.TUNGSTEN_ORE;
+        return Blocks.INK_CRYSTAL;
+    }
+
+    /** Tool affinity multiplier: pickaxe for stone/ores, axe for wood, shovel for soil, hoe for plants, sword for foliage. */
+    private float toolMultiplier(ItemDef held, int blockId) {
+        if (held == null || !held.isTool()) return 1f;
+        BlockDef d = Blocks.def(blockId);
+        String key = d == null || d.key == null ? "" : d.key;
+        switch (held.type) {
+            case ItemDef.TOOL_PICK:
+                if (isOre(blockId) || blockId == Blocks.STONE || blockId == Blocks.STONE_DARK || blockId == Blocks.STONE_BRICKS || blockId == Blocks.CIRCUIT_BOARD) return held.speed;
+                break;
+            case ItemDef.TOOL_AXE:
+                if (key.contains("log") || key.contains("plank") || key.contains("bamboo") || key.contains("wood") || key.contains("box") || blockId == Blocks.PLANKS || blockId == Blocks.TOOLBOX) return held.speed;
+                break;
+            case ItemDef.TOOL_SHOVEL:
+                if (blockId == Blocks.DIRT || blockId == Blocks.GRASS || blockId == Blocks.SAND || blockId == Blocks.SNOW || blockId == Blocks.MOSS_STONE) return held.speed;
+                break;
+            case ItemDef.TOOL_HOE:
+                if (blockId == Blocks.LEAVES || blockId == Blocks.PEACH_LEAVES || blockId == Blocks.WILLOW_LEAVES || blockId == Blocks.CHERRY_LEAVES
+                        || blockId == Blocks.SUNFLOWER || blockId == Blocks.INK_ROSE || blockId == Blocks.ORCHID_POT || isCropBlock(blockId)
+                        || key.contains("bamboo") || key.contains("leaf") || key.contains("blossom")) return Math.max(held.speed * 1.6f, 3f);
+                break;
+            case ItemDef.TOOL_SWORD:
+                if (blockId == Blocks.LEAVES || blockId == Blocks.PEACH_LEAVES || blockId == Blocks.WILLOW_LEAVES || blockId == Blocks.CHERRY_LEAVES
+                        || blockId == Blocks.SUNFLOWER || blockId == Blocks.INK_ROSE) return Math.max(held.speed * 1.5f, 2.5f);
+                break;
+        }
+        return 1f;
+    }
+
+    private void tryBreak() {
+        if (hit == null) return;
+        int id = world.getBlock(hit.x, hit.y, hit.z);
+        if (id == Blocks.AIR || !Blocks.isBreakable(id)) { breakCD = 0.2f; return; }
+        BlockDef def = Blocks.def(id);
+        ItemDef held = Blocks.item(hotbar[selected]);
+        boolean ore = isOre(id);
+        // 1.9.0: 每个方块有最低工具等级；等级不足仍能敲碎，但不会掉落
+        int needTier = Blocks.harvestTier(id);
+        int needTool = Blocks.harvestTool(id);
+        boolean hasTier = needTool == Blocks.HARVEST_ANY || (held != null && held.type == ItemDef.TOOL_PICK && held.tier >= needTier);
+        boolean canHarvest = creative || hasTier;
+        int bx = hit.x, by = hit.y, bz = hit.z;
+        if (!world.setBlock(bx, by, bz, Blocks.AIR, true)) { breakCD = 0.2f; return; }
+        long brokenKey = World.posKey(bx, by, bz);
+        world.signs.remove(brokenKey);
+        world.blockFacing.remove(brokenKey);
+        world.thresholdLevel.remove(brokenKey);
+        world.batteryCharge.remove(brokenKey);
+        world.crankSpin.remove(brokenKey);
+        world.delayState.remove(brokenKey); world.delayTarget.remove(brokenKey); world.delayTimer.remove(brokenKey);
+        if (id == Blocks.PISTON) {
+            int f = world.facingAt(bx, by, bz);
+            int hx = bx + World.FDX[f], hz = bz + World.FDZ[f];
+            if (world.getBlock(hx, by, hz) == Blocks.PISTON_HEAD) world.setBlock(hx, by, hz, Blocks.AIR, false);
+        }
+        if (multiplayer) { if (net.connected) net.sendBlock(bx, by, bz, Blocks.AIR); }
+        Assets.renderer.particles().spawnBlockBreak(world, bx, by, bz, id, 14);
+        if (Assets.audio != null) Assets.audio.sfx("break", 0.9f + (float) Math.random() * 0.25f, 0.72f);
+        handSwing = 1f;
+        if (!creative) {
+            if (isCropBlock(id)) {
+                int stage = (id - Blocks.WHEAT_0) % 3;
+                int seed = cropSeedFor(id), prod = cropProduceFor(id);
+                Crafting.give(hotbar, counts, seed, 1);
+                if (stage == 2) {
+                    Crafting.give(hotbar, counts, prod, 2);
+                    toast("收获「" + defName(prod) + "」×2 · 留种「" + defName(seed) + "」×1");
+                } else {
+                    toast("收起青苗 · 返还「" + defName(seed) + "」×1（成熟后可得粮食与更多种子）");
+                }
+            } else if (id == Blocks.FARMLAND || id == Blocks.FARMLAND_MOIST) {
+                int aboveId = world.getBlock(bx, by + 1, bz);
+                if (isCropBlock(aboveId)) {
+                    world.setBlock(bx, by + 1, bz, Blocks.AIR, false);
+                    if (multiplayer && net.connected) net.sendBlock(bx, by + 1, bz, Blocks.AIR);
+                    Crafting.give(hotbar, counts, cropSeedFor(aboveId), 1);
+                }
+                addBlockToHotbar(id == Blocks.FARMLAND_MOIST ? Blocks.FARMLAND : id);
+            } else if (!canHarvest) {
+                toast("工具等级不足 · 「" + defName(id) + "」碎裂却没有掉落（需要 " + Blocks.toolTierName(needTier) + " 或更高级的镐）");
+            } else {
+                int drop = ore ? oreDrop(id) : id;
+                addBlockToHotbar(drop);
+                if (ore) toast("采得「" + defName(drop) + "」×1" + (isSmeltableOre(drop) ? " · 可放入熔炉冶炼成锭" : ""));
+            }
+        }
+        float mult = toolMultiplier(held, id);
+        if (!canHarvest && needTool == Blocks.HARVEST_PICK) mult = Math.min(mult, 0.45f);
+        breakCD = (0.24f + (def == null ? 0.2f : Math.min(0.9f, def.hardness * 0.42f))) / Math.max(0.5f, mult);
+        if (isCircuitBlock(id)) { circuitTimer = 0f; updateCircuit(0f); }
+    }
+
+    private static boolean isCircuitBlock(int id) {
+        return id == Blocks.COPPER_WIRE || id == Blocks.CIRCUIT_BOARD || id == Blocks.MICROCHIP || id == Blocks.BLADE_SWITCH
+                || id == Blocks.BLADE_SWITCH_ON || id == Blocks.SIGNAL_LAMP || id == Blocks.SIGNAL_LAMP_ON || id == Blocks.PRESSURE_PLATE
+                || id == Blocks.BATTERY || id == Blocks.SOLAR_PANEL || id == Blocks.WATER_WHEEL || id == Blocks.HAND_CRANK
+                || id == Blocks.PISTON || id == Blocks.EMITTER || id == Blocks.DELAY_BLOCK || id == Blocks.INFRARED || id == Blocks.THRESHOLD
+                || id == Blocks.ELECTRIC_MOTOR;
+    }
+
+    private static boolean isDirectional(int id) {
+        return id == Blocks.PISTON || id == Blocks.EMITTER || id == Blocks.INFRARED || id == Blocks.DELAY_BLOCK || id == Blocks.THRESHOLD
+                || id == Blocks.ELECTRIC_MOTOR;
+    }
+
+    // ---- 1.7.0 farming helpers
+    private static boolean isCropBlock(int id) { return id >= Blocks.WHEAT_0 && id <= Blocks.POTATO_2; }
+    private static boolean isSmeltableOre(int id) {
+        return id == Blocks.IRON_ORE || id == Blocks.COPPER_ORE || id == Blocks.GOLD_ORE || id == Blocks.SILVER_ORE
+                || id == Blocks.TUNGSTEN_ORE || id == Blocks.CARBON_ORE;
+    }
+    private static int cropSeedFor(int cropId) {
+        int k = (cropId - Blocks.WHEAT_0) / 3;
+        return k == 0 ? Blocks.WHEAT_SEED : (k == 1 ? Blocks.RICE_SEED : (k == 2 ? Blocks.CORN_SEED : Blocks.POTATO));
+    }
+    private static int cropProduceFor(int cropId) {
+        int k = (cropId - Blocks.WHEAT_0) / 3;
+        return k == 0 ? Blocks.WHEAT : (k == 1 ? Blocks.RICE : (k == 2 ? Blocks.CORN : Blocks.POTATO));
+    }
+    private static int cropStageBase(int itemId) {
+        if (itemId == Blocks.WHEAT_SEED) return Blocks.WHEAT_0;
+        if (itemId == Blocks.RICE_SEED) return Blocks.RICE_0;
+        if (itemId == Blocks.CORN_SEED) return Blocks.CORN_0;
+        if (itemId == Blocks.POTATO) return Blocks.POTATO_0;
+        return 0;
+    }
+
+    private int facingFromYaw() {
+        float yr = player.yaw * MathUtils.degreesToRadians;
+        float lx = -(float) Math.sin(yr), lz = -(float) Math.cos(yr);
+        if (Math.abs(lx) > Math.abs(lz)) return lx > 0 ? 1 : 3;
+        return lz > 0 ? 2 : 0;
+    }
+
+    private static String facingName(int f) {
+        return f == 0 ? "北(-Z)" : (f == 1 ? "东(+X)" : (f == 2 ? "南(+Z)" : "西(-X)"));
+    }
+
+    /** Right-click an existing machine / sign / power block. Returns true if handled (no placement). */
+    private boolean interactMachineBlock(int x, int y, int z, int id) {
+        long pk = World.posKey(x, y, z);
+        if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
+            openSignEditor(x, y, z);
+            return true;
+        }
+        if (id == Blocks.FURNACE) {
+            openSmelt();
+            handSwing = 1f;
+            return true;
+        }
+        if (id == Blocks.BATTERY) {
+            float ch = world.batteryCharge.getOrDefault(pk, 320f);
+            float net = 0f;
+            toast(String.format(java.util.Locale.US, "蓄电池 · %.0f / 1000（%d%%）· 输出信号 12 · 可用太阳能/水轮/手摇充电", ch, (int) (ch / 10f)));
+            handSwing = 1f;
+            return true;
+        }
+        if (id == Blocks.HAND_CRANK) {
+            world.crankSpin.put(pk, Math.max(4f, world.crankSpin.getOrDefault(pk, 0f)) + 6.0f);
+            // immediate spark into nearby batteries (solver keeps charging while spinning)
+            int charged = 0;
+            for (Map.Entry<Long, Float> e : world.batteryCharge.entrySet()) {
+                long bk = e.getKey();
+                int bx = World.keyX(bk), by = World.keyY(bk), bz = World.keyZ(bk);
+                if (Math.abs(bx - x) <= 12 && Math.abs(by - y) <= 6 && Math.abs(bz - z) <= 12) {
+                    world.batteryCharge.put(bk, Math.min(1000f, e.getValue() + 12f));
+                    charged++;
+                }
+            }
+            if (Assets.audio != null) Assets.audio.sfx("place", 1.3f, 0.35f);
+            handSwing = 1f;
+            updateCircuit(0f);
+            toast(charged > 0 ? "手摇发电机运转 · 已为 " + charged + " 节蓄电池充能" : "手摇发电机运转 · 请用铜导线连接蓄电池");
+            return true;
+        }
+        if (id == Blocks.THRESHOLD) {
+            int cur = world.threatLevelAt(x, y, z);
+            int nt = cur >= 15 ? 1 : cur + 1;
+            world.thresholdLevel.put(pk, nt);
+            updateCircuit(0f);
+            if (Assets.audio != null) Assets.audio.sfx("click", 1.0f + nt * 0.03f, 0.3f);
+            toast("信号强度检测器 · 阈值 ≥ " + nt + " 时向前方输出 15 级电流（输入在背面 " + facingName((world.facingAt(x, y, z) + 2) & 3) + "）");
+            return true;
+        }
+        if (isDirectional(id)) {
+            int nf = (world.facingAt(x, y, z) + 1) & 3;
+            world.setFacing(x, y, z, nf);
+            updateCircuit(0f);
+            toast(defName(id) + " 朝向已转为 " + facingName(nf));
+            return true;
+        }
+        if (id == Blocks.SOLAR_PANEL) {
+            boolean day = world.timeOfDay > 0.20f && world.timeOfDay < 0.80f;
+            toast(day ? "太阳能板 · 白昼发电 3.2/s，连接蓄电池储能" : "太阳能板 · 夜间不发电，待天明自动蓄电");
+            return true;
+        }
+        if (id == Blocks.WATER_WHEEL) {
+            boolean water = world.getBlock(x + 1, y, z) == Blocks.WATER || world.getBlock(x - 1, y, z) == Blocks.WATER
+                    || world.getBlock(x, y, z + 1) == Blocks.WATER || world.getBlock(x, y, z - 1) == Blocks.WATER || world.getBlock(x, y + 1, z) == Blocks.WATER;
+            toast(water ? "水轮发电机 · 水流充沛，发电 5.0/s" : "水轮发电机 · 需紧邻方块水才能转动发电");
+            return true;
+        }
+        if (id == Blocks.CAMPFIRE) {
+            toast("篝火 · 周围 4 格内取暖（寒冬可防冻伤）");
+            return true;
+        }
+        if (id == Blocks.ICE_BLOCK) {
+            toast("冰块 · 周围 4 格内降温（酷暑可防中暑）");
+            return true;
+        }
+        return false;
+    }
+
+    /** Picks a villager / merchant / worker under the crosshair for right-click conversation. */
+    private Mob pickTownMob() {
+        if (mobs.size == 0) return null;
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        player.lookDir(tmpDir);
+        Mob best = null; float bestAlong = 4.6f;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (!m.alive || !m.isTown()) continue;
+            float dx = m.x - tmpEye.x, dy = (m.y + 1.2f) - tmpEye.y, dz = m.z - tmpEye.z;
+            float along = dx * tmpDir.x + dy * tmpDir.y + dz * tmpDir.z;
+            if (along < 0.3f || along > 4.6f) continue;
+            float d2 = dx * dx + dy * dy + dz * dz - along * along;
+            if (d2 < 1.1f * 1.1f && along < bestAlong) { bestAlong = along; best = m; }
+        }
+        return best;
+    }
+
+    private void interactTownMob(Mob m) {
+        if (m.baby) {
+            toast("幼童还在蹒跚学步，长大成人后才会交易与做工");
+            return;
+        }
+        if (m.type == Mob.WORKER && !m.hired) {
+            if (Crafting.countOf(hotbar, counts, Blocks.SILVER) >= TradePanel.HIRE_PRICE) {
+                Crafting.take(hotbar, counts, Blocks.SILVER, TradePanel.HIRE_PRICE);
+                m.hired = true;
+                m.workTimer = 8f + (float) Math.random() * 6f;
+                toast("已招募工人 · 花费 " + TradePanel.HIRE_PRICE + " 两，他会跟随你并带回采集所得");
+                if (Assets.audio != null) Assets.audio.click();
+            } else {
+                toast("招募工人需 " + TradePanel.HIRE_PRICE + " 两纹银（可用银锭合成，或向行商出售矿石）");
+            }
+            return;
+        }
+        if (m.type == Mob.WORKER && m.hired) {
+            toast("工人已为你效力 · 继续跟随采集（每约 18 秒带回材料）");
+            return;
+        }
+        openTrade(m);
+    }
+
+
+
+    private void tryPlace() {
+        
+        if (hit == null) { placeCD = 0.15f; return; }
+        if (player.riding == null && hotbar[selected] == Blocks.SADDLE) {
+            Mob steed = pickMount();
+            if (steed != null) { tryMount(steed); placeCD = 0.32f; return; }
+        }
+        Mob town = pickTownMob();
+        if (town != null) {
+            
+            interactTownMob(town);
+            placeCD = 0.32f;
+            return;
+        }
+        // Interact first: toggling a blade switch is a right-click on the switch block itself (any held item).
+        int targetId = world.getBlock(hit.x, hit.y, hit.z);
+        if (targetId == Blocks.BLADE_SWITCH || targetId == Blocks.BLADE_SWITCH_ON) {
+            int nx = targetId == Blocks.BLADE_SWITCH ? Blocks.BLADE_SWITCH_ON : Blocks.BLADE_SWITCH;
+            if (world.setBlock(hit.x, hit.y, hit.z, nx, true)) {
+                if (multiplayer) { if (net.connected) net.sendBlock(hit.x, hit.y, hit.z, nx); }
+                Assets.renderer.particles().spawnPlacePuff(hit.x, hit.y, hit.z, nx);
+                if (Assets.audio != null) Assets.audio.sfx("place", nx == Blocks.BLADE_SWITCH_ON ? 1.15f : 0.82f, 0.7f);
+                handSwing = 1f;
+                placeCD = 0.25f;
+                circuitTimer = 0f;
+                updateCircuit(0f);
+                toast(nx == Blocks.BLADE_SWITCH_ON ? "闸刀合上 · 电流沿导线奔涌" : "闸刀断开 · 电路归于沉寂");
+            }
+            return;
+        }
+        if (targetId == Blocks.BED) {
+            boolean night = world.timeOfDay < 0.22f || world.timeOfDay > 0.80f;
+            if (night) {
+                world.timeOfDay = 0.27f;
+                if (!multiplayer) toast("和衣而卧 · 一觉到天明（1.9.0 床铺）");
+                else toast("床铺只能在单机世界里歇息到天明");
+                handSwing = 1f;
+                placeCD = 0.4f;
+                return;
+            }
+            toast("天色尚早 · 夜里右键床铺可一觉睡到天明");
+            placeCD = 0.3f;
+            return;
+        }
+        if (interactMachineBlock(hit.x, hit.y, hit.z, targetId)) { placeCD = 0.25f; return; }
+        int id = hotbar[selected];
+        if (id == Blocks.AIR) { placeCD = 0.2f; return; }
+        ItemDef itemDef = Blocks.item(id);
+        if (itemDef != null) {
+            // Tools simply swing; food is eaten from the belt; armour is worn via the inventory list.
+            if (itemDef.type == ItemDef.FOOD) {
+                // 1.7.0: potatoes double as seed — right-clicking farmland plants them instead of eating
+                if (id == Blocks.POTATO && plantOnFarmland(Blocks.POTATO_0, hit.x, hit.y, hit.z, targetId)) return;
+                eatFood(itemDef);
+                placeCD = 0.55f;
+            } else if (id == Blocks.SADDLE) {
+                if (player.riding == null) toast("马鞍 · 对准一匹马右键即可骑乘（需靠近到 5 格以内）");
+                handSwing = 1f;
+                placeCD = 0.3f;
+            } else if (id == Blocks.WHEAT_SEED || id == Blocks.RICE_SEED || id == Blocks.CORN_SEED) {
+                if (!plantOnFarmland(cropStageBase(id), hit.x, hit.y, hit.z, targetId)) {
+                    toast("种子需播在耕地上 · 先用锄右键开垦泥土/草地，邻水 4 格内可湿润耕地");
+                }
+                handSwing = 1f;
+                placeCD = 0.25f;
+            } else if (itemDef.type == ItemDef.TOOL_HOE && (targetId == Blocks.DIRT || targetId == Blocks.GRASS || targetId == Blocks.MOSS_STONE)
+                    && world.getBlock(hit.x, hit.y + 1, hit.z) == Blocks.AIR) {
+                if (world.setBlock(hit.x, hit.y, hit.z, Blocks.FARMLAND, true)) {
+                    if (multiplayer && net.connected) net.sendBlock(hit.x, hit.y, hit.z, Blocks.FARMLAND);
+                    Assets.renderer.particles().spawnPlacePuff(hit.x, hit.y, hit.z, Blocks.FARMLAND);
+                    if (Assets.audio != null) Assets.audio.sfx("place", 0.86f, 0.62f);
+                    handSwing = 1f;
+                    placeCD = 0.32f;
+                    toast("已用锄开垦耕地 · 4 格内有水会自动转为湿润耕地");
+                    return;
+                }
+            } else {
+                handSwing = 1f;
+                placeCD = 0.22f;
+                if (itemDef.isArmor() && !creative) equipArmorFromHotbar(id, itemDef);
+            }
+            return;
+        }
+        if (Blocks.isHidden(id) && !creative) { placeCD = 0.2f; return; }
+        if (!creative && counts[selected] <= 0) { toast("第 " + (selected + 1) + " 格已用尽 · 去采集或切换方块"); placeCD = 0.25f; return; }
+        int px = hit.px, py = hit.py, pz = hit.pz;
+        
+        if (py < Chunk.MIN_Y || py >= Chunk.MAX_Y) return;
+        int cur = world.getBlock(px, py, pz);
+        if (cur != Blocks.AIR && !(Blocks.isLiquid(cur) && Blocks.isSolid(id))) { placeCD = 0.15f; return; }
+        if (Blocks.isSolid(id)) {
+            float minX = px, maxX = px + 1, minY = py, maxY = py + 1, minZ = pz, maxZ = pz + 1;
+            float pMinX = player.pos.x - Player.HALF_W + 0.001f, pMaxX = player.pos.x + Player.HALF_W - 0.001f;
+            float pMinY = player.pos.y + 0.001f, pMaxY = player.pos.y + Player.HEIGHT - 0.001f;
+            float pMinZ = player.pos.z - Player.HALF_W + 0.001f, pMaxZ = player.pos.z + Player.HALF_W - 0.001f;
+            if (pMaxX > minX && pMinX < maxX && pMaxY > minY && pMinY < maxY && pMaxZ > minZ && pMinZ < maxZ) { placeCD = 0.2f; return; }
+        }
+        if (!world.setBlock(px, py, pz, id, true)) { placeCD = 0.2f; return; }
+        if (multiplayer) { if (net.connected) net.sendBlock(px, py, pz, id); }
+        if (!creative) { counts[selected]--; }
+        if (isDirectional(id)) world.setFacing(px, py, pz, facingFromYaw());
+        if (id == Blocks.THRESHOLD) world.thresholdLevel.put(World.posKey(px, py, pz), 8);
+        if (id == Blocks.BATTERY) world.batteryCharge.put(World.posKey(px, py, pz), 320f);
+        Assets.renderer.particles().spawnPlacePuff(px, py, pz, id);
+        if (Assets.audio != null) Assets.audio.sfx("place", 0.95f + (float) Math.random() * 0.2f, 0.72f);
+        handSwing = 1f;
+        placeCD = 0.22f;
+        if (blockNameToast <= 0f) blockNameToast = 0.6f;
+        if (isCircuitBlock(id)) { circuitTimer = 0f; updateCircuit(0f); }
+        if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
+            openSignEditor(px, py, pz);
+        }
+    }
+
+    private void pickBlock() {
+        if (hit == null) return;
+        int id = world.getBlock(hit.x, hit.y, hit.z);
+        if (id == Blocks.AIR) return;
+        for (int i = 0; i < 9; i++) {
+            if (hotbar[i] == id && (creative || counts[i] > 0)) { selectSlot(i); toast("已选取「" + defName(id) + "」"); return; }
+        }
+        hotbar[selected] = id;
+        if (creative) counts[selected] = 0;
+        blockNameToast = 2.2f;
+        toast("「" + defName(id) + "」已放入第 " + (selected + 1) + " 格");
+    }
+
+    private void addBlockToHotbar(int id) {
+        if (Crafting.give(hotbar, counts, id, 1) > 0) toast("快捷栏已满 · 按 E 整理物品或合成装备");
+    }
+
+    private String defName(int id) {
+        BlockDef d = Blocks.def(id);
+        return d == null ? "未知方块" : d.name;
+    }
+
+    private TextureRegion regionFor(int tile) {
+        int t = MathUtils.clamp(tile, 0, 255);
+        if (tileRegions[t] == null) tileRegions[t] = new TextureRegion(Assets.atlas, (t % 8) * 16, (t / 8) * 16, 16, 16);
+        return tileRegions[t];
+    }
+
+    private String clockText() {
+        int mins = (int) (world.timeOfDay * 24f * 60f);
+        mins = ((mins % 1440) + 1440) % 1440;
+        return String.format(java.util.Locale.US, "%02d:%02d", mins / 60, mins % 60);
+    }
+
+    private void applySettingsToOpt() {
+        opt.renderScale = MathUtils.clamp(game.settings.renderScale, 0.5f, 1f);
+        opt.rtMode = game.settings.rtMode;
+        opt.rtStrength = game.settings.rtStrength;
+        opt.gpuRt = inkrealm.core.GpuCaps.effectiveGpuRt(game.settings) ? 1 : 0;
+        opt.upscaler = inkrealm.core.GpuCaps.effectiveUpscaler(game.settings);
+        opt.frameGen = inkrealm.core.GpuCaps.effectiveFrameGen(game.settings);
+        opt.aaMode = game.settings.aaMode;
+        opt.inkStrength = game.settings.inkStrength;
+        opt.cinematicBloom = game.settings.postQuality >= 1 && game.settings.cinematicBloom;
+        opt.shadowQuality = game.settings.shadowQuality;
+        opt.postQuality = game.settings.postQuality;
+        opt.motionBlur = game.settings.motionBlur;
+        opt.superSample = game.settings.superSample;
+        opt.particleDensity = game.settings.particleDensity;
+    }
+
+    /** Reloads config/character.json whenever the launcher (or another tool) replaces it. */
+    private void syncCharacterModel(boolean force) {
+        try {
+            com.badlogic.gdx.files.FileHandle f = PlatformHost.get().dataFile("config/character.json");
+            long stamp = f.exists() ? f.lastModified() : 0L;
+            if (force || stamp != modelStamp) {
+                modelStamp = stamp;
+                characterModel = CharacterModel.loadActive(PlatformHost.get().dataFile("config"));
+            }
+        } catch (Throwable t) {
+            if (characterModel == null) characterModel = CharacterModel.defaultModel();
+        }
+        if (characterModel == null) characterModel = CharacterModel.defaultModel();
+    }
+
+    // ====================================================================== frame update & rendering
+    @Override protected void drawBackground(float delta) {
+        fpsAccum += delta; fpsFrames++;
+        if (fpsAccum >= 0.5f) { smoothFps = Math.round(fpsFrames / fpsAccum); fpsAccum = 0f; fpsFrames = 0; }
+        playSecondTimer += delta;
+        if (playSecondTimer >= 1f) {
+            playSecondTimer -= 1f;
+            if (!multiplayer && !leftToMenu) meta.playtimeSeconds += 1;
+        }
+        if (overlay == 0 && !chatOpen && !signOpen) processPlaying(delta);
+        else {
+            handSwing = Math.max(0f, handSwing - delta * 4.4f);
+            if (blockNameToast > 0) blockNameToast -= delta;
+            if (toastTimer > 0) toastTimer -= delta;
+            if (chatVisibleTimer > 0) chatVisibleTimer -= delta;
+            handBobDecay(delta);
+            // ambient time still flows for local worlds while paused? keep world frozen visually except clock
+        }
+        if (overlay == 2 && settingsPanel != null) {
+            applySettingsToOpt();
+        }
+        processNetwork(delta);
+        if (!multiplayer) {
+            // time advances in processPlaying only; if paused, keep it frozen (cinematic pause)
+        }
+
+        int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, 12);
+        world.update(player.pos.x, player.pos.z, viewDist);
+
+        // smooth fov kick
+        float targetFov = game.settings.fov + (player.sprinting ? (player.flying ? 7f : 4f) : 0f);
+        cam.fieldOfView += (targetFov - cam.fieldOfView) * Math.min(1f, delta * 7f);
+        cam.viewportWidth = viewport.getWorldWidth();
+        cam.viewportHeight = viewport.getWorldHeight();
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        if (!viewInit) { viewYaw = player.yaw; viewPitch = player.pitch; viewInit = true; }
+        float dyaw = player.yaw - viewYaw;
+        while (dyaw > 180f) dyaw -= 360f;
+        while (dyaw < -180f) dyaw += 360f;
+        if (Math.abs(dyaw) > 50f) { viewYaw = player.yaw; viewPitch = player.pitch; dyaw = 0f; }
+        float lookK = 1f - (float) Math.exp(-Math.max(0.001f, delta) * (mobile ? 24f : 34f));
+        viewYaw += dyaw * lookK;
+        viewPitch += (player.pitch - viewPitch) * lookK;
+        // 移动镜头不再大幅上下晃动（手机端几乎贴地平稳）
+        float bobK = mobile ? 0.18f : 0.5f;
+        float bobY = (float) Math.sin(bobPhase * 2f) * 0.048f * movingAmt * bobK;
+        float bobX = (float) Math.cos(bobPhase) * 0.032f * movingAmt * bobK;
+        float yr = viewYaw * MathUtils.degreesToRadians;
+        tmpEye.x += bobX * MathUtils.cos(yr);
+        tmpEye.z -= bobX * MathUtils.sin(yr);
+        tmpEye.y += bobY;
+        float pr2 = viewPitch * MathUtils.degreesToRadians;
+        float cp2 = MathUtils.cos(pr2);
+        tmpDir.set(-MathUtils.sin(yr) * cp2, MathUtils.sin(pr2), -MathUtils.cos(yr) * cp2);
+        if (game.settings.thirdPerson) {
+            float dist = 4.4f;
+            try {
+                tmpBack.set(-tmpDir.x, -tmpDir.y, -tmpDir.z);
+                BlockHit bh = world.raycast(tmpEye, tmpBack, dist);
+                if (bh != null) dist = Math.max(1.1f, Math.min(dist, bh.distance - 0.35f));
+            } catch (Throwable ignored) {}
+            cam.position.set(tmpEye.x - tmpDir.x * dist, tmpEye.y - tmpDir.y * dist + 0.42f, tmpEye.z - tmpDir.z * dist);
+        } else {
+            cam.position.set(tmpEye);
+        }
+        cam.direction.set(tmpDir);
+        cam.up.set(0f, 1f, 0f);
+        cam.update();
+
+        opt.timeOfDay = world.timeOfDay;
+        applySettingsToOpt();
+        opt.viewDistance = viewDist;
+        inkrealm.world.WorldCalendar.sample(world.dayCount, world.timeOfDay, world.worldType, weatherOverride, sky);
+        opt.dayCount = world.dayCount;
+        opt.season = sky.season;
+        opt.dayOfYear = sky.dayOfYear;
+        opt.weather = sky.weather;
+        opt.cloud = sky.cloud;
+        opt.precipitation = sky.precip;
+        opt.snowfall = sky.snow;
+        opt.thunder = sky.thunder;
+        opt.weatherFog = sky.fog;
+        opt.wet = sky.wet;
+        opt.windAngle = sky.windAngle;
+        float wm = game.settings.windLevel <= 0 ? 0f : (game.settings.windLevel == 1 ? 0.55f : (game.settings.windLevel == 2 ? 1f : 1.55f));
+        opt.windStrength = sky.windStrength * wm;
+        opt.moonPhase = sky.moonPhase;
+        opt.handBlockId = hotbar[selected];
+        opt.handSwing = handSwing;
+        opt.handBob = movingAmt;
+        opt.drawHand = overlay == 0 && !chatOpen && !game.settings.thirdPerson && hotbar[selected] != Blocks.AIR;
+        opt.drawOutline = overlay == 0 && !chatOpen && hit != null;
+        opt.outline = hit;
+        opt.drawParticles = game.settings.particles;
+        opt.thirdPerson = game.settings.thirdPerson && overlay == 0 && !chatOpen;
+        opt.selfX = player.pos.x; opt.selfY = player.pos.y; opt.selfZ = player.pos.z;
+        opt.selfYaw = viewYaw;
+        opt.selfWalk = bobPhase * 2.4f;
+        opt.selfModel = characterModel;
+        modelCheckTimer += delta;
+        if (modelCheckTimer > 1.0f) { modelCheckTimer = 0f; syncCharacterModel(false); }
+        opt.cinematic = false;
+        opt.remotes = (multiplayer && renderRemotes.size > 0) ? renderRemotes : null;
+        opt.mobs = mobs.size > 0 ? mobs : null;
+        opt.timeSeconds = elapsed;
+        opt.deltaSeconds = delta;
+        Assets.renderer.render(world, cam, opt);
+
+        // ---------- HUD & overlays drawn with the stage batch
+        Batch b = stage.getBatch();
+        float W = viewport.getWorldWidth(), H = viewport.getWorldHeight();
+        b.begin();
+        b.setProjectionMatrix(stage.getCamera().combined);
+
+        if (player.headInWater) {
+            b.setColor(0.14f, 0.32f, 0.34f, 0.34f);
+            b.draw(InkUI.whiteRegion, 0, 0, W, H);
+            b.setColor(1f, 1f, 1f, 1f);
+        }
+        if (hurtFlash > 0f) {
+            b.setColor(0.78f, 0.12f, 0.09f, Math.min(0.34f, hurtFlash * 0.62f));
+            b.draw(InkUI.whiteRegion, 0, 0, W, H);
+            b.setColor(1f, 1f, 1f, 1f);
+        }
+        if (overlay == 0 && !chatOpen && !creative) {
+            if (tempState == -1) {
+                b.setColor(0.42f, 0.62f, 0.95f, MathUtils.clamp((22f - bodyWarmth) / 22f, 0f, 1f) * 0.16f + 0.04f);
+                b.draw(InkUI.whiteRegion, 0, 0, W, H);
+                b.setColor(1f, 1f, 1f, 1f);
+            } else if (tempState == 1) {
+                b.setColor(1f, 0.40f, 0.14f, MathUtils.clamp((bodyWarmth - 78f) / 22f, 0f, 1f) * 0.18f + 0.04f);
+                b.draw(InkUI.whiteRegion, 0, 0, W, H);
+                b.setColor(1f, 1f, 1f, 1f);
+            }
+        }
+        if (overlay == 0 && !chatOpen) drawCrosshair(b, W, H);
+        if (overlay == 0 && !chatOpen) drawSlashHud(b, W, H);
+        if (overlay == 0) drawHotbar(b, W, H, delta);
+        if (overlay == 0 && !creative) drawVitals(b, W, H);
+        if (overlay == 0 && !chatOpen) drawMobHealth(b, W, H);
+        if (overlay == 0 && showLight) drawLightHud(b, W, H);
+        if (overlay == 0 && !chatOpen && !showDebug) drawLookInfo(b, W, H);
+        if (overlay == 0 && game.settings.showFps) drawFpsBadge(b, W, H);
+        if (overlay == 0) drawTopInfo(b, W, H);
+        if (showDebug && overlay == 0) drawDebug(b, W, H);
+        if (overlay == 0 || chatOpen) drawChatLog(b, W, H);
+        drawVoiceIndicator(b, W, H);
+        drawToasts(b, W, H);
+        if (saveShowTimer > 0f && overlay == 0) {
+            drawPill(b, "墨迹已干 · 进度已自动落款", W / 2f, 104f, new Color(0.30f, 0.44f, 0.39f, 0.80f));
+        }
+        b.setColor(1f, 1f, 1f, 1f);
+        b.end();
+    }
+
+    // ====================================================================== 1.3.0 survival systems
+    private int armorTotal() {
+        int pts = 0;
+        for (int i = 0; i < 4; i++) { ItemDef it = Blocks.item(armor[i]); if (it != null && it.isArmor()) pts += it.armorPoints; }
+        boolean shield = false;
+        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
+        if (shield) pts += 4;
+        return pts;
+    }
+
+    private void damagePlayer(float amount) {
+        if (creative) return;
+        float reduce = Math.min(0.78f, armorTotal() * 0.035f);
+        playerHp = Math.max(0f, playerHp - amount * (1f - reduce));
+        hurtFlash = 0.6f;
+        if (Assets.audio != null) Assets.audio.sfx("break", 0.55f, 0.5f);
+        if (playerHp <= 0f) {
+            int[] sp = world.generator.findSpawn();
+            player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, bestSpawnYaw(sp), -7f);
+            player.vel.set(0f, 0f, 0f);
+            playerHp = 100f;
+            hurtFlash = 0.9f;
+            toast("墨魂重聚 · 你在出生点醒来，行囊仍在");
+        }
+    }
+
+    private void drawVitals(Batch b, float W, float H) {
+        float bw = 440f, bh = 58f, bx = W / 2f - bw / 2f, by = TouchControls.HOTBAR_Y + 68f;
+        InkUI.fillRound(b, 12f, bx, by, bw, bh, new Color(0.05f, 0.065f, 0.07f, 0.64f), 1f);
+        // --- health row (upper)
+        float ratio = MathUtils.clamp(playerHp / 100f, 0f, 1f);
+        Color hpCol = ratio > 0.5f ? new Color(0.66f, 0.82f, 0.62f, 0.95f) : (ratio > 0.25f ? new Color(0.93f, 0.74f, 0.36f, 0.95f) : new Color(0.88f, 0.34f, 0.28f, 0.95f));
+        InkUI.fillRound(b, 7f, bx + 6f, by + 32f, (bw - 12f) * ratio, 20f, hpCol, 1f);
+        String txt = "生命 " + (int) Math.ceil(playerHp) + " / 100    护甲 " + armorTotal();
+        boolean shield = false;
+        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
+        if (shield) txt += " · 持盾";
+        InkUI.drawText(b, Assets.body(15), txt, bx + bw / 2f, by + 42f, new Color(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
+        // --- body-temperature row (lower)
+        float tr = MathUtils.clamp(bodyWarmth / 100f, 0f, 1f);
+        Color tc;
+        if (bodyWarmth < 18f) tc = new Color(0.44f, 0.66f, 0.96f, 0.96f);
+        else if (bodyWarmth < 34f) tc = new Color(0.50f, 0.78f, 0.90f, 0.92f);
+        else if (bodyWarmth > 82f) tc = new Color(0.96f, 0.40f, 0.24f, 0.96f);
+        else if (bodyWarmth > 66f) tc = new Color(0.96f, 0.68f, 0.32f, 0.92f);
+        else tc = new Color(0.58f, 0.80f, 0.64f, 0.92f);
+        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, bw - 20f, 12f, new Color(0.12f, 0.15f, 0.17f, 0.80f), 1f);
+        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, Math.max(4f, (bw - 20f) * tr), 12f, tc, 1f);
+        // markers for comfort zone
+        b.setColor(0.95f, 0.92f, 0.82f, 0.40f);
+        b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.18f, by + 7f, 1.5f, 16f);
+        b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.82f, by + 7f, 1.5f, 16f);
+        b.setColor(1f, 1f, 1f, 1f);
+        String tlabel = String.format(java.util.Locale.US, "体温 %.1f°C · %s", tempBodyC, weatherHint);
+        float tw = InkUI.textWidth(Assets.body(13), tlabel);
+        InkUI.fillRound(b, 7f, bx + bw / 2f - tw / 2f - 9f, by + 6.5f, tw + 18f, 16f, new Color(0.04f, 0.05f, 0.055f, 0.90f), 1f);
+        InkUI.drawText(b, Assets.body(13), tlabel, bx + bw / 2f, by + 15f, new Color(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
+    }
+
+    /** Ink-brush slash arc drawn across the screen while a weapon swing is in flight. */
+    private void drawSlashHud(Batch b, float W, float H) {
+        if (slashTimer <= 0f) return;
+        float p = 1f - slashTimer / 0.44f;
+        p = MathUtils.clamp(p, 0f, 1f);
+        float a = (float) Math.sin(p * MathUtils.PI);
+        if (a <= 0.02f) return;
+        float cx = W / 2f, cy = H / 2f;
+        float side = slashSide;
+        // main brush body: a tapered ink crescent composed of overlapping soft strokes
+        for (int i = 0; i < 34; i++) {
+            float u = i / 33f;
+            float angDeg = (-64f + 128f * u) * side;
+            float ang = angDeg * MathUtils.degreesToRadians;
+            float rad = 150f + 92f * (float) Math.sin(u * MathUtils.PI) + p * 16f;
+            float px = cx + (float) Math.sin(ang) * rad;
+            float py = cy - (float) Math.cos(ang) * rad * 0.86f + 22f;
+            float size = 14f + 44f * (float) Math.sin(u * MathUtils.PI);
+            float rot = angDeg + 90f * side;
+            float al = a * (0.20f + 0.46f * (float) Math.sin(u * MathUtils.PI));
+            b.setColor(0.035f, 0.04f, 0.045f, al);
+            b.draw(InkUI.whiteRegion, px - size / 2f, py - size * 0.30f, size / 2f, size * 0.30f, size, size * 0.60f, 1f, 1f, rot);
+            // pale ink halo just behind the core stroke
+            b.setColor(0.35f, 0.37f, 0.38f, al * 0.42f);
+            b.draw(InkUI.whiteRegion, px - size * 0.7f, py - size * 0.42f, size * 0.7f, size * 0.42f, size * 1.4f, size * 0.84f, 1f, 1f, rot);
+        }
+        // dry-brush flying-white streaks and droplets at the outer edge
+        for (int i = 0; i < 14; i++) {
+            float u = i / 13f;
+            float angDeg = (-48f + 96f * u) * side;
+            float ang = angDeg * MathUtils.degreesToRadians;
+            float rad = 236f + 46f * u + p * 22f;
+            float px = cx + (float) Math.sin(ang) * rad;
+            float py = cy - (float) Math.cos(ang) * rad * 0.86f + 22f;
+            float len = 30f + 62f * (1f - u);
+            float rot = angDeg + 92f * side;
+            b.setColor(0.03f, 0.035f, 0.04f, a * (0.26f + 0.34f * (1f - u)));
+            b.draw(InkUI.whiteRegion, px - len / 2f, py - 2.0f, len / 2f, 2.0f, len, 4.0f, 1f, 1f, rot);
+            if ((i & 1) == 0) {
+                b.setColor(0.04f, 0.045f, 0.05f, a * 0.55f);
+                b.draw(InkUI.whiteRegion, px + 18f, py + 10f, 4f, 4f, 5.5f + (i % 3) * 2.2f, 5.5f + (i % 3) * 2.2f, 1f, 1f, 0f);
+            }
+        }
+        b.setColor(1f, 1f, 1f, 1f);
+    }
+
+    private void updateCircuit(float delta) {
+        circuitTimer -= delta;
+        circuitAccum += delta;
+        if (circuitTimer <= 0f) {
+            circuitTimer = 0.2f;
+            float solveDelta = delta <= 0f ? 0.2f : Math.max(0.05f, Math.min(0.5f, circuitAccum));
+            circuitAccum = 0f;
+            java.util.ArrayList<float[]> ents = new java.util.ArrayList<float[]>();
+            ents.add(new float[]{player.pos.x, player.pos.y + 0.4f, player.pos.z});
+            for (int i = 0; i < mobs.size; i++) {
+                Mob m = mobs.get(i);
+                if (m.alive) ents.add(new float[]{m.x, m.y + 0.4f, m.z});
+            }
+            world.powerEntities = ents;
+            world.recomputeCircuit(player.pos.x, player.pos.y, player.pos.z, solveDelta);
+            processEmitterHits();
+        }
+    }
+
+    /** Consumes shots fired by emitter blocks this circuit tick: ray-vs-mob hit, 10 damage, ink puff. */
+    private void processEmitterHits() {
+        float[] h;
+        while ((h = world.emitterHits.poll()) != null) {
+            if (h.length < 6) continue;
+            float ox = h[0], oy = h[1], oz = h[2];
+            float dx = h[3], dz = h[5];
+            float len = (float) Math.hypot(dx, dz);
+            if (len < 0.001f) continue;
+            dx /= len; dz /= len;
+            Mob target = null; float best = 15f;
+            for (int i = 0; i < mobs.size; i++) {
+                Mob m = mobs.get(i);
+                if (!m.alive || m.isTown()) continue;
+                float rx = m.x - ox, rz = m.z - oz;
+                float along = rx * dx + rz * dz;
+                if (along < 0.3f || along > 15f || along >= best) continue;
+                float side = Math.abs(rx * -dz + rz * dx);
+                float ry = (m.y + m.height() * 0.5f) - oy;
+                if (side < Math.max(0.75f, m.radius() + 0.2f) && Math.abs(ry) < 1.6f) { best = along; target = m; }
+            }
+            if (target != null) {
+                target.hp -= 10f;
+                target.hurtFlash = 0.32f;
+                target.aggro = true;
+                Assets.renderer.particles().spawnBlockBreak(world, (int) Math.floor(target.x), (int) Math.floor(target.y + 0.6f), (int) Math.floor(target.z), Blocks.COPPER_WIRE, 7);
+                if (target.hp <= 0f) target.alive = false;
+            } else {
+                int ex = (int) Math.floor(ox + dx * 5f), ey = (int) Math.floor(oy), ez = (int) Math.floor(oz + dz * 5f);
+                if (world.getBlock(ex, ey, ez) == Blocks.AIR) Assets.renderer.particles().spawnPlacePuff(ex, ey, ez, Blocks.COPPER_WIRE);
+            }
+        }
+    }
+
+    private boolean tryAttackMob() {
+        if (mobs.size == 0 || player.riding != null) return false;
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        player.lookDir(tmpDir);
+        Mob target = null; float best = 4.9f;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (!m.alive || m.isTown()) continue;
+            float dx = m.x - tmpEye.x, dy = (m.y + m.height() * 0.55f) - tmpEye.y, dz = m.z - tmpEye.z;
+            float along = dx * tmpDir.x + dy * tmpDir.y + dz * tmpDir.z;
+            if (along < 0.3f || along > 4.9f) continue;
+            float d2 = dx * dx + dy * dy + dz * dz - along * along;
+            float rad = Math.max(0.88f, m.radius() + 0.35f);
+            if (d2 < rad * rad && along < best) { best = along; target = m; }
+        }
+        if (target == null) return false;
+        if (playerAttackCD > 0f) return true;
+        playerAttackCD = 0.42f;
+        ItemDef held = Blocks.item(hotbar[selected]);
+        float dmg = 1.6f;
+        if (held != null) {
+            if (held.type == ItemDef.TOOL_SWORD) dmg = held.damage;
+            else if (held.isTool()) dmg = Math.max(1.6f, held.damage * 0.8f);
+        }
+        target.hp -= dmg;
+        target.hurtFlash = 0.32f;
+        target.aggro = true;
+        doWeaponSlash(held, held != null && held.type == ItemDef.TOOL_SWORD ? MathUtils.clamp(held.damage / 7f, 0.45f, 1.35f) : 0.55f);
+        float push = 0.85f;
+        target.x += tmpDir.x * push; target.z += tmpDir.z * push;
+        Assets.renderer.particles().spawnBlockBreak(world, (int) Math.floor(target.x), (int) Math.floor(target.y + 0.6f), (int) Math.floor(target.z), Blocks.LOG, 5);
+        if (Assets.audio != null) Assets.audio.sfx("break", 0.62f, 0.85f);
+        if (target.hp <= 0f) {
+            target.alive = false;
+            if (!creative) {
+                String got;
+                int type = target.type;
+                if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
+                else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
+                else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
+                else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, Blocks.CARBON, 2); Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
+                else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
+                else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
+                else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
+                else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×2 · 兽肉 ×1"; }
+                else if (type == Mob.PIG) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+                else if (type == Mob.DOG) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
+                else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
+                else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+                else { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
+                toast("狩猎「" + target.name() + "」 · 获得 " + got);
+            } else {
+                toast("「" + target.name() + "」化作一缕墨烟");
+            }
+        }
+        return true;
+    }
+
+    /** Weapon swing: ink-slash particles along the forward arc plus a hand-drawn HUD ink stroke. */
+    private void doWeaponSlash(ItemDef held, float power) {
+        handSwing = 1f;
+        slashTimer = 0.44f;
+        slashSide = (slashSeq++ & 1) == 0 ? 1 : -1;
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        player.lookDir(tmpDir);
+        float hx = tmpDir.x, hz = tmpDir.z;
+        float hl = (float) Math.hypot(hx, hz);
+        if (hl < 0.01f) { hx = -(float) Math.sin(player.yaw * MathUtils.degreesToRadians); hz = -(float) Math.cos(player.yaw * MathUtils.degreesToRadians); hl = 1f; }
+        hx /= hl; hz /= hl;
+        Assets.renderer.particles().spawnInkSlash(player.pos.x + hx * 0.5f, player.pos.y + 1.25f, player.pos.z + hz * 0.5f, hx, hz, power);
+        if (Assets.audio != null) Assets.audio.sfx("place", 1.45f + (float) Math.random() * 0.15f, 0.3f);
+    }
+
+    // ====================================================================== 1.7.0 farming, light HUD, riding & smelting helpers
+    private boolean plantOnFarmland(int cropBlock, int fx, int fy, int fz, int targetId) {
+        if (cropBlock == 0) return false;
+        if (targetId != Blocks.FARMLAND && targetId != Blocks.FARMLAND_MOIST) return false;
+        if (world.getBlock(fx, fy + 1, fz) != Blocks.AIR) return false;
+        if (!creative && counts[selected] <= 0) { toast("这一格已用尽 · 去收获作物或用种子合成补充"); placeCD = 0.25f; return true; }
+        if (!world.setBlock(fx, fy + 1, fz, cropBlock, true)) return false;
+        if (multiplayer && net.connected) net.sendBlock(fx, fy + 1, fz, cropBlock);
+        if (!creative) counts[selected]--;
+        Assets.renderer.particles().spawnPlacePuff(fx, fy + 1, fz, cropBlock);
+        if (Assets.audio != null) Assets.audio.sfx("place", 1.22f, 0.5f);
+        handSwing = 1f;
+        placeCD = 0.24f;
+        toast("已播下「" + defName(cropBlock) + "」· 邻水湿润耕地长得更快，按 L 查看光照");
+        return true;
+    }
+
+    /** Periodic 0.5s farm tick around the player: irrigate farmland near water and grow crops with enough light. */
+    private void updateFarming(float delta) {
+        farmTimer -= delta;
+        if (farmTimer > 0f) return;
+        farmTimer = 0.5f;
+        int px = (int) Math.floor(player.pos.x), py = (int) Math.floor(player.pos.y), pz = (int) Math.floor(player.pos.z);
+        for (int dx = -14; dx <= 14; dx++) {
+            for (int dz = -14; dz <= 14; dz++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    int x = px + dx, y = py + dy, z = pz + dz;
+                    int id = world.getBlock(x, y, z);
+                    if (id == Blocks.FARMLAND || id == Blocks.FARMLAND_MOIST) {
+                        boolean water = false;
+                        for (int wx = -4; wx <= 4 && !water; wx++) for (int wz = -4; wz <= 4 && !water; wz++) {
+                            if (Math.abs(wx) + Math.abs(wz) > 6) continue;
+                            int a = world.getBlock(x + wx, y, z + wz);
+                            int b = world.getBlock(x + wx, y + 1, z + wz);
+                            if (a == Blocks.WATER || b == Blocks.WATER) water = true;
+                        }
+                        int want = water ? Blocks.FARMLAND_MOIST : Blocks.FARMLAND;
+                        if (want != id && world.setBlock(x, y, z, want, false)) {
+                            if (multiplayer && net.connected) net.sendBlock(x, y, z, want);
+                        }
+                    } else if (isCropBlock(id)) {
+                        int below = world.getBlock(x, y - 1, z);
+                        if (below != Blocks.FARMLAND && below != Blocks.FARMLAND_MOIST) {
+                            world.setBlock(x, y, z, Blocks.AIR, false);
+                            continue;
+                        }
+                        int stage = (id - Blocks.WHEAT_0) % 3;
+                        if (stage >= 2) continue;
+                        if (inkrealm.world.Light.combined(world, x, y, z) < 6) continue;
+                        long k = World.posKey(x, y, z);
+                        float acc = cropGrowth.getOrDefault(k, 0f) + (below == Blocks.FARMLAND_MOIST ? 1f : 0.22f);
+                        if (acc >= 8f) {
+                            int next = id + 1;
+                            if (world.setBlock(x, y, z, next, false)) {
+                                if (multiplayer && net.connected) net.sendBlock(x, y, z, next);
+                                cropGrowth.remove(k);
+                                Assets.renderer.particles().spawnPlacePuff(x, y, z, next);
+                            }
+                        } else cropGrowth.put(k, acc);
+                    }
+                }
+            }
+        }
+        if (cropGrowth.size() > 400) cropGrowth.clear();
+    }
+
+    /** Picks a horse (or mule-like steed) under the crosshair for mounting. */
+    private Mob pickMount() {
+        if (mobs.size == 0) return null;
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        player.lookDir(tmpDir);
+        Mob best = null; float bestAlong = 5.4f;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (!m.alive || m.type != Mob.HORSE) continue;
+            float dx = m.x - tmpEye.x, dy = (m.y + 1.1f) - tmpEye.y, dz = m.z - tmpEye.z;
+            float along = dx * tmpDir.x + dy * tmpDir.y + dz * tmpDir.z;
+            if (along < 0.3f || along > 5.4f) continue;
+            float d2 = dx * dx + dy * dy + dz * dz - along * along;
+            if (d2 < 1.45f * 1.45f && along < bestAlong) { bestAlong = along; best = m; }
+        }
+        return best;
+    }
+
+    private void tryMount(Mob horse) {
+        if (player.riding != null || horse == null) return;
+        if (!creative) {
+            if (counts[selected] <= 0) { toast("没有马鞍 · 用 4 张兽皮 + 1 块铁锭合成"); return; }
+            counts[selected]--;
+            if (counts[selected] <= 0) hotbar[selected] = Blocks.AIR;
+        }
+        player.riding = horse;
+        horse.aggro = false; horse.tx = horse.x; horse.tz = horse.z;
+        handSwing = 1f;
+        if (Assets.audio != null) Assets.audio.sfx("place", 1.15f, 0.62f);
+        toast("翻身上马 · W 前行 / 鼠标转向 / R 疾驰 / S 缓退 / 空格跃动 / Shift 下马");
+    }
+
+    /** Horseback control: mouse yaw steers, W/S drive forward/back, R gallops, Shift dismounts (saddle refunded). */
+    private void updateRiding(float delta, float fwd, boolean jump, boolean descend, boolean sprint) {
+        Mob h = player.riding;
+        if (h == null || !h.alive) { player.riding = null; return; }
+        if (descend) {
+            player.riding = null;
+            float rx = (float) Math.cos(player.yaw * MathUtils.degreesToRadians), rz = -(float) Math.sin(player.yaw * MathUtils.degreesToRadians);
+            float ox = h.x + rx * 1.4f, oz = h.z + rz * 1.4f;
+            int bx = (int) Math.floor(ox), bz = (int) Math.floor(oz), gy = (int) Math.floor(h.y);
+            int ground = -1;
+            for (int yy = gy + 1; yy >= gy - 5; yy--) if (Blocks.isSolid(world.getBlock(bx, yy, bz))) { ground = yy; break; }
+            if (ground < 0) { ox = h.x; oz = h.z; ground = gy - 1; }
+            player.pos.set(ox, Math.max(ground + 1f, h.y), oz);
+            player.vel.set(0f, 0f, 0f);
+            Crafting.give(hotbar, counts, Blocks.SADDLE, 1);
+            toast("翻身下马 · 马鞍已收回行囊");
+            return;
+        }
+        float speed = fwd > 0.15f ? (sprint ? 10.5f : 7.0f) : (fwd < -0.15f ? -2.4f : 0f);
+        float yr = player.yaw * MathUtils.degreesToRadians;
+        h.yaw = player.yaw;
+        if (Math.abs(speed) > 0.01f) {
+            float vx = (float) -Math.sin(yr) * speed, vz = (float) -Math.cos(yr) * speed;
+            moveMob(h, vx, vz, delta);
+            h.walkPhase += delta * Math.abs(speed) * 2.2f;
+            player.vel.set(vx, 0f, vz);
+            if (jump && h.walkPhase % 6.283f < 0.5f) h.y += 0.0f;
+            if (jump && h.hurtFlash <= 0f && (h.walkPhase % 2.0f) < 0.2f) {
+                // gentle hopping flourish while galloping
+                h.walkPhase += 0.01f;
+            }
+        } else {
+            h.walkPhase += delta * 0.8f;
+            player.vel.set(0f, 0f, 0f);
+        }
+        player.pos.set(h.x, h.y + 1.02f, h.z);
+        player.onGround = true;
+    }
+
+    /** 1.7.0 L-key light panel: sky light, block light and combined level for the targeted block (or the player's feet). */
+    private void drawLightHud(Batch b, float W, float H) {
+        int tx, ty, tz;
+        boolean looking = hit != null;
+        if (looking) { tx = hit.x; ty = hit.y; tz = hit.z; }
+        else { tx = (int) Math.floor(player.pos.x); ty = (int) Math.floor(player.pos.y); tz = (int) Math.floor(player.pos.z); }
+        int skyL = inkrealm.world.Light.sky(world, tx, ty, tz);
+        int blkL = inkrealm.world.Light.block(world, tx, ty, tz);
+        int lv = Math.max(skyL, blkL);
+        float w = 292f, h = 204f, x = W - w - 18f, y = H * 0.34f;
+        InkUI.fillRound(b, 14f, x, y, w, h, new Color(0.045f, 0.06f, 0.065f, 0.76f), 1f);
+        InkUI.fillRound(b, 4f, x + 14f, y + h - 38f, 6f, 22f, new Color(0.91f, 0.80f, 0.56f, 0.95f), 1f);
+        InkUI.drawText(b, Assets.t24, "光 照 强 度", x + 28f, y + h - 27f, new Color(0.97f, 0.94f, 0.87f, 0.97f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(14), (looking ? "注视方块  " : "立足之处  ") + tx + ", " + ty + ", " + tz, x + 16f, y + h - 62f, new Color(0.78f, 0.82f, 0.80f, 0.92f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(16), "天空光   " + skyL + " / 15", x + 16f, y + h - 92f, new Color(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(16), "方块光   " + blkL + " / 15", x + 16f, y + h - 118f, new Color(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(16), "综合光   " + lv + " / 15  " + (lv >= 6 ? "· 作物可生长" : "· 作物停滞"), x + 16f, y + h - 144f,
+                lv >= 6 ? new Color(0.74f, 0.92f, 0.72f, 0.98f) : new Color(0.96f, 0.66f, 0.56f, 0.98f), 1f, Align.left);
+        float bx = x + 16f, by = y + 40f, bw = w - 32f, bh = 10f;
+        InkUI.fillRound(b, 4f, bx, by, bw, bh, new Color(1f, 1f, 1f, 0.14f), 1f);
+        InkUI.fillRound(b, 4f, bx, by, bw * MathUtils.clamp(lv / 15f, 0f, 1f), bh, new Color(0.94f, 0.82f, 0.52f, 0.95f), 1f);
+        InkUI.fillRound(b, 2f, bx + bw * 6f / 15f - 1f, by - 3f, 2f, bh + 6f, new Color(1f, 1f, 1f, 0.72f), 1f);
+        InkUI.drawText(b, Assets.body(12), "L 键关闭 · 白线为作物所需最低光照 6", x + 16f, y + 14f, new Color(0.72f, 0.76f, 0.74f, 0.82f), 1f, Align.left);
+    }
+
+    private void maybeSpawnMob(float delta) {
+        mobSpawnTimer -= delta;
+        if (mobSpawnTimer > 0f || mobs.size >= 14) return;
+        mobSpawnTimer = 2.9f + (float) Math.random() * 3.6f;
+        float ang = (float) (Math.random() * Math.PI * 2.0);
+        float dist = 12f + (float) Math.random() * 12f;
+        int bx = (int) Math.floor(player.pos.x + Math.cos(ang) * dist);
+        int bz = (int) Math.floor(player.pos.z + Math.sin(ang) * dist);
+        int h = world.generator.heightAt(bx, bz);
+        if (h <= Chunk.MIN_Y + 4 || h >= Chunk.MAX_Y - 12) return;
+        int surf = world.getBlock(bx, h, bz);
+        if (surf == Blocks.AIR || Blocks.isLiquid(surf)) return;
+        int above = world.getBlock(bx, h + 1, bz);
+        if (above != Blocks.AIR && !Blocks.isLiquid(above)) return;
+        boolean night = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
+        int[] city = world.generator.cityNear(player.pos.x, player.pos.z, 62f);
+        double r = Math.random();
+        int type;
+        int hostiles = 0;
+        for (int mi = 0; mi < mobs.size; mi++) if (mobs.get(mi).isHostile()) hostiles++;
+        boolean deep = player.pos.y < world.generator.heightAt((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.z)) - 9;
+        if (city != null && !night) {
+            if (r < 0.34) type = Mob.VILLAGER;
+            else if (r < 0.50) type = Mob.MERCHANT;
+            else if (r < 0.58) type = Mob.WORKER;
+            else if (r < 0.66) type = Mob.HORSE;
+            else if (r < 0.76) type = Mob.DOG;
+            else if (r < 0.88) type = Mob.CHICKEN;
+            else type = Mob.DUCK;
+        } else if (city != null) {
+            if (r < 0.25) type = Mob.VILLAGER;
+            else if (r < 0.42) type = Mob.WORKER;
+            else if (r < 0.62) type = Mob.DOG;
+            else if (r < 0.80) type = Mob.WOLF;
+            else type = Mob.BOAR;
+        } else if (night || deep) {
+            // 1.9.0: 夜晚与地下深处刷出更强的妖物（墨傀/白骨妖/山魈/赤魇）
+            if (hostiles < 8 && r < (night ? 0.36 : 0.24)) {
+                double mr = Math.random();
+                if (mr < 0.30) type = Mob.INK_GHOUL;
+                else if (mr < 0.55) type = Mob.BONE_FIEND;
+                else if (mr < 0.75) type = Mob.STONE_APE;
+                else type = Mob.CRIMSON_FIEND;
+            } else if (r < 0.66) type = Mob.WOLF;
+            else if (r < 0.86) type = Mob.BOAR;
+            else if (r < 0.94) type = Mob.DEER;
+            else type = Mob.HORSE;
+        } else {
+            if (r < 0.10) type = Mob.HORSE;
+            else if (r < 0.21) type = Mob.SHEEP;
+            else if (r < 0.32) type = Mob.PIG;
+            else if (r < 0.42) type = Mob.COW;
+            else if (r < 0.52) type = Mob.DOG;
+            else if (r < 0.62) type = Mob.CHICKEN;
+            else if (r < 0.72) type = Mob.DUCK;
+            else if (r < 0.80) type = Mob.SWALLOW;
+            else if (r < 0.88) type = Mob.GOOSE;
+            else if (r < 0.95) type = Mob.DEER;
+            else if (r < 0.98) type = Mob.BOAR;
+            else type = Mob.WOLF;
+        }
+        Mob m = new Mob(type, bx + 0.5f, h + 1f, bz + 0.5f);
+        m.id = nextMobId++;
+        m.wanderTimer = 1.5f + (float) Math.random() * 3f;
+        m.tx = m.x; m.tz = m.z;
+        mobs.add(m);
+    }
+
+    private void workerGather(Mob w) {
+        double r = Math.random();
+        int id, n;
+        if (r < 0.20) { id = Blocks.PLANKS; n = 3; }
+        else if (r < 0.34) { id = Blocks.COAL; n = 2; }
+        else if (r < 0.46) { id = Blocks.COPPER_INGOT; n = 2; }
+        else if (r < 0.58) { id = Blocks.IRON_INGOT; n = 2; }
+        else if (r < 0.70) { id = Blocks.SILVER; n = 3; }
+        else if (r < 0.80) { id = Blocks.CARBON; n = 2; }
+        else if (r < 0.88) { id = Blocks.GRAPHITE; n = 1; }
+        else if (r < 0.95) { id = Blocks.EMERALD; n = 1; }
+        else { id = Blocks.DIAMOND; n = 1; }
+        int left = Crafting.give(hotbar, counts, id, n);
+        int got = n - left;
+        if (got > 0) toast("工人携「" + defName(id) + "」×" + got + (left > 0 ? "（快捷栏已满）" : " 归来"));
+        else toast("工人满载而归，但快捷栏已满");
+    }
+
+    private void updateMobs(float delta) {
+        float px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+        boolean night = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
+        maybeSpawnMob(delta);
+        // ---- 1.7.0 villager family life: pairs of adults inside a city raise children who grow up into villagers
+        breedTimer -= delta;
+        if (breedTimer <= 0f) {
+            breedTimer = 3.0f;
+            boolean dayNow = world.timeOfDay > 0.22f && world.timeOfDay < 0.80f;
+            int[] cityB = world.generator.cityNear(px, pz, 62f);
+            if (cityB != null && dayNow && mobs.size < 20) {
+                int adults = 0; Mob a = null, b = null;
+                for (int i = 0; i < mobs.size; i++) {
+                    Mob m = mobs.get(i);
+                    if (m.type != Mob.VILLAGER || m.baby || !m.alive) continue;
+                    adults++;
+                    if (m.breedCD > 0f) continue;
+                    if (a == null) a = m;
+                    else if (b == null && Math.abs(m.x - a.x) < 8f && Math.abs(m.z - a.z) < 8f) { b = m; break; }
+                }
+                if (a != null && b != null && adults < 8) {
+                    a.breedCD = 42f; b.breedCD = 42f;
+                    Mob baby = new Mob(Mob.VILLAGER, (a.x + b.x) * 0.5f, Math.min(a.y, b.y), (a.z + b.z) * 0.5f);
+                    baby.baby = true; baby.babyTimer = 40f; baby.id = nextMobId++;
+                    baby.tx = baby.x; baby.tz = baby.z; baby.wanderTimer = 2f;
+                    mobs.add(baby);
+                    toast("古城添丁 · 村民诞下一名幼童（40 秒后长大成人）");
+                }
+            }
+        }
+        for (int i = mobs.size - 1; i >= 0; i--) {
+            Mob m = mobs.get(i);
+            if (!m.alive) { mobs.removeIndex(i); continue; }
+            if (m.hurtFlash > 0f) m.hurtFlash -= delta;
+            if (m.attackCD > 0f) m.attackCD -= delta;
+            if (m == player.riding) { m.walkPhase += delta * 5f; continue; }
+            if (m.breedCD > 0f) m.breedCD -= delta;
+            if (m.baby) {
+                m.babyTimer -= delta;
+                if (m.babyTimer <= 0f) {
+                    m.baby = false; m.maxHp = 30f; m.hp = 30f;
+                    toast("幼童已长大成人 · 开始在城中帮忙营生");
+                }
+            }
+            float dxp = px - m.x, dzp = pz - m.z, dyp = py - m.y;
+            float dist = (float) Math.sqrt(dxp * dxp + dzp * dzp + dyp * dyp);
+            if (dist > (m.hired ? 110f : 70f) || m.y < Chunk.MIN_Y - 2f) { mobs.removeIndex(i); continue; }
+            m.wanderTimer -= delta;
+
+            // ---- hired worker: follows the player, catches up if left behind, collects every ~18s
+            if (m.type == Mob.WORKER && m.hired) {
+                if (dist > 46f && Math.abs(dyp) < 12f) {
+                    double a = Math.random() * Math.PI * 2.0;
+                    int bx = (int) Math.floor(px + Math.cos(a) * 2.5), bz = (int) Math.floor(pz + Math.sin(a) * 2.5);
+                    int gy = (int) Math.floor(py);
+                    for (int yy = gy + 2; yy >= gy - 5; yy--) {
+                        if (Blocks.isSolid(world.getBlock(bx, yy, bz))) { m.x = bx + 0.5f; m.z = bz + 0.5f; m.y = yy + 1f; m.tx = m.x; m.tz = m.z; break; }
+                    }
+                } else if (dist > 4.2f) {
+                    m.tx = px; m.tz = pz;
+                    float sp = m.speed() * (dist > 13f ? 1.25f : 1.0f);
+                    float dx = m.tx - m.x, dz = m.tz - m.z, tl = (float) Math.hypot(dx, dz);
+                    if (tl > 0.3f) {
+                        float vx = dx / tl * sp, vz = dz / tl * sp;
+                        moveMob(m, vx, vz, delta);
+                        m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                        m.walkPhase += delta * sp * 2.6f;
+                    }
+                } else {
+                    if (m.wanderTimer <= 0f && (float) Math.hypot(m.tx - m.x, m.tz - m.z) < 0.6f) {
+                        m.wanderTimer = 2.4f + (float) Math.random() * 3f;
+                        float a = (float) (Math.random() * Math.PI * 2.0), d = 1.2f + (float) Math.random() * 2.4f;
+                        m.tx = px + (float) Math.cos(a) * d; m.tz = pz + (float) Math.sin(a) * d;
+                    }
+                    float dx = m.tx - m.x, dz = m.tz - m.z, tl = (float) Math.hypot(dx, dz);
+                    if (tl > 0.25f) {
+                        float vx = dx / tl * m.speed() * 0.4f, vz = dz / tl * m.speed() * 0.4f;
+                        moveMob(m, vx, vz, delta);
+                        m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                        m.walkPhase += delta * 1.6f;
+                    }
+                }
+                m.workTimer -= delta;
+                if (m.workTimer <= 0f) {
+                    m.workTimer = 17f + (float) Math.random() * 8f;
+                    if (dist < 26f) workerGather(m);
+                }
+                continue;
+            }
+
+            boolean chasing = false, fleeing = false;
+            float speed = m.speed() * 0.55f;
+            if (!creative && !m.isTown() && dist < 15f && Math.abs(dyp) < 7f) {
+                if (m.isMonster() && (night || m.aggro || dist < 12f)) chasing = true;
+                else if (m.type == Mob.WOLF && (night || m.aggro)) chasing = true;
+                else if (m.type == Mob.BOAR && (m.aggro || (night && dist < 9f))) chasing = true;
+            }
+            if (!m.isTown() && !creative && dist < 8.5f && m.aggro && !m.isHostile()) fleeing = true;
+            if (m.type == Mob.DEER && !creative && dist < 6.5f && m.aggro) fleeing = true;
+            if (chasing) {
+                m.aggro = true;
+                m.tx = px; m.tz = pz;
+                speed = m.speed() * (m.type == Mob.WOLF ? 1.0f : (m.isMonster() ? 0.97f : 0.92f));
+                float reachM = m.isMonster() ? 2.1f : 1.85f;
+                if (dist < reachM && Math.abs(dyp) < 2.4f && m.attackCD <= 0f) {
+                    m.attackCD = m.type == Mob.STONE_APE ? 1.6f : 1.25f;
+                    if (m.attackDamage() > 0f) damagePlayer(m.attackDamage());
+                }
+            } else if (fleeing) {
+                float inv = 1f / Math.max(0.01f, (float) Math.sqrt(dxp * dxp + dzp * dzp));
+                m.tx = m.x - dxp * inv * 6f; m.tz = m.z - dzp * inv * 6f;
+                if (m.wanderTimer <= 0f) m.wanderTimer = 1.4f;
+                speed = m.speed() * 1.15f;
+            } else if (m.wanderTimer <= 0f && (float) Math.hypot(m.tx - m.x, m.tz - m.z) < 0.7f) {
+                m.wanderTimer = 2f + (float) Math.random() * 4f;
+                float a = (float) (Math.random() * Math.PI * 2.0), d = 2f + (float) Math.random() * 6f;
+                if (m.isTown()) d = 2f + (float) Math.random() * 4f;
+                m.tx = m.x + (float) Math.cos(a) * d; m.tz = m.z + (float) Math.sin(a) * d;
+                if (m.aggro && dist > 18f) m.aggro = false;
+            }
+            float dx = m.tx - m.x, dz = m.tz - m.z;
+            float tl = (float) Math.hypot(dx, dz);
+            if (tl > 0.25f) {
+                float vx = dx / tl * speed, vz = dz / tl * speed;
+                moveMob(m, vx, vz, delta);
+                m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                m.walkPhase += delta * speed * 2.6f;
+            } else {
+                m.walkPhase += delta * 0.8f;
+            }
+        }
+    }
+
+    /** Player body-temperature model: ambient climate + altitude/weather + nearby heat/cool blocks + gear. */
+    private void updateTemperature(float delta) {
+        if (delta <= 0f) return;
+        boolean night = world.timeOfDay < 0.22f || world.timeOfDay > 0.80f;
+        tempScanTimer -= delta;
+        if (tempScanTimer <= 0f) {
+            tempScanTimer = 0.25f;
+            float heat = 0f, cool = 0f;
+            int bx0 = (int) Math.floor(player.pos.x), by0 = (int) Math.floor(player.pos.y + 1f), bz0 = (int) Math.floor(player.pos.z);
+            for (int dx = -4; dx <= 4; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    for (int dy = -2; dy <= 3; dy++) {
+                        int b = world.getBlock(bx0 + dx, by0 + dy, bz0 + dz);
+                        if (b == Blocks.AIR) continue;
+                        float d = (float) Math.sqrt(dx * dx + dy * dy * 1.6f + dz * dz);
+                        if (b == Blocks.CAMPFIRE) heat += 11f / (1f + d * 0.42f);
+                        else if (b == Blocks.LANTERN) heat += 2.6f / (1f + d * 0.35f);
+                        else if (b == Blocks.TORCH) heat += 2.0f / (1f + d * 0.35f);
+                        else if (b == Blocks.TUNGSTEN_BULB) heat += 3.4f / (1f + d * 0.35f);
+                        else if (b == Blocks.ICE_BLOCK) cool += 11f / (1f + d * 0.42f);
+                        else if (b == Blocks.WATER && d < 3.4f) cool += 2.4f / (1f + d * 0.25f);
+                    }
+                }
+            }
+            // shade under a roof / tree canopy blocks direct sun
+            int headY = (int) Math.floor(player.pos.y + 2.2f);
+            boolean shade = false;
+            for (int yy = headY + 1; yy <= headY + 5; yy++) {
+                int b = world.getBlock(bx0, yy, bz0);
+                if (b != Blocks.AIR && b != Blocks.WATER && Blocks.isSolid(b)) { shade = true; break; }
+            }
+            if (shade && sky.precip < 0.3f) cool += 3.2f;
+            envHeat = Math.min(28f, heat);
+            envCool = Math.min(28f, cool);
+        }
+        float amb = sky.temperature;
+        amb -= Math.max(0f, player.pos.y - 34f) * 0.30f;
+        String wt = world.worldType == null ? "" : world.worldType.toLowerCase(java.util.Locale.US);
+        if (wt.contains("snow")) amb -= 10f;
+        else if (wt.contains("desert")) amb += 8f;
+        if (night) amb -= 4f;
+        amb -= sky.precip * 3.5f;
+        float target = 50f + (amb - 18f) * 1.25f + envHeat - envCool;
+        boolean fur = false;
+        for (int i = 0; i < armor.length; i++) if (armor[i] == Blocks.FUR_COAT) fur = true;
+        if (fur) target += 12f;
+        boolean umbrella = false;
+        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.BAMBOO_UMBRELLA && (creative || counts[i] > 0)) umbrella = true;
+        if (umbrella && target > 54f) target -= 15f;
+        target = MathUtils.clamp(target, 0f, 100f);
+        bodyWarmth += (target - bodyWarmth) * Math.min(1f, delta * 0.11f);
+        bodyWarmth = MathUtils.clamp(bodyWarmth, 0f, 100f);
+        tempBodyC = 35.2f + bodyWarmth * 0.036f;
+        int ns = bodyWarmth < 18f ? -1 : (bodyWarmth > 82f ? 1 : 0);
+        if (tempState != 0 && ns == 0) {
+            if (tempState == -1 && bodyWarmth <= 25f) ns = -1;
+            else if (tempState == 1 && bodyWarmth >= 75f) ns = 1;
+        }
+        tempState = ns;
+        if (tempState == -1) weatherHint = "严寒 · 靠近篝火/火把，穿兽皮大衣或到低处避寒";
+        else if (tempState == 1) weatherHint = "酷暑 · 靠近冰块/水边，撑竹骨伞，喝冰镇凉茶";
+        else weatherHint = target < 34f ? "偏凉" : (target > 68f ? "偏热" : "舒适");
+        if (tempWarnTimer > 0f) tempWarnTimer -= delta;
+        if (!creative) {
+            if (tempState != 0) {
+                tempTick += delta;
+                if (tempTick >= 1.3f) {
+                    tempTick = 0f;
+                    damagePlayer(2.4f);
+                    if (tempWarnTimer <= 0f) { tempWarnTimer = 6f; toast((tempState == -1 ? "冻伤侵体 · " : "中暑眩晕 · ") + weatherHint); }
+                }
+            } else {
+                tempTick = 0f;
+                if (playerHp < 100f && bodyWarmth > 30f && bodyWarmth < 70f) playerHp = Math.min(100f, playerHp + delta * 0.3f);
+            }
+        }
+    }
+
+    private void moveMob(Mob m, float vx, float vz, float dt) {
+        float nx = m.x + vx * dt, nz = m.z + vz * dt;
+        int fx = (int) Math.floor(nx), fz = (int) Math.floor(nz);
+        int wallY = (int) Math.floor(m.y + 0.55f);
+        int wall = world.getBlock(fx, wallY, fz);
+        if (Blocks.isSolid(wall)) {
+            // try stepping up one block; otherwise stay and pick a new direction
+            int up = world.getBlock(fx, wallY + 1, fz);
+            if (!Blocks.isSolid(up) && !Blocks.isSolid(world.getBlock(fx, wallY + 2, fz))) {
+                // stepped terrain is handled by the ground scan below only when the wall is ≤1 high
+                int gy2 = (int) Math.floor(m.y + 1.2f);
+                for (int yy = gy2; yy >= gy2 - 2; yy--) {
+                    if (Blocks.isSolid(world.getBlock(fx, yy, fz)) && !Blocks.isSolid(world.getBlock(fx, yy + 1, fz)) && !Blocks.isSolid(world.getBlock(fx, yy + 2, fz))) {
+                        m.x = nx; m.z = nz;
+                        m.y += Math.min(4.5f * dt, (yy + 1f) - m.y < 0f ? 0f : Math.min(4.5f * dt, (yy + 1f) - m.y));
+                        return;
+                    }
+                }
+            }
+            m.tx = m.x; m.tz = m.z;
+            m.wanderTimer = 0.3f + (float) Math.random() * 0.8f;
+            return;
+        }
+        // find the highest solid surface under the destination (up to 1.5 blocks above feet)
+        int top = (int) Math.floor(m.y + 1.5f);
+        int ground = -1;
+        for (int yy = top; yy >= Math.max(0, top - 8); yy--) {
+            if (Blocks.isSolid(world.getBlock(fx, yy, fz))) { ground = yy; break; }
+        }
+        if (ground < 0) {
+            // walk off an edge and fall
+            m.x = nx; m.z = nz; m.y -= 6.5f * dt;
+            return;
+        }
+        float gy = ground + 1f;
+        if (gy > m.y + 1.15f) { m.tx = m.x; m.tz = m.z; m.wanderTimer = 0.4f; return; }
+        m.x = nx; m.z = nz;
+        m.y += (gy - m.y) * Math.min(1f, dt * 12f);
+    }
+
+    private void handBobDecay(float delta) {
+        movingAmt += (0f - movingAmt) * Math.min(1f, delta * 6f);
+    }
+
+    private void drawCrosshair(Batch b, float W, float H) {
+        float cx = W / 2f, cy = H / 2f;
+        boolean onBlock = hit != null;
+        Color c = onBlock ? new Color(0.96f, 0.86f, 0.64f, 0.95f) : new Color(0.98f, 0.95f, 0.88f, 0.88f);
+        float s = onBlock ? 6f : 5f, t = 2f;
+        b.setColor(0.05f, 0.06f, 0.06f, 0.55f);
+        b.draw(InkUI.whiteRegion, cx - s - 1f, cy - t / 2f - 1f, s * 2f + 2f, t + 2f);
+        b.draw(InkUI.whiteRegion, cx - t / 2f - 1f, cy - s - 1f, t + 2f, s * 2f + 2f);
+        b.setColor(c);
+        b.draw(InkUI.whiteRegion, cx - s, cy - t / 2f, s * 2f, t);
+        b.draw(InkUI.whiteRegion, cx - t / 2f, cy - s, t, s * 2f);
+        b.setColor(1f, 1f, 1f, 1f);
+    }
+
+    private void drawHotbar(Batch b, float W, float H, float delta) {
+        float slot = TouchControls.SLOT, gap = TouchControls.GAP, y0 = TouchControls.HOTBAR_Y;
+        float hx = TouchControls.hotbarX(W);
+        // selected slot indicator & name
+        InkUI.fillRound(b, 14f, hx - 10f, y0 - 8f, TouchControls.HOTBAR_TOTAL + 20f, slot + 24f, new Color(0.04f, 0.055f, 0.06f, 0.42f), 1f);
+        for (int i = 0; i < 9; i++) {
+            boolean sel = i == selected;
+            float sx = hx + i * (slot + gap);
+            float sy = y0 + (sel ? 5f : 0f);
+            if (sel) {
+                InkUI.fillRound(b, 12f, sx - 3f, sy - 3f, slot + 6f, slot + 6f, new Color(0.95f, 0.86f, 0.64f, 0.95f), 1f);
+            }
+            InkUI.fillRound(b, 10f, sx, sy, slot, slot, new Color(0.065f, 0.085f, 0.09f, sel ? 0.78f : 0.56f), 1f);
+            int id = hotbar[i];
+            if (id != Blocks.AIR) {
+                BlockDef def = Blocks.def(id);
+                if (def != null) {
+                    boolean has = creative || counts[i] > 0;
+                    b.setColor(1f, 1f, 1f, has ? (sel ? 1f : 0.88f) : 0.32f);
+                    b.draw(regionFor(def.topTile), sx + slot / 2f - 19f, sy + slot / 2f - 19f, 38f, 38f);
+                    b.setColor(1f, 1f, 1f, 1f);
+                }
+            }
+            InkUI.drawText(b, Assets.body(14), "" + (i + 1), sx + 7f, sy + slot - 11f, new Color(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
+            if (!creative && id != Blocks.AIR) {
+                int c = counts[i];
+                InkUI.drawText(b, Assets.body(14), "" + Math.max(0, c), sx + slot - 7f, sy + 11f, c > 0 ? new Color(0.98f, 0.94f, 0.84f, 0.95f) : new Color(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
+            }
+        }
+        int selId = hotbar[selected];
+        float nameAlpha = MathUtils.clamp(blockNameToast / 0.5f, 0f, 1f);
+        if (nameAlpha > 0f && selId != Blocks.AIR) {
+            BlockDef d = Blocks.def(selId);
+            String nm = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
+            drawPillAlpha(b, nm, W / 2f, y0 + slot + 34f, new Color(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
+        }
+        // survival hint for hand when empty
+        if (selId == Blocks.AIR) {
+            InkUI.drawText(b, Assets.body(14), "空手 · 按 E 打开方块图鉴", W / 2f, y0 + slot + 22f, new Color(0.94f, 0.90f, 0.82f, 0.75f), 1f, Align.center);
+        }
+    }
+
+    // ====================================================================== 1.3.0 experience HUD (mob hp / look block / fps)
+    /** Projects every visible mob into HUD space and draws a compact name + health bar above its head. */
+    private void drawMobHealth(Batch b, float W, float H) {
+        if (mobs.size == 0) return;
+        int vx = viewport.getScreenX(), vy = viewport.getScreenY();
+        int vw = Math.max(1, viewport.getScreenWidth()), vh = Math.max(1, viewport.getScreenHeight());
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (!m.alive || m.hp <= 0f) continue;
+            float topY = m.y + m.hoverOffset() + m.height() + 0.16f;
+            float dx = m.x - cam.position.x, dy = topY - cam.position.y, dz = m.z - cam.position.z;
+            float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 26f || dist < 0.6f) continue;
+            float facing = dx * cam.direction.x + dy * cam.direction.y + dz * cam.direction.z;
+            if (facing <= 0.35f) continue;
+            if (!mobVisible(m)) continue;
+            hudProj.set(m.x, topY, m.z);
+            cam.project(hudProj, vx, vy, vw, vh);
+            if (hudProj.z < -1f || hudProj.z > 1f) continue;
+            float wx = (hudProj.x - vx) / vw * W;
+            float wy = (hudProj.y - vy) / vh * H;
+            if (wx < -70f || wx > W + 70f || wy < -30f || wy > H + 40f) continue;
+            float alpha = MathUtils.clamp((26f - dist) / 5f, 0f, 1f);
+            if (m.aggro) alpha = Math.min(1f, alpha + 0.25f);
+            float ratio = MathUtils.clamp(m.hp / Math.max(1f, m.maxHp), 0f, 1f);
+            float bw = 86f, bh = 9f;
+            InkUI.fillRound(b, 6f, wx - bw / 2f - 2.5f, wy - 2.5f, bw + 5f, bh + 5f, new Color(0.035f, 0.05f, 0.055f, 0.72f), alpha);
+            Color hpCol = ratio > 0.6f ? new Color(0.62f, 0.84f, 0.60f, 1f)
+                    : (ratio > 0.3f ? new Color(0.93f, 0.73f, 0.38f, 1f) : new Color(0.90f, 0.38f, 0.31f, 1f));
+            if (ratio > 0.015f) InkUI.fillRound(b, 4f, wx - bw / 2f, wy, Math.max(4f, bw * ratio), bh, hpCol, alpha);
+            String label = m.name() + "  " + (int) Math.ceil(m.hp) + "/" + (int) m.maxHp + (m.aggro ? "  · 攻击" : "");
+            float tw = InkUI.textWidth(Assets.body(14), label);
+            InkUI.fillRound(b, 9f, wx - tw / 2f - 9f, wy + bh + 5f, tw + 18f, 22f, new Color(0.035f, 0.05f, 0.055f, 0.64f), alpha);
+            InkUI.drawText(b, Assets.body(14), label, wx, wy + bh + 16f, new Color(0.98f, 0.95f, 0.88f, 1f), alpha, Align.center);
+        }
+    }
+
+    /** Cheap voxel line-of-sight test so health bars never shine through walls or tree canopies. */
+    private boolean mobVisible(Mob m) {
+        float x0 = cam.position.x, y0 = cam.position.y, z0 = cam.position.z;
+        float dx = m.x - x0, dy = (m.y + 0.7f) - y0, dz = m.z - z0;
+        for (int s = 2; s < 14; s++) {
+            float t = s / 14f;
+            int bx = MathUtils.floor(x0 + dx * t), by = MathUtils.floor(y0 + dy * t), bz = MathUtils.floor(z0 + dz * t);
+            int id = world.getBlock(bx, by, bz);
+            if (id == Blocks.AIR) continue;
+            BlockDef d = Blocks.def(id);
+            if (d != null && d.solid && !d.liquid) return false;
+        }
+        return true;
+    }
+
+    /** Persistent "what am I looking at" pill below the top bar: block name, interaction hint and distance. */
+    private void drawLookInfo(Batch b, float W, float H) {
+        if (hit == null) return;
+        int id = world.getBlock(hit.x, hit.y, hit.z);
+        if (id == Blocks.AIR) return;
+        BlockDef d = Blocks.def(id);
+        if (d == null) return;
+        float dx = hit.x + 0.5f - cam.position.x, dy = hit.y + 0.5f - cam.position.y, dz = hit.z + 0.5f - cam.position.z;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        String hint = lookHint(id, hit.x, hit.y, hit.z);
+        String label = d.name + (d.modded ? " · 模组" : "") + hint
+                + String.format(java.util.Locale.US, "  ·  %.1f 格", dist);
+        float tw = InkUI.textWidth(Assets.body(16), label);
+        float cx = W / 2f, cy = H - 72f;
+        InkUI.fillRound(b, 14f, cx - tw / 2f - 24f, cy - 17f, tw + 48f, 34f, new Color(0.045f, 0.06f, 0.065f, 0.56f), 1f);
+        InkUI.fillRound(b, 4f, cx - tw / 2f - 9f, cy - 4f, 8f, 8f, new Color(0.91f, 0.80f, 0.56f, 0.95f), 1f);
+        InkUI.drawText(b, Assets.body(16), label, cx + 4f, cy, new Color(0.97f, 0.94f, 0.87f, 0.95f), 1f, Align.center);
+
+        // ---- large / small signboards: show their carved text right under the block name
+        if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
+            String txt = world.signAt(hit.x, hit.y, hit.z);
+            boolean hasText = txt != null && !txt.isEmpty();
+            boolean big = id == Blocks.SIGN_LARGE;
+            String shown = hasText ? (txt.length() > 16 ? txt.substring(0, 16) + "…" : txt) : "（空告示牌 · 右键题字）";
+            com.badlogic.gdx.graphics.g2d.BitmapFont f = big ? Assets.t24 : Assets.body(16);
+            float sw = InkUI.textWidth(f, shown);
+            float bw = Math.min(W - 80f, sw + 64f);
+            float sy = cy - (big ? 76f : 58f);
+            float bh = big ? 56f : 38f;
+            InkUI.fillRound(b, 14f, cx - bw / 2f, sy - bh / 2f, bw, bh, new Color(0.045f, 0.06f, 0.065f, hasText ? 0.80f : 0.54f), 1f);
+            InkUI.fillRound(b, 3f, cx - bw / 2f + 10f, sy - bh / 2f + 7f, bw - 20f, bh - 14f, new Color(0.93f, 0.88f, 0.74f, hasText ? 0.92f : 0.62f), 1f);
+            InkUI.drawText(b, f, shown, cx, sy, new Color(0.06f, 0.065f, 0.07f, hasText ? 0.96f : 0.62f), 1f, Align.center);
+        }
+    }
+
+    private String lookHint(int id, int x, int y, int z) {
+        if (id == Blocks.BLADE_SWITCH || id == Blocks.BLADE_SWITCH_ON) return "  ·  右键扳动";
+        if (id == Blocks.BATTERY) return String.format(java.util.Locale.US, "  ·  电量 %.0f/1000  ·  右键查看", world.batteryCharge.getOrDefault(World.posKey(x, y, z), 320f));
+        if (id == Blocks.HAND_CRANK) return "  ·  右键手摇发电";
+        if (id == Blocks.SOLAR_PANEL) return "  ·  白昼发电 3.2/s";
+        if (id == Blocks.WATER_WHEEL) return "  ·  邻水发电 5.0/s";
+        if (id == Blocks.THRESHOLD) return "  ·  阈值≥" + world.threatLevelAt(x, y, z) + "  ·  右键调阈值";
+        if (id == Blocks.DELAY_BLOCK) return "  ·  延迟 1.2s  ·  右键转向（当前 " + facingName(world.facingAt(x, y, z)) + "）";
+        if (id == Blocks.PISTON) return "  ·  活塞  ·  右键转向（当前 " + facingName(world.facingAt(x, y, z)) + "）";
+        if (id == Blocks.EMITTER) return "  ·  发射器  ·  右键转向（当前 " + facingName(world.facingAt(x, y, z)) + "）";
+        if (id == Blocks.INFRARED) return "  ·  红外感应  ·  右键转向（当前 " + facingName(world.facingAt(x, y, z)) + "）";
+        if (id == Blocks.SIGN_LARGE) return "  ·  大字告示牌  ·  右键题字";
+        if (id == Blocks.SIGN_SMALL) return "  ·  小字告示牌  ·  右键题字";
+        if (id == Blocks.CAMPFIRE) return "  ·  取暖热源";
+        if (id == Blocks.ICE_BLOCK) return "  ·  消暑冷源";
+        if (id == Blocks.PRESSURE_PLATE) return "  ·  踩踏输出信号";
+        if (id == Blocks.SIGNAL_LAMP) return "  ·  通电点亮";
+        if (id == Blocks.FURNACE) return "  ·  熔炉  ·  右键开炉冶炼（矿石 + 燃料 → 金属锭）";
+        if (id == Blocks.ELECTRIC_MOTOR) return "  ·  电动马达  ·  通电后向前方输出脉冲电流  ·  右键转向（当前 " + facingName(world.facingAt(x, y, z)) + "）";
+        if (id == Blocks.FARMLAND) return "  ·  干耕地  ·  4 格内有水即转湿润  ·  可播种";
+        if (id == Blocks.FARMLAND_MOIST) return "  ·  湿润耕地  ·  作物生长更快  ·  可播种";
+        if (isCropBlock(id)) {
+            int st = (id - Blocks.WHEAT_0) % 3;
+            return "  ·  " + (st == 2 ? "已成熟 · 左键收获" : "生长中（第 " + (st + 1) + "/3 阶段，需综合光 ≥ 6）");
+        }
+        return "";
+    }
+
+    /** Top-right FPS badge (follows the 显示帧率 toggle in settings). */
+    private void drawFpsBadge(Batch b, float W, float H) {
+        String txt = smoothFps + " FPS";
+        float tw = InkUI.textWidth(Assets.body(15), txt);
+        float x = W - 16f - tw - 24f;
+        InkUI.fillRound(b, 9f, x, H - 44f, tw + 24f, 30f, new Color(0.05f, 0.065f, 0.07f, 0.46f), 1f);
+        Color c = smoothFps >= 50 ? new Color(0.82f, 0.93f, 0.82f, 0.95f)
+                : (smoothFps >= 28 ? new Color(0.98f, 0.88f, 0.60f, 0.98f) : new Color(0.98f, 0.56f, 0.46f, 1f));
+        InkUI.drawText(b, Assets.body(15), txt, x + 12f, H - 29f, c, 1f, Align.left);
+    }
+
+    private void drawTopInfo(Batch b, float W, float H) {
+        String line = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存")
+                + "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
+                + "  ·  " + sky.weatherName + " " + sky.temperature + "°C"
+                + "  ·  " + (game.settings.rtMode == 2 ? "光追·极致" : (game.settings.rtMode == 1 ? "光追·标准" : "光追·关闭"));
+        float tw = InkUI.textWidth(Assets.body(16), line);
+        InkUI.fillRound(b, 10f, 16f, H - 44f, tw + 26f, 30f, new Color(0.05f, 0.065f, 0.07f, 0.42f), 1f);
+        InkUI.drawText(b, Assets.body(16), line, 29f, H - 29f, new Color(0.95f, 0.92f, 0.85f, 0.92f), 1f, Align.left);
+    }
+
+    private void drawDebug(Batch b, float W, float H) {
+        int cx = (int) Math.floor(player.pos.x) >> 4, cz = (int) Math.floor(player.pos.z) >> 4;
+        String dir = player.yaw > -45 && player.yaw <= 45 ? "北(-Z)" : (player.yaw > 45 && player.yaw <= 135 ? "西(-X)" : (player.yaw > -135 && player.yaw <= -45 ? "东(+X)" : "南(+Z)"));
+        String[] lines = {
+                "墨境 InkRealm " + PlatformHost.get().getAppVersion() + "  ·  FPS " + smoothFps,
+                String.format(java.util.Locale.US, "XYZ %.2f / %.2f / %.2f  区块 %d, %d  朝向 %s", player.pos.x, player.pos.y, player.pos.z, cx, cz, dir),
+                String.format(java.util.Locale.US, "yaw %.1f  pitch %.1f  vel %.2f  %s", player.yaw, player.pitch, Math.hypot(player.vel.x, player.vel.z), player.onGround ? "着地" : (player.inWater ? "水中" : (player.flying ? "飞行" : "腾空"))),
+                "世界 " + world.worldType + "  seed " + world.seed + "  已载入区块 " + world.chunks.size(),
+                "时辰 " + clockText() + "  (" + String.format(java.util.Locale.US, "%.3f", world.timeOfDay) + ")  天 " + world.dayCount,
+                "历法 第" + sky.year + "年 · " + sky.seasonName + "季 · " + sky.month + "月" + sky.dayOfMonth + "日  天气 " + sky.weatherName + (sky.forced ? "(强制)" : "") + "  " + sky.temperature + "°C",
+                String.format(java.util.Locale.US, "云量 %.2f  降水 %.2f  积雪 %.2f  雾 %.2f  风速 %.2f  月相 %.2f", sky.cloud, sky.precip, sky.snow, sky.fog, sky.windStrength, sky.moonPhase),
+                "渲染 " + (int) (opt.renderScale * 100) + "%  视距 " + opt.viewDistance + "  内置光追 " + opt.rtMode + "  强度 " + String.format(java.util.Locale.US, "%.2f", opt.rtStrength),
+                "显卡光追 " + (opt.gpuRt > 0 ? "开(高步数)" : "关") + "  超分 " + inkrealm.core.GpuCaps.strategyName(opt.upscaler) + "  帧生成 " + (opt.frameGen ? "开" : "关") + "  抗锯齿 " + inkrealm.core.GameSettings.AA_NAMES[MathUtils.clamp(opt.aaMode, 0, 2)],
+                "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")",
+                "模组 " + inkrealm.core.mods.ModLoader.MODS.size + " 个 (启用 " + inkrealm.core.mods.ModLoader.enabledCount() + ")  远程旅人 " + remotes.size() + (multiplayer ? "  " + net.host + ":" + net.port : ""),
+                "生物 " + mobs.size + " 只  生命 " + (int) playerHp + "/100  护甲 " + armorTotal() + "  电路 通电" + world.circuitPoweredCount + " 节点/亮灯" + world.circuitLitLamps
+        };
+        float y = H - 62f, maxW = 0f;
+        for (String l : lines) maxW = Math.max(maxW, InkUI.textWidth(Assets.body(14), l));
+        float extraH = 30f;
+        InkUI.fillRound(b, 10f, 14f, y - lines.length * 23f - extraH, maxW + 26f, lines.length * 23f + extraH + 10f, new Color(0.04f, 0.055f, 0.06f, 0.58f), 1f);
+        for (int i = 0; i < lines.length; i++) {
+            InkUI.drawText(b, Assets.body(14), lines[i], 27f, y - i * 23f, new Color(0.86f, 0.94f, 0.88f, 0.94f), 1f, Align.left);
+        }
+        // selected block id info
+        int id = hotbar[selected];
+        InkUI.drawText(b, Assets.body(14), "手持 " + defName(id) + " (id " + id + ")", 27f, y - lines.length * 23f - 2f, new Color(0.94f, 0.86f, 0.66f, 0.9f), 1f, Align.left);
+    }
+
+    private void drawChatLog(Batch b, float W, float H) {
+        float baseY = chatOpen ? 178f : 108f;
+        float maxAge = 9f;
+        int shown = 0;
+        // iterate newest first until 10 lines
+        for (int i = chatLines.size - 1; i >= 0 && shown < 10; i--) {
+            ChatLine l = chatLines.get(i);
+            float age = elapsed - l.t0;
+            if (!chatOpen && chatVisibleTimer <= 0f && age > maxAge) continue;
+            float alpha = chatOpen ? 1f : MathUtils.clamp(1f - (age - (maxAge - 1.2f)) / 1.2f, 0f, 1f);
+            if (!chatOpen && chatVisibleTimer > 0f) alpha = 1f;
+            if (alpha <= 0f) continue;
+            String full = l.system ? "· " + l.text : (l.from + "  " + l.text);
+            float tw = InkUI.textWidth(Assets.body(19), full);
+            if (tw > W - 80f) {
+                // clip by chars conservatively
+                int maxChars = Math.max(8, (int) ((W - 80f) / Math.max(1f, tw) * full.length()));
+                if (full.length() > maxChars) full = full.substring(0, maxChars - 1) + "…";
+                tw = InkUI.textWidth(Assets.body(19), full);
+            }
+            float y = baseY + shown * 28f;
+            darkRect(b, 20f, y - 14f, tw + 24f, 27f, 0.42f * alpha);
+            if (!l.system && l.from != null) {
+                float fw = InkUI.textWidth(Assets.body(19), l.from);
+                InkUI.drawText(b, Assets.body(19), l.from, 32f, y, new Color(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);
+                float tx = l.from.startsWith("私信") ? 32f + fw + 8f : 32f;
+                if (l.from.startsWith("私信")) InkUI.drawText(b, Assets.body(19), l.text, tx, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
+                else InkUI.drawText(b, Assets.body(19), l.text, 32f + fw + 12f, y, new Color(0.97f, 0.95f, 0.89f, alpha), alpha, Align.left);
+            } else {
+                InkUI.drawText(b, Assets.body(19), full, 32f, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
+            }
+            shown++;
+        }
+        if (chatOpen) {
+            float tw = InkUI.textWidth(Assets.body(14), "Enter 发送 · Esc 取消 · /help 查看指令");
+            InkUI.drawText(b, Assets.body(14), "Enter 发送 · Esc 取消 · /help 查看指令", 32f, 78f, new Color(0.90f, 0.88f, 0.80f, 0.65f), 1f, Align.left);
+        } else if (chatVisibleTimer > 0f) {
+            InkUI.drawText(b, Assets.body(14), "Enter 聊天 · O 好友 · 按住 V 传音", 26f, baseY - 30f, new Color(0.94f, 0.91f, 0.84f, 0.45f * Math.min(1f, chatVisibleTimer)), 1f, Align.left);
+        }
+    }
+
+    private void drawVoiceIndicator(Batch b, float W, float H) {
+        if (!multiplayer) return;
+        float y = H - 38f;
+        if (voiceActive) {
+            float p = 0.55f + 0.45f * (float) Math.sin(elapsed * 8f);
+            String s = "● 正在传音…（松开 V 结束）";
+            drawPill(b, s, W / 2f, y, new Color(0.35f, 0.13f, 0.10f, 0.72f * p + 0.16f));
+        } else if (elapsed - lastVoiceTime < 1.4f) {
+            float a = MathUtils.clamp((1.4f - (elapsed - lastVoiceTime)) / 0.4f, 0f, 1f);
+            drawPillAlpha(b, "♪ " + lastVoiceFrom + " 正在传音…", W / 2f, y, new Color(0.10f, 0.16f, 0.15f, 0.70f), a);
+        }
+    }
+
+    private void drawToasts(Batch b, float W, float H) {
+        if (toastTimer > 0f && toastText != null && !toastText.isEmpty() && overlay == 0) {
+            float a = MathUtils.clamp(toastTimer / 0.35f, 0f, 1f);
+            drawPillAlpha(b, toastText, W / 2f, 86f, new Color(0.06f, 0.075f, 0.08f, 0.72f), a);
+        }
+    }
+
+    private void darkRect(Batch b, float x, float y, float w, float h, float alpha) {
+        b.setColor(0.04f, 0.055f, 0.06f, alpha);
+        b.draw(InkUI.whiteRegion, x, y, w, h);
+        b.setColor(1f, 1f, 1f, 1f);
+    }
+
+    private void drawPill(Batch b, String text, float cx, float cy, Color bg) { drawPillAlpha(b, text, cx, cy, bg, 1f); }
+
+    private void drawPillAlpha(Batch b, String text, float cx, float cy, Color bg, float alpha) {
+        float tw = InkUI.textWidth(Assets.body(19), text);
+        float w = tw + 36f, h = 34f;
+        InkUI.fillRound(b, 17f, cx - w / 2f, cy - h / 2f, w, h, new Color(bg.r, bg.g, bg.b, bg.a * alpha), alpha);
+        InkUI.drawText(b, Assets.body(19), text, cx, cy, new Color(0.98f, 0.95f, 0.88f, alpha), alpha, Align.center);
+    }
+
+    @Override public void dispose() {
+        if (disposed) { super.dispose(); return; }
+        disposed = true;
+        if (!leftToMenu && !multiplayer) saveNowSilent();
+        if (net != null) { net.listener = null; try { net.disconnect(); } catch (Throwable ignored) {} }
+        if (voice != null) { try { voice.dispose(); } catch (Throwable ignored) {} }
+        try { world.dispose(); } catch (Throwable ignored) {}
+        try { Gdx.input.setCursorCatched(false); } catch (Throwable ignored) {}
+        PlatformHost.get().setKeepScreenOn(false);
+        super.dispose();
+    }
+}

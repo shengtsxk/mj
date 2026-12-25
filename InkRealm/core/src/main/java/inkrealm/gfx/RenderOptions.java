@@ -1,0 +1,63 @@
+package inkrealm.gfx;
+
+import com.badlogic.gdx.utils.Array;
+import inkrealm.entity.Mob;
+import inkrealm.entity.RemotePlayer;
+import inkrealm.world.BlockHit;
+
+public class RenderOptions {
+    public float timeOfDay = 0.34f;
+    public float renderScale = 1f;
+    public int rtMode = 1;
+    public float rtStrength = 1.35f;
+    /** 显卡光追特性增强（更高步数光线步进 / 体积光）: 0 off, 1 on. */
+    public int gpuRt = 0;
+    /** 超分策略: 0 off, 1 DLSS 风格, 2 FSR 风格, 3 XeSS 风格. */
+    public int upscaler = 0;
+    /** Vendor frame generation (DLSS 3 / FSR 3 / XeSS 2): only enabled when GpuCaps detected capable hardware. */
+    public boolean frameGen = false;
+    /** 抗锯齿: 0 off, 1 FXAA, 2 FXAA 极致. */
+    public int aaMode = 1;
+    public int shadowQuality = 2;
+    public int postQuality = 2;
+    public int motionBlur = 0;
+    public int superSample = 25;
+    public int particleDensity = 2;
+    public float inkStrength = 0.8f;
+    public int viewDistance = 7;
+    public int handBlockId = 0;
+    public float handSwing = 0f;
+    public float handBob = 0f;
+    public boolean drawHand = true;
+    public boolean drawOutline = true;
+    public boolean drawParticles = true;
+    public boolean cinematicBloom = true;
+    public boolean cinematic = false;
+    public BlockHit outline = null;
+    public Array<RemotePlayer> remotes = null;
+    public Array<Mob> mobs = null;
+    public float timeSeconds = 0f;
+    /** 天空与季节系统输入（由 WorldCalendar 采样后填入）。 */
+    public int dayCount = 0;
+    public int season = 0;
+    public int dayOfYear = 59;
+    public int weather = 0;
+    public float cloud = 0.18f;
+    public float precipitation = 0f;
+    public float snowfall = 0f;
+    public float thunder = 0f;
+    public float weatherFog = 0.05f;
+    public float wet = 0f;
+    public float windAngle = 0.5f;
+    public float windStrength = 0.4f;
+    public float moonPhase = 0.2f;
+    /** Real frame delta used to animate particles (smooth on every refresh rate). */
+    public float deltaSeconds = 0.016f;
+    // ---- third-person player model (人物建模)
+    public boolean thirdPerson = false;
+    public float selfX = 0f, selfY = 0f, selfZ = 0f;
+    public float selfYaw = 0f;
+    public float selfWalk = 0f;
+    public float[] selfRobe = {0.64f, 0.24f, 0.18f};
+    public inkrealm.entity.CharacterModel selfModel = null;
+}
