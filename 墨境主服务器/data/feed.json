@@ -3,9 +3,9 @@
   "notes": "v1.9.1 1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板：每次启动自动检查更新：桌面启动器发现新版本自动增量热更新，启动器自身安全重启替换；手机/桌面游戏主菜单发现新版本自动弹窗并打开下载页；新增账号管理：启动器与游戏内均可查看本机账号、修改密码、注销账号、退出/切换账号、自动登录状态；新增好友面板：桌面启动器连接山河中枢同步账号，查看好友在线/离线与所在位置、在线旅人、按名字添加/删除好友，12 秒自动刷新；游戏内社交面板升级为「好友面板」：好友请求、房间旅人、私信、公告一应俱全；手机右上角「友」或电脑 O 键打开；山河中枢实时统计（在线人数/去重注册数，3 秒刷新）与全链路防大小写、全半角重名继续生效；好友在线状态由中枢心跳刷新；完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases",
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
-  "sha256": "ea4b7a737ff8c30607e52c8e88c955b269608bff56ae879f79fe06d319f884d1",
-  "size": 19417524,
-  "publishedAt": 1798206181635,
+  "sha256": "9c19dc9cc2b36524a534c986bdd6b57444393239a8aecfc0d3bd07af09288607",
+  "size": 19425716,
+  "publishedAt": 1798206300255,
   "history": [
     {
       "version": "1.9.0",
