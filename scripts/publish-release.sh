@@ -57,6 +57,12 @@ fi
 mkdir -p 墨境主服务器/lib 墨境主服务器/data
 cp -f "$REL/lib/inkrealm-core-$VERSION.jar" "墨境主服务器/lib/inkrealm-core-$VERSION.jar"
 cp -f "$REL/InkServer.jar" "墨境主服务器/InkServer.jar"
+# 主服务器主程序（此前漏打包，导致解压后无法直接启动）
+if [ -f "$PRIMARY_ROOT/墨境主服务器/InkMaster.jar" ]; then
+  cp -f "$PRIMARY_ROOT/墨境主服务器/InkMaster.jar" "墨境主服务器/InkMaster.jar"
+fi
+[ -f "墨境主服务器/InkMaster.jar" ] || { echo "缺少 墨境主服务器/InkMaster.jar"; exit 1; }
+[ -f "墨境主服务器/InkServer.jar" ] || { echo "缺少 墨境主服务器/InkServer.jar"; exit 1; }
 for rt in runtime runtime-win; do
   if [ ! -d "墨境主服务器/$rt" ] && [ -d "$PRIMARY_ROOT/墨境主服务器/$rt" ]; then
     cp -a "$PRIMARY_ROOT/墨境主服务器/$rt" "墨境主服务器/$rt"
