@@ -45,14 +45,14 @@
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "c5ddd5c11f2cfb9b1fe1558ad2fda47037f26c02db847abcc3c4598667cc7300",
+      "sha256": "fb8642ae8b6d5a0f0699b0eb721b05db0ebebe7eca9e6a9dd1d3588dc60b8fb8",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "e37b3211ebbcf9a6df418a9e2c3d4356401a04a464e178eb376ac57028a62de7",
+      "sha256": "0e3e8d04c514eec648231333aa8dffcb7149164276ed93e4b80057c596f97fdf",
       "size": 1040,
       "hot": true
     },
@@ -73,8 +73,8 @@
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "a019f9fd3f010c04a6d1e821f38217976a265ba5cae08895cb3801fd749899b8",
-      "size": 327,
+      "sha256": "ff09db9674c478d858fec231f0876c03ed271cf9af8b81ccc7c82eb3eb9e03b7",
+      "size": 312,
       "hot": true
     }
   ]
