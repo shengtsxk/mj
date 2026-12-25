@@ -262,7 +262,7 @@ public final class MasterServer {
     static long parseNum(String s) { try { return Long.parseLong(s); } catch (Exception e) { return 0; } }
 
     static String defaultFeed() {
-        return "{\"version\":\"" + VERSION + "\",\"notes\":\"v" + VERSION + " 山河中枢：总览实时统计在线玩家与去重注册账号数（每 3 秒刷新），账号注册与登录不区分大小写/全半角防重名；延续十一群系按气候概率交错随机刷新（新增云上高原/苍茫山脉/阡陌平原/栖霞盆地）、区块高度提升至 128、底层约 300 格基岩、新增桃树/柳树/樱花树、墨傀/白骨妖/山魈/赤魇四种怪物、真实满月贴图、去雾更清晰、强化光追、床与煤炭配方、手机点击放置/长按破坏与工具等级掉落、联机大厅自动连服与组网工具。\","
+        return "{\"version\":\"" + VERSION + "\",\"notes\":\"v" + VERSION + " 山河中枢：总览实时统计在线玩家与已注册账号数（每 3 秒刷新），账号注册与登录不区分大小写/全半角防重名；延续十一群系按气候概率交错随机刷新（新增云上高原/苍茫山脉/阡陌平原/栖霞盆地）、区块高度提升至 128、底层约 300 格基岩、新增桃树/柳树/樱花树、墨傀/白骨妖/山魈/赤魇四种怪物、真实满月贴图、去雾更清晰、强化光追、床与煤炭配方、手机点击放置/长按破坏与工具等级掉落、联机大厅自动连服与组网工具。\","
                 + "\"downloadUrl\":\"" + GITHUB_DESKTOP_URL + "\",\"apkUrl\":\"" + GITHUB_APK_URL + "\",\"sha256\":\"\",\"size\":0,\"publishedAt\":" + System.currentTimeMillis() + ",\"history\":[]}";
     }
     static String defaultAnnouncements() {
@@ -807,7 +807,7 @@ public final class MasterServer {
         final List<String[]> onlineList = new ArrayList<>();
     }
 
-    /** 实时汇总：在线玩家来自各运行中房间的 /status 名单 + 大厅在线心跳；注册账号为中枢账号与全部世界房间 users.json 去重后的总数。 */
+    /** 实时汇总：在线玩家来自各运行中房间的 /status 名单 + 大厅在线心跳；已注册账号为中枢账号与全部世界房间 users.json 去重后的总数。 */
     LiveStat collectLiveStats() {
         LiveStat st = new LiveStat();
         LinkedHashMap<String, String[]> seen = new LinkedHashMap<>();

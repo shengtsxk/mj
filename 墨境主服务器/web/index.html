@@ -189,7 +189,7 @@ code.tpl{display:block;background:#0a1112;border:1px solid var(--line);border-ra
         <div class="grid g4" style="margin-bottom:16px">
           <div class="card stat red"><div class="k">在线玩家 <span class="tag ok" style="margin-left:6px">实时</span></div><div class="v" id="stOnline">0</div><div class="d" id="stOnlineSub">世界内 0 人 · 大厅 0 人</div><div class="deco">人</div></div>
           <div class="card stat jade"><div class="k">世界房间</div><div class="v" id="stRooms">0</div><div class="d" id="stRoomsSub">运行中 0 / 0</div><div class="deco">山</div></div>
-          <div class="card stat gold"><div class="k">注册账号 <span class="tag mute" style="margin-left:6px">去重</span></div><div class="v" id="stAccounts">0</div><div class="d" id="stAccSub">中枢 0 · 房间 0</div><div class="deco">卷</div></div>
+          <div class="card stat gold"><div class="k">已注册</div><div class="v" id="stAccounts">0</div><div class="d" id="stAccSub">中枢 0 · 房间 0</div><div class="deco">卷</div></div>
           <div class="card stat blue"><div class="k">运行时长</div><div class="v" id="stUptime">0h</div><div class="d" id="stUptimeSub">v1.9.0 · 墨韵山河</div><div class="deco">时</div></div>
         </div>
         <div class="card" style="margin-bottom:16px">
@@ -412,7 +412,7 @@ $('#btnLogout').onclick = async () => { try { await api('/api/admin/login', {met
 function enterApp(){ $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#sideAddr').textContent = (BASE || location.origin); switchPage(curPage || 'overview'); startPolling(); }
 
 /* ================= 导航 ================= */
-const TITLES = {overview:['总览','主机状态、在线数据与联机地址'],rooms:['世界房间','开卷新世界、启停与重启世界分片'],users:['玩家账号','注册账号、封禁与管理员任命'],news:['公告与更新','发布公告、维护客户端更新源'],resources:['资源仓库','上传与分发材质包、模组与文件'],models:['人物模型工坊','托管玩家上传的自定义人物建模'],worlds:['云存档','世界存档云端备份与下载'],leaderboard:['排行榜','旅人游玩数据榜单'],chat:['聊天大厅','世界频道消息与管理'],audit:['审计与日志','管理员操作审计与主服务器日志']};
+const TITLES = {overview:['总览','主机状态、在线数据与联机地址'],rooms:['世界房间','开卷新世界、启停与重启世界分片'],users:['玩家账号','已注册账号、封禁与管理员任命'],news:['公告与更新','发布公告、维护客户端更新源'],resources:['资源仓库','上传与分发材质包、模组与文件'],models:['人物模型工坊','托管玩家上传的自定义人物建模'],worlds:['云存档','世界存档云端备份与下载'],leaderboard:['排行榜','旅人游玩数据榜单'],chat:['聊天大厅','世界频道消息与管理'],audit:['审计与日志','管理员操作审计与主服务器日志']};
 let curPage = 'overview';
 function switchPage(page){
   curPage = page;
