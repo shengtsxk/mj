@@ -242,6 +242,100 @@ public final class LauncherAuth {
         return "";
     }
 
+    // ---------------------------------------------------------------- account management (1.9.1)
+    public static final class AccountInfo {
+        public String name = "";
+        public long created = 0L;
+        public long tokenIssuedAt = 0L;
+        public boolean remember = false;
+        public boolean current = false;
+    }
+
+    /** Lists all locally registered accounts, marking the active account and remembered-token state. */
+    public static synchronized java.util.List<AccountInfo> listAccounts(File home, String currentUser) {
+        java.util.List<AccountInfo> out = new java.util.ArrayList<AccountInfo>();
+        try {
+            Map<String, Object> users = MiniJson.obj(loadRoot(home).get("users"));
+            String curKey = currentUser == null || currentUser.trim().isEmpty() ? "" : nameKey(currentUser);
+            for (Map.Entry<String, Object> e : users.entrySet()) {
+                Map<String, Object> u = MiniJson.obj(e.getValue());
+                AccountInfo a = new AccountInfo();
+                a.name = e.getKey();
+                a.created = MiniJson.num(u.get("created"), 0L);
+                a.tokenIssuedAt = MiniJson.num(u.get("tokenIssuedAt"), 0L);
+                a.remember = !MiniJson.str(u.get("tokenHash"), "").isEmpty();
+                a.current = !curKey.isEmpty() && nameKey(a.name).equals(curKey);
+                out.add(a);
+            }
+            java.util.Collections.sort(out, new java.util.Comparator<AccountInfo>() {
+                @Override public int compare(AccountInfo x, AccountInfo y) {
+                    if (x.created != y.created) return x.created < y.created ? -1 : 1;
+                    return x.name.compareToIgnoreCase(y.name);
+                }
+            });
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static boolean passwordMatches(Map<String, Object> u, String pass) {
+        if (u == null || pass == null) return false;
+        try {
+            byte[] salt = decode(MiniJson.str(u.get("salt"), ""));
+            byte[] want = decode(MiniJson.str(u.get("hash"), ""));
+            byte[] got = pbkdf2(pass.toCharArray(), salt, ITER, want.length);
+            return MessageDigest.isEqual(want, got);
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Changes a local account password after verifying the old password. Invalidates its saved auto-login token. */
+    public static synchronized Result changePassword(File home, String name, String oldPass, String newPass) {
+        name = name == null ? "" : name.trim();
+        if (newPass == null || newPass.length() < 4) return new Result(false, "新密码至少 4 位");
+        if (newPass.length() > 40) return new Result(false, "新密码过长");
+        try {
+            Map<String, Object> root = loadRoot(home);
+            Map<String, Object> users = MiniJson.obj(root.get("users"));
+            String key = findUserName(users, name);
+            Map<String, Object> u = key == null ? null : MiniJson.obj(users.get(key));
+            if (u == null) return new Result(false, "账号不存在");
+            if (!passwordMatches(u, oldPass)) return new Result(false, "原密码不正确");
+            byte[] salt = new byte[16];
+            RNG.nextBytes(salt);
+            byte[] hash = pbkdf2(newPass.toCharArray(), salt, ITER, 32);
+            u.put("salt", encode(salt, STD, true));
+            u.put("hash", encode(hash, STD, true));
+            u.remove("tokenHash");
+            u.remove("tokenIssuedAt");
+            users.put(key, u);
+            root.put("users", users);
+            saveRoot(home, root);
+            return new Result(true, "密码已修改");
+        } catch (Throwable t) {
+            return new Result(false, "修改密码失败：" + t.getMessage());
+        }
+    }
+
+    /** Deletes a local account after verifying its password. */
+    public static synchronized Result deleteAccount(File home, String name, String pass) {
+        name = name == null ? "" : name.trim();
+        try {
+            Map<String, Object> root = loadRoot(home);
+            Map<String, Object> users = MiniJson.obj(root.get("users"));
+            String key = findUserName(users, name);
+            Map<String, Object> u = key == null ? null : MiniJson.obj(users.get(key));
+            if (u == null) return new Result(false, "账号不存在");
+            if (!passwordMatches(u, pass)) return new Result(false, "密码不正确，无法注销账号");
+            users.remove(key);
+            root.put("users", users);
+            saveRoot(home, root);
+            String sess = savedUsername(home);
+            if (!sess.isEmpty() && nameKey(sess).equals(nameKey(key))) clearSession(home);
+            return new Result(true, "账号已注销");
+        } catch (Throwable t) {
+            return new Result(false, "注销账号失败：" + t.getMessage());
+        }
+    }
+
     // ---------------------------------------------------------------- crypto & base64
     public static byte[] pbkdf2(char[] pass, byte[] salt, int iterations, int bytes) throws Exception {
         try {

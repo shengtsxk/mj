@@ -43,11 +43,15 @@ if [ -d "$CONTENT_SRC" ]; then cp -f "$CONTENT_SRC"/* "$B/assets/bundled/content
 [ -f "$B/assets/bundled/content/motd.txt" ] || printf '%s\n' '墨境 · 水墨体素沙盒' > "$B/assets/bundled/content/motd.txt"
 [ -f "$B/assets/bundled/content/news.json" ] || printf '%s\n' '{"title":"松风入画，墨起山河","text":"青绿山水、墨竹幽岫、寒江雪岭与云梦群岛四卷山河已展开。"}' > "$B/assets/bundled/content/news.json"
 
+# 2.5) keep AndroidManifest version in sync with version.properties (aapt2 does not override explicit manifest values)
+BUILD="$(grep -E '^build=' "$ROOT/core/src/main/resources/version.properties" | cut -d= -f2 | tr -d '\r ')"; [ -z "$BUILD" ] && BUILD="192"
+sed -i -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$BUILD\"/; s/android:versionName=\"[^\"]*\"/android:versionName=\"$VERSION\"/" "$AND/AndroidManifest.xml"
+
 # 3) compile & link resources with aapt2
 "$BT/aapt2" compile --dir "$AND/res" -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/base.apk" -I "$PLATFORM" --manifest "$AND/AndroidManifest.xml" -R "$B/res.zip" \
   -A "$B/assets" --java "$B/gen" --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 191 --version-name "$VERSION" --auto-add-overlay --no-compress
+  --version-code 192 --version-name "$VERSION" --auto-add-overlay --no-compress
 
 # 4) compile Android glue + shared core against the Android backend
 JNIGEN="$ROOT/desktop/target/lib/gdx-jnigen-loader-2.5.2.jar"

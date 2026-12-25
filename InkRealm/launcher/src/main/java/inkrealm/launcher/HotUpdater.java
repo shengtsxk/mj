@@ -113,10 +113,25 @@ public final class HotUpdater {
         return out;
     }
 
+    /** 正在运行的启动器在 Windows 上会锁住 InkLauncher.jar：新启动器先落盘到 pending，重启时整体替换。 */
+    public static File pendingLauncher(File home) {
+        return new File(new File(new File(home, ".updates"), "pending"), "InkLauncher.jar");
+    }
+
+    public static boolean hasPendingLauncher(File home) {
+        File p = pendingLauncher(home);
+        return p.isFile() && p.length() > 0;
+    }
+
     public static List<UpdateFile> plan(File home, Manifest m) {
         Map<String, String> inst = installedFiles(home);
         List<UpdateFile> out = new ArrayList<UpdateFile>();
         for (UpdateFile f : m.files) {
+            if ("InkLauncher.jar".equals(f.path)) {
+                // 已下载并校验过的新启动器等待重启替换：视为已是最新，避免每次启动重复提示。
+                File pending = pendingLauncher(home);
+                if (pending.isFile() && pending.length() > 0 && !f.sha256.isEmpty() && f.sha256.equalsIgnoreCase(sha256(pending))) continue;
+            }
             File target = new File(home, f.path);
             if (!target.exists() || target.length() == 0) { out.add(f); continue; }
             String cur = sha256(target);
@@ -209,6 +224,7 @@ public final class HotUpdater {
     public static class ApplyResult {
         public int applied = 0;
         public long bytes = 0, saved = 0;
+        public boolean pendingLauncher = false;
         public List<String> restartNeeded = new ArrayList<String>();
     }
 
@@ -228,6 +244,7 @@ public final class HotUpdater {
         int idx = 0;
         List<String> appliedPaths = new ArrayList<String>();
         List<String> backups = new ArrayList<String>();
+        File pendingJarWritten = null;
         try {
             // 1) stage + verify
             for (UpdateFile f : plan) {
@@ -257,8 +274,21 @@ public final class HotUpdater {
                     File bak = new File(backupRoot, f.path);
                     File bp = bak.getParentFile();
                     if (bp != null && !bp.exists()) bp.mkdirs();
-                    Files.copy(target.toPath(), bak.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    backups.add(f.path);
+                    try { Files.copy(target.toPath(), bak.toPath(), StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}
+                    if (!"InkLauncher.jar".equals(f.path)) backups.add(f.path);
+                }
+                if ("InkLauncher.jar".equals(f.path) && target.exists()) {
+                    // 正在运行的启动器 JAR 被 JVM 占用（Windows 无法覆盖），先放到 pending，重启时由助手替换。
+                    File pending = pendingLauncher(home);
+                    File pp = pending.getParentFile();
+                    if (pp != null && !pp.exists()) pp.mkdirs();
+                    Files.copy(staged.toPath(), pending.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    pendingJarWritten = pending;
+                    res.pendingLauncher = true;
+                    res.applied++;
+                    res.restartNeeded.add(f.path);
+                    launcherItself = true;
+                    continue;
                 }
                 File tp = target.getParentFile();
                 if (tp != null && !tp.exists()) tp.mkdirs();
@@ -267,7 +297,6 @@ public final class HotUpdater {
                 res.applied++;
                 boolean restart = !f.hot || f.path.endsWith("InkRealm.jar") || f.path.endsWith("InkLauncher.jar") || (f.path.startsWith("lib/inkrealm-core-") && f.path.endsWith(".jar"));
                 if (restart) res.restartNeeded.add(f.path);
-                if (f.path.equals("InkLauncher.jar")) launcherItself = true;
             }
             long full = 0;
             for (UpdateFile f : m.files) {
@@ -304,6 +333,7 @@ public final class HotUpdater {
                     else if (target.exists()) target.delete();
                 } catch (Exception ignored) {}
             }
+            if (pendingJarWritten != null) { try { pendingJarWritten.delete(); } catch (Exception ignored) {} }
             throw e;
         } finally {
             deleteTree(stage);

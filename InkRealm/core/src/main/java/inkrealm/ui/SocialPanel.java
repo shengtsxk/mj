@@ -36,7 +36,7 @@ public class SocialPanel extends StackHolder {
     private void shell() {
         content.clearChildren();
         Table head = new Table();
-        head.add(InkUI.label("社 交 与 好 友", Assets.t46, InkUI.TEXT)).left().expandX();
+        head.add(InkUI.label("好 友 面 板", Assets.t46, InkUI.TEXT)).left().expandX();
         head.add(new InkButton("关 闭", InkButton.PAPER, 18, true, 92, 38, new Runnable() {
             @Override public void run() { if (onClose != null) onClose.run(); }
         })).width(92).height(38).right();

@@ -29,7 +29,8 @@ public class AndroidPlatform implements Platform {
     private final Activity activity;
     private final Context appContext;
     private final File home;
-    private String appVersion = "1.9.0";
+    private String appVersion = "1.9.1";
+    private int appBuild = 0;
 
     public AndroidPlatform(Activity activity) {
         this.activity = activity;
@@ -51,6 +52,8 @@ public class AndroidPlatform implements Platform {
             in.close();
             String v = p.getProperty("version", "").trim();
             if (!v.isEmpty()) appVersion = v;
+            String b = p.getProperty("build", "").trim();
+            if (!b.isEmpty()) { try { appBuild = Integer.parseInt(b); } catch (Throwable ignored) {} }
         } catch (Throwable ignored) {}
     }
 
@@ -161,6 +164,17 @@ public class AndroidPlatform implements Platform {
     @Override public void setDisplay(int mode, int w, int h) { immersive(); }
 
     @Override public String getAppVersion() { return appVersion; }
+
+    @Override public int getAppBuild() { return appBuild; }
+
+    @Override public void openBrowser(final String url) {
+        try {
+            if (url == null || url.trim().isEmpty()) return;
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url.trim()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(i);
+        } catch (Throwable t) { toast("无法打开浏览器：" + t.getMessage()); }
+    }
 
     @Override public String getHomePath() { return home.getAbsolutePath(); }
 }

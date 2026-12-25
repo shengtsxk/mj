@@ -22,6 +22,7 @@ import inkrealm.core.Assets;
 import inkrealm.core.InkGame;
 import inkrealm.core.PlatformHost;
 import inkrealm.core.Session;
+import inkrealm.core.UpdateService;
 import inkrealm.core.mods.ModLoader;
 import inkrealm.core.save.SaveManager;
 import inkrealm.core.save.WorldMeta;
@@ -45,6 +46,9 @@ public class MainMenuScreen extends InkScreen {
     private float spawnX, spawnY, spawnZ;
     private float t = 0f;
     
+    private InkButton updateBanner;
+    private com.badlogic.gdx.scenes.scene2d.ui.Stack updateDialog;
+    private int seenUpdateRev = -1;
     private boolean logoutArmed = false;
     private float logoutArmTime = 0f;
     private String newsTitle = "松风入画，墨起山河";
@@ -176,8 +180,17 @@ public class MainMenuScreen extends InkScreen {
         final InkButton logoutBtn = new InkButton("登 出", InkButton.GHOST, 16, false, 64, 34, new Runnable() {
             @Override public void run() { onLogout(); }
         });
+        final InkButton accManageBtn = new InkButton("账 号", InkButton.GHOST, 16, false, 64, 34, new Runnable() {
+            @Override public void run() { game.go(new AccountScreen(game)); }
+        });
+        accInner.add(accManageBtn).width(64).height(34).padRight(6);
         accInner.add(logoutBtn).width(64).height(34);
         accStack.add(accBg); accStack.add(accInner);
+        updateBanner = new InkButton("发现新版本", InkButton.PRIMARY, 16, true, 286, 36, new Runnable() {
+            @Override public void run() { showUpdateDialog(); }
+        });
+        updateBanner.setVisible(false);
+        right.add(updateBanner).width(286).height(38).right().padBottom(8).row();
         right.add(accStack).right().row();
         right.add().expandY().row();
 
@@ -260,6 +273,73 @@ public class MainMenuScreen extends InkScreen {
         logoutDialog = stack;
     }
 
+    /** 每次绘制时检查后台自动更新结果：在主菜单右上角显示更新按钮，并在首次发现新版本时弹出提示。 */
+    private void updateUiTick() {
+        if (seenUpdateRev == UpdateService.revision) return;
+        seenUpdateRev = UpdateService.revision;
+        if (updateBanner != null) {
+            if (UpdateService.available) {
+                String v = UpdateService.latestVersion == null || UpdateService.latestVersion.isEmpty() ? "新版本" : "v" + UpdateService.latestVersion;
+                updateBanner.setText("发现新版本 " + v + " · 查看");
+                updateBanner.setVisible(true);
+            } else {
+                updateBanner.setVisible(false);
+            }
+        }
+        if (UpdateService.available && !UpdateService.autoPrompted) {
+            UpdateService.autoPrompted = true;
+            showUpdateDialog();
+        }
+    }
+
+    private void showUpdateDialog() {
+        if (updateDialog != null) return;
+        if (!UpdateService.available) return;
+        final com.badlogic.gdx.scenes.scene2d.ui.Stack stack = new com.badlogic.gdx.scenes.scene2d.ui.Stack();
+        stack.setFillParent(true);
+        Image dim = new Image(InkUI.whiteRegion);
+        dim.setColor(0.03f, 0.04f, 0.045f, 0.74f);
+        stack.add(dim);
+        StackHolder holder = new StackHolder();
+        holder.background(InkUI.patch28, new Color(1f, 0.985f, 0.955f, 0.98f), 1f);
+        Table inner = new Table();
+        inner.top().left();
+        inner.pad(22, 28, 20, 28);
+        inner.add(InkUI.label("发 现 新 版 本", Assets.t46, InkUI.TEXT)).left().row();
+        String v = UpdateService.latestVersion == null || UpdateService.latestVersion.isEmpty() ? "" : "v" + UpdateService.latestVersion;
+        String head = v + "  ·  " + (UpdateService.title == null ? "" : UpdateService.title);
+        inner.add(InkUI.label(head, Assets.b19, InkUI.VERMILION, true)).width(540).left().padTop(4).padBottom(8).row();
+        String notes = UpdateService.latestNotes == null || UpdateService.latestNotes.trim().isEmpty() ? "本次更新带来新的体验，请前往下载最新版本。" : UpdateService.latestNotes.trim();
+        if (notes.length() > 260) notes = notes.substring(0, 259) + "…";
+        inner.add(InkUI.label(notes, Assets.b14, InkUI.TEXT, true)).width(540).left().padBottom(10).row();
+        final Label hint = InkUI.label(PlatformHost.get().isMobile() ? "手机版将打开 APK 下载页，下载安装后覆盖即可保留账号与存档。" : "桌面启动器会自动热更新；直接运行游戏时将打开桌面版下载页。", Assets.b14, InkUI.TEXT_MUTED, true);
+        inner.add(hint).width(540).left().padBottom(12).row();
+        Table btns = new Table();
+        InkButton later = new InkButton("稍 后 再 说", InkButton.PAPER, 20, true, 150, 44, new Runnable() {
+            @Override public void run() { closeUpdateDialog(); }
+        });
+        InkButton go = new InkButton(PlatformHost.get().isMobile() ? "下 载 新 版 APK" : "前 往 下 载 新 版", InkButton.PRIMARY, 20, true, 218, 44, new Runnable() {
+            @Override public void run() {
+                UpdateService.openDownload();
+                hint.setColor(InkUI.CELADON_D);
+                hint.setText("已尝试打开浏览器下载；若未自动打开，请访问 GitHub Releases 页面。");
+            }
+        });
+        btns.add(later).width(150).height(44).padRight(12);
+        btns.add(go).width(218).height(44);
+        inner.add(btns).right();
+        holder.content(inner);
+        Table center = new Table();
+        center.add(holder).width(596).height(372);
+        stack.add(center);
+        stage.addActor(stack);
+        updateDialog = stack;
+    }
+
+    private void closeUpdateDialog() {
+        if (updateDialog != null) { updateDialog.remove(); updateDialog = null; }
+    }
+
     @Override protected void onShown() {
         if (Assets.audio != null) Assets.audio.playMusic("bgm_title");
         Gdx.input.setCursorCatched(false);
@@ -267,6 +347,7 @@ public class MainMenuScreen extends InkScreen {
 
     @Override protected void drawBackground(float delta) {
         t += delta;
+        updateUiTick();
         // Glide along the open valley side of the ridge, looking outward across the loaded landscape.
         // The camera stays inside the generated ring, while distance fog melts the far chunks into paper mist.
         float ang = 0.25f + 0.95f * (float) Math.sin(t * 0.022f);

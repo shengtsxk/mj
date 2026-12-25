@@ -100,7 +100,7 @@ old_ver = d.get('version', '')
 history = d.get('history', [])
 if old_ver and old_ver != version:
     history.insert(0, {'version': old_ver, 'notes': d.get('notes', '')})
-notes = d.get('notes', '') if (old_ver == version and d.get('notes')) else ('v%s %s：%s' % (version, m.get('title', ''), '；'.join(m.get('notes', []))))
+notes = 'v%s %s：%s' % (version, m.get('title', ''), '；'.join(m.get('notes', [])))
 d.update({
     'version': version,
     'notes': notes,

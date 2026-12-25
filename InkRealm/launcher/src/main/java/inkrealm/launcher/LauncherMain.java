@@ -2,6 +2,7 @@ package inkrealm.launcher;
 
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
+import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -9,12 +10,15 @@ import javax.swing.JFileChooser;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -228,6 +232,13 @@ public final class LauncherMain {
         String currentUser = "";
         String launcherToken = null;
         boolean rememberLogin = true;
+        // ---- 1.9.1: 每次启动自动检查更新 + 账号管理 + 好友面板
+        boolean autoUpdate = true;
+        boolean autoUpdateRunning = false;
+        String masterUrl = "";
+        String masterUser = "", masterToken = "", masterSyncError = "";
+        boolean heartbeatStarted = false;
+        javax.swing.Timer heartbeatTimer;
         JTextField loginUserField, loginPassField;
         JCheckBox rememberBox;
         JLabel loginStatus;
@@ -256,6 +267,9 @@ public final class LauncherMain {
                 setContentPane(buildLoginContent());
             }
             if (appIcon != null) setIconImage(appIcon);
+            loadMasterSession();
+            startHeartbeat();
+            scheduleStartupTasks();
             addWindowListener(new WindowAdapter() {
                 @Override public void windowClosing(WindowEvent e) {
                     if (serverProc != null && serverProc.isAlive()) {
@@ -275,6 +289,8 @@ public final class LauncherMain {
                     memory = MiniJson.str(m.get("memory"), "2G");
                     fullscreen = Boolean.TRUE.equals(m.get("fullscreen"));
                     updateUrl = MiniJson.str(m.get("updateUrl"), "");
+                    autoUpdate = !Boolean.FALSE.equals(m.get("autoUpdate"));
+                    masterUrl = MiniJson.str(m.get("masterUrl"), "");
                 }
             } catch (Exception ignored) {}
             if (updateUrl == null || updateUrl.trim().isEmpty() || LEGACY_UPDATE_URL.equals(updateUrl.trim())) {
@@ -297,6 +313,8 @@ public final class LauncherMain {
                 m.put("memory", memory);
                 m.put("fullscreen", fullscreen);
                 m.put("updateUrl", updateUrl);
+                m.put("autoUpdate", autoUpdate);
+                m.put("masterUrl", masterUrl == null ? "" : masterUrl);
                 HotUpdater.writeText(configFile, MiniJson.stringify(m));
             } catch (Exception ignored) {}
         }
@@ -314,9 +332,9 @@ public final class LauncherMain {
                 } catch (Exception ignored) {}
             }
             newsLines.clear();
-            newsLines.add("松风雅集、竹月园林两个数据模组已内置，可随时扩展");
-            newsLines.add("联机房间、聊天、好友、私信与语音传音，一应俱全");
-            newsLines.add("水墨光追 • 四类地貌 • 自动存档 • 增量热更新");
+            newsLines.add("每次启动自动检查更新，发现新版增量热更新");
+            newsLines.add("新增账号管理：修改密码、注销账号、切换与自动登录");
+            newsLines.add("新增好友面板：在线状态、在线旅人、添加与删除好友");
         }
 
         JPanel buildContent() {
@@ -364,6 +382,14 @@ public final class LauncherMain {
             model.addActionListener(e -> showModelDialog());
             bg.add(model);
 
+            InkButton friendsBtn = new InkButton("好友面板", body(15), new Color(0xE6, 0xEF, 0xE9), new Color(0x28, 0x5C, 0x4C), false);
+            friendsBtn.setBounds(714, 44, 146, 34);
+            friendsBtn.addActionListener(e -> showFriendsDialog());
+            bg.add(friendsBtn);
+            InkButton accountBtn = new InkButton("账号管理", body(15), new Color(0xE6, 0xEF, 0xE9), new Color(0x28, 0x5C, 0x4C), false);
+            accountBtn.setBounds(869, 44, 146, 34);
+            accountBtn.addActionListener(e -> showAccountDialog());
+            bg.add(accountBtn);
             InkButton switchAcc = new InkButton("切换账号", body(15), INK, new Color(0xFA, 0xF3, 0xE6), false);
             switchAcc.setBounds(1024, 44, 146, 34);
             switchAcc.addActionListener(e -> switchAccount());
@@ -388,6 +414,7 @@ public final class LauncherMain {
         }
 
         void updateVersionBadge() {
+            if (versionBadge == null) return;
             versionBadge.setText("v" + installedVersion + "  •  水墨光追  •  Java 17");
             versionBadge.setHorizontalAlignment(JLabel.RIGHT);
         }
@@ -539,8 +566,12 @@ public final class LauncherMain {
             loginStatus = new JLabel("请输入账号与密码；首次使用请点「注册」");
             loginStatus.setFont(swingFont(false, 14));
             loginStatus.setForeground(MUTED);
-            loginStatus.setBounds(124, 552, 340, 22);
+            loginStatus.setBounds(124, 600, 340, 22);
             bg.add(loginStatus);
+            InkButton loginAccountBtn = new InkButton("账 号 管 理", body(16), PAPER, INK, true);
+            loginAccountBtn.setBounds(124, 553, 324, 38);
+            loginAccountBtn.addActionListener(e -> showAccountDialog());
+            bg.add(loginAccountBtn);
 
             getRootPane().setDefaultButton(loginBtn);
             return bg;
@@ -574,6 +605,9 @@ public final class LauncherMain {
             syncAutoLoginSetting(rememberLogin);
             showMain();
             setStatus("欢迎，" + currentUser + " • 登录成功，点击「启动墨境」直接进入山河", -1f);
+            masterUser = ""; masterToken = ""; masterSyncError = "";
+            saveMasterSession();
+            syncMasterAsync(name, pass);
         }
 
         void syncAutoLoginSetting(boolean on) {
@@ -611,6 +645,7 @@ public final class LauncherMain {
             if (currentUser != null && !currentUser.isEmpty()) LauncherAuth.revokeToken(home, currentUser);
             LauncherAuth.clearSession(home);
             loggedIn = false; currentUser = ""; launcherToken = null;
+            masterToken = ""; masterUser = ""; masterSyncError = ""; saveMasterSession();
             showLogin();
             if (loginStatus != null) { loginStatus.setForeground(MUTED); loginStatus.setText("已退出 " + prev + "，请登录其他账号或重新登录"); }
             if (loginUserField != null) loginUserField.setText(prev);
@@ -1234,7 +1269,7 @@ public final class LauncherMain {
                         refreshNewsFromDisk();
                         final String done = "热更新完成 • v" + m.version + " • 已应用 " + r.applied + " 个文件（"
                                 + HotUpdater.humanSize(r.bytes) + "）" + (r.saved > 0 ? "，增量节省 " + HotUpdater.humanSize(r.saved) : "")
-                                + (r.restartNeeded.isEmpty() ? " • 全部即时生效" : " • 重启游戏后生效");
+                                + (r.pendingLauncher ? " • 启动器已下载，重启启动器后生效" : (r.restartNeeded.isEmpty() ? " • 全部即时生效" : " • 重启游戏后生效"));
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override public void run() {
                                 bar.setValue(1000);
@@ -1246,6 +1281,10 @@ public final class LauncherMain {
                                 updateVersionBadge();
                                 setStatus(done, -1f);
                                 bg.repaint();
+                                if (r.pendingLauncher) {
+                                    int ans = JOptionPane.showConfirmDialog(dlg, "新版本已下载完成，启动器自身已更新。\n是否立即重启启动器使新版本生效？", "墨境 • 热更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
+                                    if (ans == JOptionPane.YES_OPTION) { dlg.dispose(); restartWithPendingUpdate(); }
+                                }
                             }
                         });
                     } catch (final Exception e) {
@@ -1263,28 +1302,892 @@ public final class LauncherMain {
             t.setDaemon(true); t.start();
         }
 
+        // ------------------------------------------------------------ 1.9.1: 自动检查更新 / 账号管理 / 好友面板
+        void scheduleStartupTasks() {
+            javax.swing.Timer t = new javax.swing.Timer(1100, new java.awt.event.ActionListener() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                    ((javax.swing.Timer) e.getSource()).stop();
+                    if (autoUpdate) autoCheckUpdate();
+                }
+            });
+            t.setRepeats(false);
+            t.start();
+        }
+
+        /** 每次启动自动检查更新：发现新版本即后台下载并热更新；启动器自身更新则自动重启完成替换。 */
+        void autoCheckUpdate() {
+            if (autoUpdateRunning) return;
+            autoUpdateRunning = true;
+            if (HotUpdater.hasPendingLauncher(home)) {
+                setStatus("已下载新版本 • 正在重启启动器完成更新…", 0.9f);
+                SwingUtilities.invokeLater(new Runnable() { @Override public void run() { restartWithPendingUpdate(); } });
+                return;
+            }
+            setStatus("每次启动自动检查更新 • 正在连接更新源…", 0.0f);
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        String json = HotUpdater.fetchText(updateUrl);
+                        final HotUpdater.Manifest m = HotUpdater.parseManifest(json);
+                        final List<HotUpdater.UpdateFile> plan = HotUpdater.plan(home, m);
+                        if (plan.isEmpty()) {
+                            installedVersion = HotUpdater.installedVersion(home);
+                            autoUpdateRunning = false;
+                            SwingUtilities.invokeLater(new Runnable() {
+                                @Override public void run() {
+                                    updateVersionBadge();
+                                    setStatus("已自动检查更新 • 当前已是最新版本 v" + m.version, -1f);
+                                    if (bg != null) bg.repaint();
+                                }
+                            });
+                            return;
+                        }
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() { setStatus("发现新版本 v" + m.version + " • 正在自动热更新…", 0.02f); }
+                        });
+                        final HotUpdater.ApplyResult r = HotUpdater.apply(home, updateUrl, m, plan, new HotUpdater.Progress() {
+                            @Override public void report(String phase, float fraction, String message) {
+                                setStatus("自动热更新 • " + phase + " • " + message, fraction);
+                            }
+                        });
+                        installedVersion = HotUpdater.installedVersion(home);
+                        refreshNewsFromDisk();
+                        autoUpdateRunning = false;
+                        final String done = "已自动更新到 v" + m.version + " • 应用 " + r.applied + " 个文件（" + HotUpdater.humanSize(r.bytes) + "）"
+                                + (r.saved > 0 ? " • 增量节省 " + HotUpdater.humanSize(r.saved) : "");
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                updateVersionBadge();
+                                if (bg != null) bg.repaint();
+                                if (r.pendingLauncher) {
+                                    setStatus(done + " • 重启启动器后生效", 1f);
+                                    int ans = JOptionPane.showConfirmDialog(LauncherFrame.this,
+                                            done + "\n\n启动器自身已更新，需要重启启动器才能生效。\n是否现在立即重启启动器？",
+                                            "墨境 • 自动更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
+                                    if (ans == JOptionPane.YES_OPTION) restartWithPendingUpdate();
+                                    else setStatus(done + " • 关闭并重新打开启动器会自动完成更新", -1f);
+                                } else {
+                                    setStatus(done + " • 已即时生效", 1f);
+                                    JOptionPane.showMessageDialog(LauncherFrame.this,
+                                            done + "\n\n本次更新已完成并即时生效，可直接启动游戏。",
+                                            "墨境 • 自动更新完成", JOptionPane.INFORMATION_MESSAGE);
+                                }
+                            }
+                        });
+                    } catch (final Exception e) {
+                        autoUpdateRunning = false;
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                setStatus("自动检查更新未完成（离线可正常游玩）• 可点「检查更新」重试", -1f);
+                            }
+                        });
+                    }
+                }
+            }, "InkAutoUpdate");
+            t.setDaemon(true); t.start();
+        }
+
+        static String psQuote(String x) { return "'" + (x == null ? "" : x.replace("'", "''")) + "'"; }
+        static String shQuote(String x) { return "'" + (x == null ? "" : x.replace("'", "'\\''")) + "'"; }
+
+        /** 启动独立助手脚本：等待当前启动器退出 → 用 pending 中的新 InkLauncher.jar 覆盖 → 重新启动启动器。 */
+        void restartWithPendingUpdate() {
+            if (!HotUpdater.hasPendingLauncher(home)) {
+                setStatus("未发现已下载的新版启动器，请重新打开启动器或点「检查更新」", -1f);
+                return;
+            }
+            if (gameProc != null && gameProc.isAlive()) {
+                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再重启启动器完成更新。\n新版本已下载，下次打开启动器会自动完成更新。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            if (!new File(home, "InkLauncher.jar").isFile()) {
+                JOptionPane.showMessageDialog(this, "新版本已下载，当前不是从 InkLauncher.jar 启动，请重新打开启动器完成更新。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            try {
+                String pid = java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
+                String javaBin = javaExe();
+                File upd = new File(home, ".updates"); if (!upd.exists()) upd.mkdirs();
+                String token = Long.toHexString(System.currentTimeMillis());
+                if (isWindows()) {
+                    File ps = new File(upd, "apply-pending-" + token + ".ps1");
+                    String content = "$ErrorActionPreference = 'SilentlyContinue'\r\n"
+                            + "Wait-Process -Id " + pid + " -Timeout 60 -ErrorAction SilentlyContinue\r\n"
+                            + "Start-Sleep -Milliseconds 700\r\n"
+                            + "$homeDir = " + psQuote(home.getAbsolutePath()) + "\r\n"
+                            + "$pending = Join-Path $homeDir '.updates\\pending\\InkLauncher.jar'\r\n"
+                            + "$target = Join-Path $homeDir 'InkLauncher.jar'\r\n"
+                            + "if (Test-Path -LiteralPath $pending) {\r\n"
+                            + "  Copy-Item -LiteralPath $pending -Destination $target -Force\r\n"
+                            + "  Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue\r\n"
+                            + "  Set-Location -LiteralPath $homeDir\r\n"
+                            + "  $j = " + psQuote(javaBin) + "\r\n"
+                            + "  Start-Process -FilePath $j -ArgumentList @('-Dfile.encoding=UTF-8', ('-Dinkrealm.launcher.home=' + $homeDir), '-jar', $target) -WorkingDirectory $homeDir\r\n"
+                            + "}\r\n";
+                    // UTF-8 with BOM，确保中文目录在 Windows PowerShell 5 中正确读取。
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(ps);
+                    try {
+                        fos.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+                        fos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    } finally { fos.close(); }
+                    new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps.getAbsolutePath())
+                            .directory(home).start();
+                } else {
+                    File sh = new File(upd, "apply-pending-" + token + ".sh");
+                    String content = "#!/bin/sh\n"
+                            + "while kill -0 " + pid + " 2>/dev/null; do sleep 0.3; done\n"
+                            + "sleep 0.5\n"
+                            + "if [ -f " + shQuote(new File(upd, "pending/InkLauncher.jar").getAbsolutePath()) + " ]; then\n"
+                            + "  mv -f " + shQuote(new File(upd, "pending/InkLauncher.jar").getAbsolutePath()) + " " + shQuote(new File(home, "InkLauncher.jar").getAbsolutePath()) + "\n"
+                            + "  cd " + shQuote(home.getAbsolutePath()) + " || exit 1\n"
+                            + "  nohup " + shQuote(javaBin) + " -Dfile.encoding=UTF-8 " + shQuote("-Dinkrealm.launcher.home=" + home.getAbsolutePath()) + " -jar InkLauncher.jar >/dev/null 2>&1 &\n"
+                            + "fi\n";
+                    HotUpdater.writeText(sh, content);
+                    try { sh.setExecutable(true, false); } catch (Throwable ignored) {}
+                    new ProcessBuilder("/bin/sh", sh.getAbsolutePath()).directory(home).start();
+                }
+                System.exit(0);
+            } catch (Exception e) {
+                setStatus("自动重启失败，请手动重新打开启动器完成更新", -1f);
+                JOptionPane.showMessageDialog(this, "无法自动重启启动器：" + e.getMessage() + "\n\n新版本已下载，请关闭后重新打开启动器完成更新。", "墨境启动器", JOptionPane.WARNING_MESSAGE);
+            }
+        }
+
+        // ------------------------------------------------------------ 好友中枢会话与心跳
+        String effectiveMasterUrl() {
+            String u = masterUrl == null ? "" : masterUrl.trim();
+            if (u.isEmpty()) {
+                try {
+                    File sf = new File(home, "config/settings.json");
+                    if (sf.exists()) {
+                        Map<String, Object> sm = MiniJson.obj(MiniJson.parse(HotUpdater.readText(sf)));
+                        String lobby = MiniJson.str(sm.get("lastLobby"), "");
+                        if (!lobby.trim().isEmpty()) u = lobby.trim();
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (u.isEmpty()) u = "http://127.0.0.1:8790";
+            return MasterClient.normalizeBase(u);
+        }
+
+        File masterSessionFile() { return new File(home, "config/friends.json"); }
+
+        void loadMasterSession() {
+            try {
+                File f = masterSessionFile();
+                if (!f.exists()) return;
+                Map<String, Object> m = MiniJson.obj(MiniJson.parse(HotUpdater.readText(f)));
+                String server = MiniJson.str(m.get("server"), "");
+                if (!server.trim().isEmpty() && (masterUrl == null || masterUrl.trim().isEmpty())) masterUrl = server;
+                String u = MiniJson.str(m.get("user"), "");
+                String tk = MiniJson.str(m.get("token"), "");
+                if (loggedIn && !tk.isEmpty() && !u.isEmpty() && u.equalsIgnoreCase(currentUser)) {
+                    masterUser = u; masterToken = tk; masterSyncError = "";
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        void saveMasterSession() {
+            try {
+                Map<String, Object> m = new java.util.LinkedHashMap<String, Object>();
+                m.put("server", effectiveMasterUrl());
+                m.put("user", masterToken.isEmpty() ? "" : masterUser);
+                m.put("token", masterToken);
+                HotUpdater.writeText(masterSessionFile(), MiniJson.stringify(m));
+            } catch (Throwable ignored) {}
+        }
+
+        void startHeartbeat() {
+            if (heartbeatStarted) return;
+            heartbeatStarted = true;
+            heartbeatTimer = new javax.swing.Timer(20000, new java.awt.event.ActionListener() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent e) { sendPresenceAsync(); }
+            });
+            heartbeatTimer.setRepeats(true);
+            heartbeatTimer.start();
+            sendPresenceAsync();
+        }
+
+        void sendPresenceAsync() {
+            if (!loggedIn || currentUser == null || currentUser.isEmpty() || masterToken == null || masterToken.isEmpty()) return;
+            final String server = effectiveMasterUrl();
+            final String token = masterToken;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    boolean gameOn = gameProc != null && gameProc.isAlive();
+                    MasterClient.Result r = MasterClient.presence(server, token, gameOn ? "游戏中" : "在线", gameOn ? "游戏内" : "启动器");
+                    if (!r.ok && (r.error.contains("登录") || r.error.contains("过期") || r.error.contains("401") || r.error.contains("未授权"))) {
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                if (token.equals(masterToken)) { masterToken = ""; masterUser = ""; saveMasterSession(); }
+                            }
+                        });
+                    }
+                }
+            }, "InkPresence");
+            t.setDaemon(true); t.start();
+        }
+
+        /** 本地登录/注册成功后，用同一昵称与密码在中枢自动登录或开户，供好友面板使用（失败不影响本地登录）。 */
+        void syncMasterAsync(final String user, final String pass) {
+            if (user == null || user.isEmpty() || pass == null) return;
+            final String server = effectiveMasterUrl();
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    final MasterClient.AuthResult r = MasterClient.loginOrRegister(server, user, pass);
+                    SwingUtilities.invokeLater(new Runnable() {
+                        @Override public void run() {
+                            if (!loggedIn || currentUser == null || !currentUser.equals(user)) return;
+                            if (r.ok) {
+                                masterUrl = server; masterUser = r.user; masterToken = r.token; masterSyncError = "";
+                                saveMasterSession();
+                                sendPresenceAsync();
+                            } else {
+                                masterToken = ""; masterUser = ""; masterSyncError = r.error;
+                                saveMasterSession();
+                            }
+                        }
+                    });
+                }
+            }, "InkMasterSync");
+            t.setDaemon(true); t.start();
+        }
+
+        // ------------------------------------------------------------ 账号管理面板
+        static String fmtTime(long ms) {
+            if (ms <= 0) return "—";
+            try { return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(new java.util.Date(ms)); } catch (Throwable ignored) { return "—"; }
+        }
+
+        JButton linkButton(String text, Color color, java.awt.event.ActionListener l) {
+            JButton b = new JButton(text);
+            b.setFont(swingFont(false, 14));
+            b.setForeground(color);
+            b.setContentAreaFilled(false);
+            b.setBorderPainted(false);
+            b.setFocusPainted(false);
+            b.setOpaque(false);
+            b.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            b.setMargin(new java.awt.Insets(2, 4, 2, 4));
+            b.addActionListener(l);
+            return b;
+        }
+
+        void showAccountDialog() {
+            final JDialog dlg = new JDialog(this, "墨境 • 账号管理", true);
+            dlg.setSize(860, 590);
+            dlg.setLocationRelativeTo(this);
+            JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 20, 24, 16, 24);
+            JPanel head = new JPanel(new java.awt.BorderLayout()); head.setOpaque(false);
+            JLabel title = new JLabel("账 号 管 理"); title.setFont(swingFont(true, 32)); title.setForeground(INK);
+            JLabel sub = new JLabel("查看本机全部账号、修改密码、注销账号；账号仅保存在本机 config/accounts.json");
+            sub.setFont(swingFont(false, 14)); sub.setForeground(MUTED);
+            head.add(title, java.awt.BorderLayout.NORTH); head.add(sub, java.awt.BorderLayout.SOUTH);
+            root.add(head, java.awt.BorderLayout.NORTH);
+
+            final DefaultListModel<String> model = new DefaultListModel<String>();
+            final JList<String> list = new JList<String>(model);
+            list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            list.setFont(swingFont(false, 16)); list.setForeground(INK); list.setBackground(new Color(0xFC, 0xF9, 0xF1));
+            list.setFixedCellHeight(38);
+            list.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+            JScrollPane sp = new JScrollPane(list);
+            sp.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(60, 70, 68, 70)), BorderFactory.createEmptyBorder(0, 0, 0, 0)));
+
+            final JPanel left = new JPanel(new java.awt.BorderLayout(0, 8)); left.setOpaque(false);
+            JLabel lt = new JLabel("本 机 账 号"); lt.setFont(swingFont(true, 20)); lt.setForeground(INK); left.add(lt, java.awt.BorderLayout.NORTH);
+            left.add(sp, java.awt.BorderLayout.CENTER);
+            final JLabel countLbl = new JLabel(""); countLbl.setFont(swingFont(false, 13)); countLbl.setForeground(MUTED);
+            left.add(countLbl, java.awt.BorderLayout.SOUTH);
+            left.setPreferredSize(new Dimension(320, 440));
+
+            final JPanel right = paperPanel(new java.awt.BorderLayout(0, 10), 16, 18, 16, 18);
+            right.setBackground(new Color(0xFA, 0xF6, 0xEC));
+            right.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(60, 70, 68, 70)), BorderFactory.createEmptyBorder(16, 18, 16, 18)));
+            final JLabel dName = new JLabel("请选择一个账号"); dName.setFont(swingFont(true, 26)); dName.setForeground(INK);
+            final JLabel dMeta = new JLabel(" "); dMeta.setFont(swingFont(false, 14)); dMeta.setForeground(INK_SOFT);
+            right.add(dName, java.awt.BorderLayout.NORTH);
+            right.add(dMeta, java.awt.BorderLayout.CENTER);
+
+            final InkButton useBtn = new InkButton("使 用 此 账 号", body(18), CELADON, new Color(0xFA, 0xF3, 0xE6), false);
+            final InkButton pwdBtn = new InkButton("修 改 密 码", body(18), PAPER, INK, true);
+            final InkButton outBtn = new InkButton("退 出 当 前 账 号", body(18), INK, new Color(0xFA, 0xF3, 0xE6), false);
+            final InkButton delBtn = new InkButton("注 销 账 号", body(18), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
+            JPanel actions = new JPanel(new java.awt.GridLayout(2, 2, 12, 10)); actions.setOpaque(false);
+            actions.setPreferredSize(new Dimension(380, 98));
+            actions.add(useBtn); actions.add(pwdBtn); actions.add(outBtn); actions.add(delBtn);
+            right.add(actions, java.awt.BorderLayout.SOUTH);
+
+            JPanel center = new JPanel(new java.awt.BorderLayout(16, 0)); center.setOpaque(false);
+            center.add(left, java.awt.BorderLayout.WEST);
+            center.add(right, java.awt.BorderLayout.CENTER);
+            root.add(center, java.awt.BorderLayout.CENTER);
+
+            JPanel foot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0)); foot.setOpaque(false);
+            InkButton close = new InkButton("关 闭", body(18), PAPER, INK, true);
+            close.setPreferredSize(new Dimension(104, 42));
+            close.addActionListener(e -> dlg.dispose());
+            foot.add(close);
+            root.add(foot, java.awt.BorderLayout.SOUTH);
+
+            final List<LauncherAuth.AccountInfo> accounts = new ArrayList<LauncherAuth.AccountInfo>();
+            final Runnable[] refreshRef = new Runnable[1];
+            final Runnable updateDetail = new Runnable() {
+                @Override public void run() {
+                    int i = list.getSelectedIndex();
+                    LauncherAuth.AccountInfo a = (i >= 0 && i < accounts.size()) ? accounts.get(i) : null;
+                    boolean has = a != null;
+                    useBtn.setEnabled(has); pwdBtn.setEnabled(has); delBtn.setEnabled(has);
+                    if (!has) {
+                        dName.setText("请选择一个账号");
+                        dMeta.setText("<html>本机还没有账号，请先注册。</html>");
+                        return;
+                    }
+                    dName.setText(a.name + (a.current ? "   · 当前登录" : ""));
+                    String st = a.current ? "当前正在使用此账号" : (loggedIn ? "未登录（点击左侧按钮切换）" : "未登录（点击左侧按钮填入登录框）");
+                    String rem = a.remember ? "已开启自动登录，本机保存有登录令牌" : "未开启自动登录";
+                    dMeta.setText("<html><body style='width:330px'>"
+                            + "状态：" + st + "<br>自动登录：" + rem + "<br>创建时间：" + fmtTime(a.created) + "<br>最近记住：" + fmtTime(a.tokenIssuedAt)
+                            + "<br><br><span style='color:#7a7f7b'>提示：修改密码或注销账号都需要验证当前密码；修改密码后需重新登录以更新自动登录令牌。<br>好友面板与本地账号共用同一昵称和密码，登录启动器时会自动同步到山河中枢（若已配置中枢地址）。</span>"
+                            + "</body></html>");
+                }
+            };
+            refreshRef[0] = new Runnable() {
+                @Override public void run() {
+                    accounts.clear();
+                    accounts.addAll(LauncherAuth.listAccounts(home, loggedIn ? currentUser : ""));
+                    String keep = null;
+                    int sel = list.getSelectedIndex();
+                    if (sel >= 0 && sel < model.size()) keep = model.get(sel);
+                    model.clear();
+                    int select = 0;
+                    for (int i = 0; i < accounts.size(); i++) {
+                        LauncherAuth.AccountInfo a = accounts.get(i);
+                        String line = (a.current ? "● " : "○ ") + a.name + (a.current ? "    当前登录" : "") + (a.remember ? "    已记住" : "");
+                        model.addElement(line);
+                        if (a.current) select = i;
+                        if (keep != null && a.name.equals(keep)) select = i;
+                    }
+                    countLbl.setText("共 " + accounts.size() + " 个本机账号" + (accounts.isEmpty() ? "" : " · 点击选择"));
+                    if (!accounts.isEmpty()) list.setSelectedIndex(select);
+                    updateDetail.run();
+                    outBtn.setEnabled(loggedIn);
+                }
+            };
+            list.addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) updateDetail.run(); });
+            refreshRef[0].run();
+
+            useBtn.addActionListener(e -> {
+                int i = list.getSelectedIndex();
+                if (i < 0 || i >= accounts.size()) return;
+                final String target = accounts.get(i).name;
+                dlg.dispose();
+                if (!loggedIn) {
+                    if (loginUserField != null) loginUserField.setText(target);
+                    if (loginPassField != null) { loginPassField.setText(""); loginPassField.requestFocusInWindow(); }
+                    if (loginStatus != null) { loginStatus.setForeground(MUTED); loginStatus.setText("已填入账号「" + target + "」，请输入密码登录"); }
+                } else if (target.equalsIgnoreCase(currentUser)) {
+                    setStatus("当前已登录「" + currentUser + "」", -1f);
+                } else {
+                    if (JOptionPane.showConfirmDialog(LauncherFrame.this, "切换账号会先退出当前账号「" + currentUser + "」。\n是否切换到「" + target + "」？", "墨境 • 切换账号", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                        switchToAccount(target);
+                    }
+                }
+            });
+            pwdBtn.addActionListener(e -> {
+                int i = list.getSelectedIndex();
+                if (i < 0 || i >= accounts.size()) return;
+                LauncherAuth.AccountInfo a = accounts.get(i);
+                promptChangePassword(a.name, a.current, refreshRef[0]);
+            });
+            delBtn.addActionListener(e -> {
+                int i = list.getSelectedIndex();
+                if (i < 0 || i >= accounts.size()) return;
+                LauncherAuth.AccountInfo a = accounts.get(i);
+                if (a.current && gameProc != null && gameProc.isAlive()) {
+                    JOptionPane.showMessageDialog(dlg, "游戏正在运行，请先关闭游戏再注销当前账号。", "墨境 • 账号管理", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                promptDeleteAccount(a.name, a.current, dlg, refreshRef[0]);
+            });
+            outBtn.addActionListener(e -> { dlg.dispose(); switchAccount(); });
+            outBtn.setEnabled(loggedIn);
+
+            dlg.setContentPane(root);
+            dlg.setVisible(true);
+        }
+
+        void promptChangePassword(final String name, final boolean isCurrent, final Runnable after) {
+            final JDialog dlg = new JDialog(this, "修改密码 • " + name, true);
+            dlg.setSize(500, 420); dlg.setLocationRelativeTo(this);
+            JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 20, 24, 16, 24);
+            JLabel title = new JLabel("修 改 密 码"); title.setFont(swingFont(true, 28)); title.setForeground(INK);
+            JLabel sub = new JLabel("账号：" + name + " · 修改后旧密码立即失效");
+            sub.setFont(swingFont(false, 14)); sub.setForeground(MUTED);
+            JPanel north = new JPanel(new java.awt.GridLayout(2, 1, 0, 3)); north.setOpaque(false); north.add(title); north.add(sub);
+            root.add(north, java.awt.BorderLayout.NORTH);
+            JPanel form = new JPanel(new java.awt.GridBagLayout()); form.setOpaque(false);
+            java.awt.GridBagConstraints gc = new java.awt.GridBagConstraints();
+            gc.insets = new java.awt.Insets(6, 0, 6, 10); gc.anchor = java.awt.GridBagConstraints.WEST;
+            final JPasswordField oldF = new JPasswordField(18), newF = new JPasswordField(18), cfmF = new JPasswordField(18);
+            for (JPasswordField f : new JPasswordField[]{oldF, newF, cfmF}) { f.setFont(swingFont(false, 16)); f.setPreferredSize(new Dimension(300, 36)); }
+            gc.gridx = 0; gc.gridy = 0; form.add(paperLabel("原密码"), gc); gc.gridx = 1; form.add(oldF, gc);
+            gc.gridx = 0; gc.gridy = 1; form.add(paperLabel("新密码"), gc); gc.gridx = 1; form.add(newF, gc);
+            gc.gridx = 0; gc.gridy = 2; form.add(paperLabel("确认新密码"), gc); gc.gridx = 1; form.add(cfmF, gc);
+            gc.gridx = 0; gc.gridy = 3; gc.gridwidth = 2;
+            final JLabel hint = new JLabel("新密码至少 4 位，不能与原密码相同。");
+            hint.setFont(swingFont(false, 14)); hint.setForeground(MUTED); form.add(hint, gc);
+            root.add(form, java.awt.BorderLayout.CENTER);
+            JPanel foot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0)); foot.setOpaque(false);
+            InkButton save = new InkButton("确 认 修 改", body(18), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
+            save.setPreferredSize(new Dimension(150, 42));
+            InkButton cancel = new InkButton("取 消", body(18), PAPER, INK, true);
+            cancel.setPreferredSize(new Dimension(92, 42));
+            cancel.addActionListener(e -> dlg.dispose());
+            save.addActionListener(e -> {
+                String oldP = new String(oldF.getPassword()), newP = new String(newF.getPassword()), cfm = new String(cfmF.getPassword());
+                if (newP.length() < 4) { hint.setForeground(VERMILION); hint.setText("新密码至少 4 位"); return; }
+                if (!newP.equals(cfm)) { hint.setForeground(VERMILION); hint.setText("两次输入的新密码不一致"); return; }
+                if (newP.equals(oldP)) { hint.setForeground(VERMILION); hint.setText("新密码不能与原密码相同"); return; }
+                LauncherAuth.Result r = LauncherAuth.changePassword(home, name, oldP, newP);
+                if (!r.ok) { hint.setForeground(VERMILION); hint.setText(r.message == null ? "修改失败" : r.message); return; }
+                if (isCurrent && loggedIn && name.equalsIgnoreCase(currentUser)) {
+                    if (rememberLogin) {
+                        launcherToken = LauncherAuth.issueToken(home, currentUser);
+                        LauncherAuth.writeSession(home, currentUser, true, launcherToken);
+                    } else {
+                        launcherToken = null;
+                    }
+                }
+                dlg.dispose();
+                JOptionPane.showMessageDialog(LauncherFrame.this, "「" + name + "」密码已修改成功。" + (rememberLogin ? "\n已重新保存本机自动登录。" : ""), "墨境 • 修改密码", JOptionPane.INFORMATION_MESSAGE);
+                if (after != null) after.run();
+            });
+            foot.add(save); foot.add(cancel);
+            root.add(foot, java.awt.BorderLayout.SOUTH);
+            dlg.setContentPane(root);
+            dlg.getRootPane().setDefaultButton(save);
+            dlg.setVisible(true);
+        }
+
+        void promptDeleteAccount(final String name, final boolean isCurrent, final JDialog parent, final Runnable after) {
+            final JDialog dlg = new JDialog(this, "注销账号 • " + name, true);
+            dlg.setSize(480, 300); dlg.setLocationRelativeTo(this);
+            JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 20, 24, 16, 24);
+            JLabel title = new JLabel("注 销 账 号"); title.setFont(swingFont(true, 28)); title.setForeground(VERMILION);
+            root.add(title, java.awt.BorderLayout.NORTH);
+            JPanel body = new JPanel(new java.awt.BorderLayout(0, 10)); body.setOpaque(false);
+            JLabel warn = new JLabel("<html>即将注销本机账号「" + name + "」。<br>此操作不可恢复，仅删除本机登录账号，不影响游戏存档与服务器数据。<br>请输入该账号密码以确认：</html>");
+            warn.setFont(swingFont(false, 15)); warn.setForeground(INK_SOFT);
+            body.add(warn, java.awt.BorderLayout.NORTH);
+            final JPasswordField passF = new JPasswordField(18); passF.setFont(swingFont(false, 16)); passF.setPreferredSize(new Dimension(300, 36));
+            body.add(passF, java.awt.BorderLayout.CENTER);
+            root.add(body, java.awt.BorderLayout.CENTER);
+            JPanel foot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0)); foot.setOpaque(false);
+            InkButton del = new InkButton("确 认 注 销", body(18), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
+            del.setPreferredSize(new Dimension(150, 42));
+            InkButton cancel = new InkButton("取 消", body(18), PAPER, INK, true);
+            cancel.setPreferredSize(new Dimension(92, 42));
+            cancel.addActionListener(e -> dlg.dispose());
+            del.addActionListener(e -> {
+                String pass = new String(passF.getPassword());
+                LauncherAuth.Result r = LauncherAuth.deleteAccount(home, name, pass);
+                if (!r.ok) {
+                    JOptionPane.showMessageDialog(dlg, r.message == null ? "注销失败" : r.message, "墨境 • 注销账号", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                dlg.dispose();
+                if (isCurrent) {
+                    if (parent != null) parent.dispose();
+                    loggedIn = false; currentUser = ""; launcherToken = null;
+                    masterToken = ""; masterUser = ""; masterSyncError = ""; saveMasterSession();
+                    showLogin();
+                    if (loginStatus != null) { loginStatus.setForeground(CELADON); loginStatus.setText("账号「" + name + "」已注销，请注册新账号或登录其他账号"); }
+                } else {
+                    JOptionPane.showMessageDialog(LauncherFrame.this, "账号「" + name + "」已注销。", "墨境 • 注销账号", JOptionPane.INFORMATION_MESSAGE);
+                    if (after != null) after.run();
+                }
+            });
+            foot.add(del); foot.add(cancel);
+            root.add(foot, java.awt.BorderLayout.SOUTH);
+            dlg.setContentPane(root);
+            dlg.setVisible(true);
+        }
+
+        void switchToAccount(String target) {
+            if (gameProc != null && gameProc.isAlive()) {
+                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再切换账号。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            String prev = currentUser;
+            if (currentUser != null && !currentUser.isEmpty()) LauncherAuth.revokeToken(home, currentUser);
+            LauncherAuth.clearSession(home);
+            loggedIn = false; currentUser = ""; launcherToken = null;
+            masterToken = ""; masterUser = ""; masterSyncError = ""; saveMasterSession();
+            showLogin();
+            if (loginStatus != null) { loginStatus.setForeground(MUTED); loginStatus.setText("已退出 " + prev + "，请输入「" + target + "」的密码登录"); }
+            if (loginUserField != null) loginUserField.setText(target);
+            if (loginPassField != null) { loginPassField.setText(""); loginPassField.requestFocusInWindow(); }
+        }
+
+        // ------------------------------------------------------------ 好友面板（山河中枢）
+        class FriendsDialogController {
+            final JDialog dlg;
+            final JTextField serverField, addField;
+            final JPasswordField passField;
+            final JLabel stateLabel, friendsTitle, onlineTitle, loginHint;
+            final JPanel loginBar, friendsRows, onlineRows;
+            javax.swing.Timer timer;
+            boolean busy = false;
+            List<MasterClient.Friend> lastFriends = new ArrayList<MasterClient.Friend>();
+            List<MasterClient.OnlinePlayer> lastOnline = new ArrayList<MasterClient.OnlinePlayer>();
+
+            FriendsDialogController() {
+                dlg = new JDialog(LauncherFrame.this, "墨境 • 好友面板", true);
+                dlg.setSize(920, 650);
+                dlg.setLocationRelativeTo(LauncherFrame.this);
+                JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 18, 24, 14, 24);
+
+                JPanel north = new JPanel(new java.awt.BorderLayout(0, 8)); north.setOpaque(false);
+                JPanel titles = new JPanel(new java.awt.BorderLayout()); titles.setOpaque(false);
+                JLabel title = new JLabel("好 友 面 板"); title.setFont(swingFont(true, 32)); title.setForeground(INK);
+                stateLabel = new JLabel("准备连接山河中枢…"); stateLabel.setFont(swingFont(false, 14)); stateLabel.setForeground(MUTED);
+                stateLabel.setHorizontalAlignment(JLabel.RIGHT);
+                titles.add(title, java.awt.BorderLayout.WEST);
+                titles.add(stateLabel, java.awt.BorderLayout.CENTER);
+                JLabel sub = new JLabel("当前账号：" + currentUser + "  ·  连接山河中枢查看好友在线状态、在线旅人，添加或删除好友；游戏内按 O 或点右上角「友」打开房间好友面板");
+                sub.setFont(swingFont(false, 14)); sub.setForeground(MUTED);
+                titles.add(sub, java.awt.BorderLayout.SOUTH);
+                north.add(titles, java.awt.BorderLayout.NORTH);
+
+                JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 2)); bar.setOpaque(false);
+                JLabel sl = new JLabel("中枢地址"); sl.setFont(swingFont(false, 15)); sl.setForeground(INK_SOFT);
+                serverField = paperField(effectiveMasterUrl(), 260);
+                bar.add(sl); bar.add(serverField);
+                InkButton refreshBtn = new InkButton("刷 新", body(15), PAPER, INK, true);
+                refreshBtn.setPreferredSize(new Dimension(84, 34));
+                refreshBtn.addActionListener(e -> refresh(true));
+                bar.add(refreshBtn);
+                loginBar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 2)); loginBar.setOpaque(false);
+                passField = new JPasswordField(12); passField.setFont(swingFont(false, 15)); passField.setPreferredSize(new Dimension(150, 34));
+                InkButton syncBtn = new InkButton("登录 / 同步好友中枢", body(15), CELADON, new Color(0xFA, 0xF3, 0xE6), false);
+                syncBtn.setPreferredSize(new Dimension(190, 34));
+                syncBtn.addActionListener(e -> doMasterLogin());
+                loginHint = new JLabel(masterSyncError == null || masterSyncError.isEmpty() ? "输入本机账号密码即可同步好友" : masterSyncError);
+                loginHint.setFont(swingFont(false, 13)); loginHint.setForeground(VERMILION);
+                loginBar.add(passField); loginBar.add(syncBtn); loginBar.add(loginHint);
+                bar.add(loginBar);
+                north.add(bar, java.awt.BorderLayout.SOUTH);
+                root.add(north, java.awt.BorderLayout.NORTH);
+
+                JPanel center = new JPanel(new java.awt.GridLayout(1, 2, 16, 0)); center.setOpaque(false);
+                // left card: friends
+                JPanel lc = new JPanel(new java.awt.BorderLayout(0, 6)); lc.setOpaque(false);
+                JPanel lh = paperPanel(new java.awt.BorderLayout(), 10, 14, 10, 14);
+                friendsTitle = new JLabel("我的好友（0）"); friendsTitle.setFont(swingFont(true, 19)); friendsTitle.setForeground(INK);
+                lh.add(friendsTitle, java.awt.BorderLayout.WEST);
+                lc.add(lh, java.awt.BorderLayout.NORTH);
+                friendsRows = new JPanel(); friendsRows.setLayout(new javax.swing.BoxLayout(friendsRows, javax.swing.BoxLayout.Y_AXIS)); friendsRows.setOpaque(false);
+                JScrollPane lsp = new JScrollPane(friendsRows);
+                lsp.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(60, 70, 68, 70)), BorderFactory.createEmptyBorder(0, 0, 0, 0)));
+                lc.add(lsp, java.awt.BorderLayout.CENTER);
+                center.add(lc);
+                // right card: online players + add friend
+                JPanel rc = new JPanel(new java.awt.BorderLayout(0, 6)); rc.setOpaque(false);
+                JPanel rh = paperPanel(new java.awt.BorderLayout(), 10, 14, 10, 14);
+                onlineTitle = new JLabel("在线旅人（0）"); onlineTitle.setFont(swingFont(true, 19)); onlineTitle.setForeground(INK);
+                rh.add(onlineTitle, java.awt.BorderLayout.WEST);
+                rc.add(rh, java.awt.BorderLayout.NORTH);
+                onlineRows = new JPanel(); onlineRows.setLayout(new javax.swing.BoxLayout(onlineRows, javax.swing.BoxLayout.Y_AXIS)); onlineRows.setOpaque(false);
+                JScrollPane rsp = new JScrollPane(onlineRows);
+                rsp.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(60, 70, 68, 70)), BorderFactory.createEmptyBorder(0, 0, 0, 0)));
+                rc.add(rsp, java.awt.BorderLayout.CENTER);
+                JPanel addBar = paperPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 6), 6, 12, 6, 12);
+                JLabel al = new JLabel("按名字加好友"); al.setFont(swingFont(false, 14)); al.setForeground(INK_SOFT);
+                addField = paperField("", 170);
+                InkButton addBtn = new InkButton("加为好友", body(15), CELADON, new Color(0xFA, 0xF3, 0xE6), false);
+                addBtn.setPreferredSize(new Dimension(104, 34));
+                addBtn.addActionListener(e -> {
+                    String n = addField.getText() == null ? "" : addField.getText().trim();
+                    if (n.isEmpty()) { stateLabel.setForeground(VERMILION); stateLabel.setText("请输入对方的中枢昵称"); return; }
+                    addFriendByName(n);
+                });
+                addBar.add(al); addBar.add(addField); addBar.add(addBtn);
+                rc.add(addBar, java.awt.BorderLayout.SOUTH);
+                center.add(rc);
+                root.add(center, java.awt.BorderLayout.CENTER);
+
+                JPanel foot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0)); foot.setOpaque(false);
+                JLabel tip = new JLabel("● 在线    ○ 离线    ·    好友数据保存在山河中枢，可在任意电脑登录同一账号查看");
+                tip.setFont(swingFont(false, 13)); tip.setForeground(MUTED);
+                InkButton close = new InkButton("关 闭", body(17), PAPER, INK, true);
+                close.setPreferredSize(new Dimension(100, 40));
+                close.addActionListener(e -> dlg.dispose());
+                foot.add(tip); foot.add(close);
+                root.add(foot, java.awt.BorderLayout.SOUTH);
+
+                dlg.setContentPane(root);
+                timer = new javax.swing.Timer(12000, new java.awt.event.ActionListener() {
+                    @Override public void actionPerformed(java.awt.event.ActionEvent e) { refresh(false); }
+                });
+                timer.setRepeats(true);
+                dlg.addWindowListener(new WindowAdapter() {
+                    @Override public void windowClosed(WindowEvent e) { if (timer != null) timer.stop(); }
+                });
+                loginBar.setVisible(!hasMasterToken());
+                if (!hasMasterToken() && masterSyncError != null && !masterSyncError.isEmpty()) {
+                    stateLabel.setForeground(VERMILION);
+                    stateLabel.setText("尚未同步好友账号：" + masterSyncError);
+                }
+            }
+
+            boolean hasMasterToken() {
+                return masterToken != null && !masterToken.isEmpty() && currentUser != null && currentUser.equalsIgnoreCase(masterUser);
+            }
+
+            void open() {
+                dlg.setVisible(true);
+            }
+
+            void showState(String text, Color color) { stateLabel.setForeground(color); stateLabel.setText(text); }
+
+            void doMasterLogin() {
+                final String server = MasterClient.normalizeBase(serverField.getText());
+                if (server.isEmpty()) { loginHint.setForeground(VERMILION); loginHint.setText("请填写中枢地址"); return; }
+                final String pass = new String(passField.getPassword());
+                if (pass.isEmpty()) { loginHint.setForeground(VERMILION); loginHint.setText("请输入该账号的密码"); return; }
+                serverField.setText(server);
+                loginHint.setForeground(MUTED); loginHint.setText("正在登录好友中枢…");
+                final String user = currentUser;
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        final MasterClient.AuthResult r = MasterClient.loginOrRegister(server, user, pass);
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                if (r.ok) {
+                                    masterUrl = server; masterUser = r.user; masterToken = r.token; masterSyncError = "";
+                                    saveMasterSession(); passField.setText(""); loginBar.setVisible(false);
+                                    sendPresenceAsync(); refresh(true);
+                                } else {
+                                    loginHint.setForeground(VERMILION); loginHint.setText(r.error == null ? "登录失败" : r.error);
+                                }
+                            }
+                        });
+                    }
+                }, "InkMasterLogin");
+                t.setDaemon(true); t.start();
+            }
+
+            void commitServerField() {
+                String s = MasterClient.normalizeBase(serverField.getText());
+                if (s.isEmpty()) return;
+                String old = effectiveMasterUrl();
+                if (!s.equalsIgnoreCase(old)) {
+                    masterUrl = s; masterToken = ""; masterUser = ""; masterSyncError = "";
+                    saveMasterSession();
+                    loginBar.setVisible(true);
+                }
+                serverField.setText(s);
+            }
+
+            void refresh(final boolean manual) {
+                if (busy) return;
+                if (!loggedIn || currentUser == null || currentUser.isEmpty()) { showState("请先登录启动器账号", VERMILION); return; }
+                commitServerField();
+                if (!hasMasterToken()) {
+                    loginBar.setVisible(true);
+                    showState("尚未同步好友账号，请输入密码登录好友中枢", MUTED);
+                    return;
+                }
+                busy = true;
+                showState("正在连接山河中枢…", MUTED);
+                final String server = effectiveMasterUrl();
+                final String token = masterToken;
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        boolean gameOn = gameProc != null && gameProc.isAlive();
+                        MasterClient.presence(server, token, gameOn ? "游戏中" : "在线", gameOn ? "游戏内" : "启动器");
+                        final MasterClient.FriendsResult fr = MasterClient.listFriends(server, token);
+                        final MasterClient.OnlineResult or = MasterClient.listOnline(server);
+                        final MasterClient.StatusResult sr = MasterClient.status(server);
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                busy = false;
+                                if (!fr.ok) {
+                                    boolean expired = fr.error.contains("登录") || fr.error.contains("过期") || fr.error.contains("401") || fr.error.contains("未授权");
+                                    if (expired && token.equals(masterToken)) {
+                                        masterToken = ""; masterUser = ""; masterSyncError = fr.error;
+                                        saveMasterSession(); loginBar.setVisible(true);
+                                        if (loginHint != null) { loginHint.setForeground(VERMILION); loginHint.setText("登录已过期，请重新输入密码"); }
+                                    }
+                                    showState(fr.error == null || fr.error.isEmpty() ? "无法连接山河中枢" : fr.error, VERMILION);
+                                    if (!expired) rebuildRows(null, null);
+                                    return;
+                                }
+                                lastFriends = fr.friends;
+                                lastOnline = or.ok ? or.players : new ArrayList<MasterClient.OnlinePlayer>();
+                                rebuildRows(lastFriends, lastOnline);
+                                String conn = sr.ok ? (sr.name + (sr.version.isEmpty() ? "" : " v" + sr.version)) : "山河中枢";
+                                String extra = or.ok ? (" · 在线 " + or.count + " 人") : "";
+                                showState("已连接 " + conn + " · 好友 " + lastFriends.size() + " 人" + extra + (manual ? " · 已刷新" : ""), CELADON);
+                            }
+                        });
+                    }
+                }, "InkFriendsRefresh");
+                t.setDaemon(true); t.start();
+            }
+
+            JPanel emptyRow(String text) {
+                JPanel p = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 12)); p.setOpaque(false);
+                JLabel l = new JLabel(text); l.setFont(swingFont(false, 15)); l.setForeground(MUTED); p.add(l); p.setMaximumSize(new Dimension(420, 46));
+                return p;
+            }
+
+            void rebuildRows(List<MasterClient.Friend> friends, List<MasterClient.OnlinePlayer> online) {
+                friendsRows.removeAll();
+                onlineRows.removeAll();
+                final List<String> friendKeys = new ArrayList<String>();
+                if (friends == null) {
+                    friendsRows.add(emptyRow("连接成功后显示好友列表"));
+                    onlineRows.add(emptyRow("连接成功后显示在线旅人"));
+                    friendsTitle.setText("我的好友（-）"); onlineTitle.setText("在线旅人（-）");
+                } else {
+                    List<MasterClient.Friend> fs = friends == null ? new ArrayList<MasterClient.Friend>() : friends;
+                    for (MasterClient.Friend f : fs) friendKeys.add(f.name.toLowerCase(java.util.Locale.ROOT));
+                    friendsTitle.setText("我的好友（" + fs.size() + "）");
+                    int onlineCount = 0;
+                    for (int i = 0; i < fs.size(); i++) {
+                        final MasterClient.Friend f = fs.get(i);
+                        if (f.online) onlineCount++;
+                        JPanel row = new JPanel(new java.awt.BorderLayout(6, 0)); row.setOpaque(true); row.setBackground(i % 2 == 0 ? new Color(250, 247, 240) : Color.WHITE);
+                        row.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 8)); row.setMaximumSize(new Dimension(460, 46));
+                        JLabel dot = new JLabel(f.online ? "●" : "○"); dot.setFont(swingFont(false, 15)); dot.setForeground(f.online ? CELADON : new Color(0x9A, 0x9F, 0x9A));
+                        row.add(dot, java.awt.BorderLayout.WEST);
+                        JPanel tx = new JPanel(new java.awt.GridLayout(2, 1, 0, 0)); tx.setOpaque(false);
+                        JLabel nm = new JLabel(f.name); nm.setFont(swingFont(true, 16)); nm.setForeground(INK);
+                        String st = f.online ? (f.room == null || f.room.trim().isEmpty() ? "在线" : "在线 · " + f.room) : "离线";
+                        JLabel stl = new JLabel(st); stl.setFont(swingFont(false, 13)); stl.setForeground(f.online ? CELADON : MUTED);
+                        tx.add(nm); tx.add(stl); row.add(tx, java.awt.BorderLayout.CENTER);
+                        JButton del = linkButton("删除", VERMILION, new java.awt.event.ActionListener() {
+                            @Override public void actionPerformed(java.awt.event.ActionEvent e) { removeFriendByName(f.name); }
+                        });
+                        row.add(del, java.awt.BorderLayout.EAST);
+                        friendsRows.add(row);
+                    }
+                    if (fs.isEmpty()) friendsRows.add(emptyRow("还没有好友：在右侧「在线旅人」或下方按名字添加"));
+                    friendsTitle.setText("我的好友（" + fs.size() + (fs.isEmpty() ? "" : " · 在线 " + onlineCount) + "）");
+                    List<MasterClient.OnlinePlayer> os = online == null ? new ArrayList<MasterClient.OnlinePlayer>() : online;
+                    int otherOnline = 0;
+                    for (MasterClient.OnlinePlayer op : os) if (!op.name.equalsIgnoreCase(currentUser)) otherOnline++;
+                    onlineTitle.setText("在线旅人（" + otherOnline + "）");
+                    for (int i = 0; i < os.size(); i++) {
+                        final MasterClient.OnlinePlayer p = os.get(i);
+                        if (p.name.equalsIgnoreCase(currentUser)) continue;
+                        JPanel row = new JPanel(new java.awt.BorderLayout(6, 0)); row.setOpaque(true); row.setBackground(i % 2 == 0 ? new Color(250, 247, 240) : Color.WHITE);
+                        row.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 8)); row.setMaximumSize(new Dimension(460, 46));
+                        JLabel dot = new JLabel("●"); dot.setFont(swingFont(false, 15)); dot.setForeground(CELADON);
+                        row.add(dot, java.awt.BorderLayout.WEST);
+                        JPanel tx = new JPanel(new java.awt.GridLayout(2, 1, 0, 0)); tx.setOpaque(false);
+                        JLabel nm = new JLabel(p.name); nm.setFont(swingFont(true, 16)); nm.setForeground(INK);
+                        String st = (p.status == null || p.status.isEmpty() ? "在线" : p.status) + (p.room == null || p.room.isEmpty() ? "" : " · " + p.room);
+                        JLabel stl = new JLabel(st); stl.setFont(swingFont(false, 13)); stl.setForeground(CELADON);
+                        tx.add(nm); tx.add(stl); row.add(tx, java.awt.BorderLayout.CENTER);
+                        boolean isFriend = friendKeys.contains(p.name.toLowerCase(java.util.Locale.ROOT));
+                        JButton add = linkButton(isFriend ? "已是好友" : "加好友", isFriend ? MUTED : VERMILION, new java.awt.event.ActionListener() {
+                            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (!isFriend) addFriendByName(p.name); }
+                        });
+                        add.setEnabled(!isFriend);
+                        row.add(add, java.awt.BorderLayout.EAST);
+                        onlineRows.add(row);
+                    }
+                    if (onlineRows.getComponentCount() == 0) onlineRows.add(emptyRow("目前没有其他在线旅人（打开好友面板或启动器的人会显示在线）"));
+                }
+                friendsRows.revalidate(); friendsRows.repaint();
+                onlineRows.revalidate(); onlineRows.repaint();
+            }
+
+            void addFriendByName(final String name) {
+                if (!hasMasterToken()) { loginBar.setVisible(true); showState("请先登录 / 同步好友中枢", VERMILION); return; }
+                final String server = effectiveMasterUrl(); final String token = masterToken;
+                showState("正在添加好友「" + name + "」…", MUTED);
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        final MasterClient.Result r = MasterClient.addFriend(server, token, name);
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                if (r.ok) { addField.setText(""); refresh(false); showState("已添加好友「" + name + "」", CELADON); }
+                                else showState(r.error == null || r.error.isEmpty() ? "添加好友失败" : r.error, VERMILION);
+                            }
+                        });
+                    }
+                }, "InkAddFriend");
+                t.setDaemon(true); t.start();
+            }
+
+            void removeFriendByName(final String name) {
+                if (JOptionPane.showConfirmDialog(dlg, "确定要删除好友「" + name + "」吗？", "墨境 • 删除好友", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+                final String server = effectiveMasterUrl(); final String token = masterToken;
+                showState("正在删除好友「" + name + "」…", MUTED);
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        final MasterClient.Result r = MasterClient.removeFriend(server, token, name);
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override public void run() {
+                                if (r.ok) { refresh(false); showState("已删除好友「" + name + "」", CELADON); }
+                                else showState(r.error == null || r.error.isEmpty() ? "删除好友失败" : r.error, VERMILION);
+                            }
+                        });
+                    }
+                }, "InkRemoveFriend");
+                t.setDaemon(true); t.start();
+            }
+        }
+
+        void showFriendsDialog() {
+            if (!loggedIn || currentUser == null || currentUser.trim().isEmpty()) {
+                JOptionPane.showMessageDialog(this, "请先登录后再打开好友面板。", "墨境 • 好友面板", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            FriendsDialogController c = new FriendsDialogController();
+            if (c.hasMasterToken()) {
+                // 延迟一帧让对话框显示后立即刷新
+                javax.swing.Timer once = new javax.swing.Timer(120, new java.awt.event.ActionListener() {
+                    @Override public void actionPerformed(java.awt.event.ActionEvent e) { ((javax.swing.Timer) e.getSource()).stop(); c.refresh(true); }
+                });
+                once.setRepeats(false); once.start();
+            }
+            c.open();
+        }
+
         // ------------------------------------------------------------ settings & helpers
         void showSettingsDialog() {
             final JDialog dlg = new JDialog(this, "墨境 • 启动设置", true);
-            dlg.setSize(560, 430); dlg.setLocationRelativeTo(this);
+            dlg.setSize(640, 530); dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 12), 24, 24, 20, 24);
             JLabel title = new JLabel("启 动 设 置"); title.setFont(swingFont(true, 34)); title.setForeground(INK);
             root.add(title, java.awt.BorderLayout.NORTH);
             JPanel form = new JPanel(new java.awt.GridBagLayout()); form.setOpaque(false);
             java.awt.GridBagConstraints gc = new java.awt.GridBagConstraints();
-            gc.insets = new java.awt.Insets(7, 0, 7, 12); gc.anchor = java.awt.GridBagConstraints.WEST;
+            gc.insets = new java.awt.Insets(6, 0, 6, 12); gc.anchor = java.awt.GridBagConstraints.WEST;
             final JComboBox<String> memBox = comboBox(new String[]{"2G", "3G", "4G", "6G", "8G"}, memory);
             final JComboBox<String> fsBox = comboBox(new String[]{"窗口模式 1280 × 720", "全屏模式"}, fullscreen ? "全屏模式" : "窗口模式 1280 × 720");
-            final JTextField urlField = paperField(updateUrl, 340);
+            final JTextField urlField = paperField(updateUrl, 360);
+            final JCheckBox autoBox = new JCheckBox("每次启动自动检查更新，发现新版本自动热更新（推荐）", autoUpdate);
+            autoBox.setOpaque(false); autoBox.setFont(swingFont(false, 16)); autoBox.setForeground(INK);
+            final JTextField masterField = paperField(effectiveMasterUrl(), 360);
             gc.gridx = 0; gc.gridy = 0; form.add(paperLabel("游戏内存"), gc);
             gc.gridx = 1; gc.weightx = 1; gc.fill = java.awt.GridBagConstraints.HORIZONTAL; form.add(memBox, gc);
             gc.gridx = 0; gc.gridy = 1; gc.weightx = 0; gc.fill = java.awt.GridBagConstraints.NONE; form.add(paperLabel("显示方式"), gc);
             gc.gridx = 1; gc.weightx = 1; gc.fill = java.awt.GridBagConstraints.HORIZONTAL; form.add(fsBox, gc);
             gc.gridx = 0; gc.gridy = 2; gc.weightx = 0; gc.fill = java.awt.GridBagConstraints.NONE; form.add(paperLabel("更新源地址"), gc);
             gc.gridx = 1; gc.weightx = 1; gc.fill = java.awt.GridBagConstraints.HORIZONTAL; form.add(urlField, gc);
-            gc.gridx = 0; gc.gridy = 3; gc.gridwidth = 2; gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
-            JLabel hint = new JLabel("<html>更新源可填 http(s)://…/update.json、file:///… 或本地路径。<br>默认指向 GitHub 仓库 shengtsxk/mj 的 update/update.json（随每次发布更新）。</html>");
-            hint.setFont(swingFont(false, 14)); hint.setForeground(MUTED); form.add(hint, gc);
+            gc.gridx = 0; gc.gridy = 3; gc.gridwidth = 2; gc.weightx = 0; gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+            form.add(autoBox, gc);
+            gc.gridx = 0; gc.gridy = 4; gc.gridwidth = 1; gc.fill = java.awt.GridBagConstraints.NONE; form.add(paperLabel("好友中枢地址"), gc);
+            gc.gridx = 1; gc.weightx = 1; gc.fill = java.awt.GridBagConstraints.HORIZONTAL; form.add(masterField, gc);
+            gc.gridx = 0; gc.gridy = 5; gc.gridwidth = 2; gc.weightx = 0; gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+            JLabel hint = new JLabel("<html>更新源默认指向 GitHub 仓库 shengtsxk/mj 的 update/update.json；每次启动自动检查。<br>好友中枢填「山河中枢」主服务器地址（如 http://192.168.10.8:8790），留空则读取联机大厅地址；本机主服务器可用 http://127.0.0.1:8790。</html>");
+            hint.setFont(swingFont(false, 13)); hint.setForeground(MUTED); form.add(hint, gc);
             root.add(form, java.awt.BorderLayout.CENTER);
             JPanel foot = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 10, 0)); foot.setOpaque(false);
             InkButton save = new InkButton("保 存 设 置", body(20), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
@@ -1294,8 +2197,14 @@ public final class LauncherMain {
                 fullscreen = "全屏模式".equals(fsBox.getSelectedItem());
                 String u = urlField.getText().trim();
                 if (!u.isEmpty()) updateUrl = u;
+                autoUpdate = autoBox.isSelected();
+                String newMaster = MasterClient.normalizeBase(masterField.getText());
+                if (newMaster.isEmpty()) newMaster = "http://127.0.0.1:8790";
+                if (!newMaster.equalsIgnoreCase(effectiveMasterUrl())) {
+                    masterUrl = newMaster; masterToken = ""; masterUser = ""; masterSyncError = ""; saveMasterSession();
+                } else masterUrl = newMaster;
                 saveConfig();
-                setStatus("设置已保存 • 内存 " + memory + " • " + (fullscreen ? "全屏" : "窗口") + " • 下次启动生效", -1f);
+                setStatus("设置已保存 • 内存 " + memory + " • " + (fullscreen ? "全屏" : "窗口") + " • " + (autoUpdate ? "已开启每次启动自动检查更新" : "已关闭自动检查更新") + "（下次启动生效）", -1f);
                 dlg.dispose();
             });
             InkButton cancel = new InkButton("取 消", body(18), PAPER, INK, true);
@@ -1463,7 +2372,7 @@ public final class LauncherMain {
 
                 if (!loggedIn) {
                     // ---------- login card (账号、密码、按钮由 Swing 子组件叠放在此处)
-                    int lx = 96, ly = 246, lw = 380, lh = 372;
+                    int lx = 96, ly = 246, lw = 380, lh = 412;
                     g2.setColor(new Color(20, 26, 26, 32));
                     g2.fillRoundRect(lx + 1, ly + 5, lw, lh, 22, 22);
                     g2.setColor(new Color(0xFC, 0xF9, 0xF1, 240));
@@ -1483,7 +2392,7 @@ public final class LauncherMain {
                     g2.setFont(body(13));
                     g2.setColor(MUTED);
                     g2.drawString("账号 2–16 位中英文/数字/下划线 • 密码至少 4 位", lx + 28, ly + 122);
-                    g2.drawString("数据仅保存在本机 config/accounts.json 与 session.json", lx + 28, ly + 344);
+                    g2.drawString("数据仅保存在本机 config/accounts.json 与 session.json", lx + 28, ly + 386);
                 } else {
                     // ---------- account badge (top-right, above 切换账号 button)
                     g2.setColor(new Color(18, 24, 24, 168));

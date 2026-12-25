@@ -24,5 +24,9 @@ public interface Platform {
      */
     void setDisplay(int mode, int w, int h);
     String getAppVersion();
+    /** 递增构建号（同一版本号内的重新打包，用于自动检查更新时识别新构建）。 */
+    int getAppBuild();
+    /** 在系统浏览器中打开下载/更新页面。 */
+    void openBrowser(String url);
     String getHomePath();
 }

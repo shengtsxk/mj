@@ -17,7 +17,8 @@ import java.util.Properties;
 /** Desktop implementation of Platform: files live in the release directory, local server spawns InkServer.jar. */
 public class DesktopPlatform implements Platform {
     private final File home;
-    private String appVersion = "1.9.0";
+    private String appVersion = "1.9.1";
+    private int appBuild = 0;
 
     public DesktopPlatform() {
         String h = System.getProperty("inkrealm.home");
@@ -37,6 +38,9 @@ public class DesktopPlatform implements Platform {
                 p.load(in);
                 String v = p.getProperty("version", "").trim();
                 if (!v.isEmpty()) appVersion = v;
+                try { appBuild = Integer.parseInt(p.getProperty("build", "0").trim()); } catch (Throwable ignored) {}
+                String b = p.getProperty("build", "").trim();
+                if (!b.isEmpty()) { try { appBuild = Integer.parseInt(b); } catch (Throwable ignored) {} }
                 in.close();
             }
         } catch (Throwable ignored) {}
@@ -194,6 +198,17 @@ public class DesktopPlatform implements Platform {
     }
 
     @Override public String getAppVersion() { return appVersion; }
+
+    @Override public int getAppBuild() { return appBuild; }
+
+    @Override public void openBrowser(String url) {
+        try {
+            if (url == null || url.trim().isEmpty()) return;
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(new java.net.URI(url.trim()));
+            }
+        } catch (Throwable ignored) {}
+    }
 
     @Override public String getHomePath() { return home.getAbsolutePath(); }
 }

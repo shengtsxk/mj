@@ -112,6 +112,92 @@ public final class AccountManager {
         } catch (Throwable ignored) {}
     }
 
+
+    // ================================================================ account management
+    public static final class AccountInfo {
+        public String name = "";
+        public long created = 0L;
+        public boolean remember = false;
+        public boolean current = false;
+    }
+
+    /** Lists locally saved accounts (newest creation last), marking the active session and auto-login state. */
+    public static synchronized java.util.List<AccountInfo> listAccounts() {
+        java.util.List<AccountInfo> out = new java.util.ArrayList<AccountInfo>();
+        try {
+            Map<String, JsonValue> users = loadUsers();
+            String cur = Session.username == null ? "" : Session.username;
+            String curKey = cur.isEmpty() ? "" : nameKey(cur);
+            for (Map.Entry<String, JsonValue> e : users.entrySet()) {
+                JsonValue u = e.getValue();
+                AccountInfo a = new AccountInfo();
+                a.name = e.getKey();
+                a.created = u.getLong("created", 0L);
+                a.remember = u.has("tokenHash") && !u.getString("tokenHash", "").isEmpty();
+                a.current = !curKey.isEmpty() && nameKey(a.name).equals(curKey);
+                out.add(a);
+            }
+            java.util.Collections.sort(out, new java.util.Comparator<AccountInfo>() {
+                @Override public int compare(AccountInfo x, AccountInfo y) {
+                    if (x.created != y.created) return x.created < y.created ? -1 : 1;
+                    return x.name.compareToIgnoreCase(y.name);
+                }
+            });
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static boolean verifyStoredPassword(JsonValue u, String pass) {
+        if (u == null || pass == null) return false;
+        try {
+            byte[] salt = B64.decode(u.getString("salt"));
+            byte[] want = B64.decode(u.getString("hash"));
+            byte[] got = pbkdf2(pass.toCharArray(), salt, ITER, want.length);
+            return MessageDigest.isEqual(want, got);
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Changes an account password after verifying the old one; stored auto-login token is invalidated. */
+    public static synchronized Result changePassword(String name, String oldPass, String newPass) {
+        name = name == null ? "" : name.trim();
+        if (newPass == null || newPass.length() < 4) return new Result(false, "新密码至少 4 位");
+        if (newPass.length() > 40) return new Result(false, "新密码过长");
+        try {
+            Map<String, JsonValue> users = loadUsers();
+            String key = findUserName(users, name);
+            JsonValue u = key == null ? null : users.get(key);
+            if (u == null) return new Result(false, "账号不存在");
+            if (!verifyStoredPassword(u, oldPass)) return new Result(false, "原密码不正确");
+            byte[] salt = new byte[16];
+            RNG.nextBytes(salt);
+            byte[] hash = pbkdf2(newPass.toCharArray(), salt, ITER, 32);
+            u.remove("salt"); u.addChild("salt", new JsonValue(B64.encode(salt)));
+            u.remove("hash"); u.addChild("hash", new JsonValue(B64.encode(hash)));
+            u.remove("tokenHash"); u.remove("tokenIssuedAt");
+            saveUsers(users);
+            return new Result(true, "密码已修改，下次请使用新密码登录");
+        } catch (Throwable t) {
+            return new Result(false, "修改密码失败: " + t.getMessage());
+        }
+    }
+
+    /** Deletes a local account after verifying its password. Active session must be cleared by caller. */
+    public static synchronized Result deleteAccount(String name, String pass) {
+        name = name == null ? "" : name.trim();
+        try {
+            Map<String, JsonValue> users = loadUsers();
+            String key = findUserName(users, name);
+            JsonValue u = key == null ? null : users.get(key);
+            if (u == null) return new Result(false, "账号不存在");
+            if (!verifyStoredPassword(u, pass)) return new Result(false, "密码不正确，无法删除账号");
+            users.remove(key);
+            saveUsers(users);
+            return new Result(true, "账号已删除");
+        } catch (Throwable t) {
+            return new Result(false, "删除账号失败: " + t.getMessage());
+        }
+    }
+
     // ================================================================ auto-login device tokens
     private static final SecureRandom TOKEN_RNG = new SecureRandom();
 

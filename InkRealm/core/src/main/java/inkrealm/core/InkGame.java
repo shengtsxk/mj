@@ -42,6 +42,8 @@ public class InkGame extends Game {
                 }
             } catch (Throwable ignored) {}
         }
+        // 每次启动自动检查更新（后台静默检查，发现新版本后在主菜单提示）
+        UpdateService.checkOnLaunch();
         setScreen(new SplashScreen(this));
     }
 
