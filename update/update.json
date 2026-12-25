@@ -20,8 +20,8 @@
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "678f8508342d52eca225857970e63094365829bfac3ed91157c33f073c0b0a29",
-      "size": 8128495,
+      "sha256": "5b54b652eb18eada575beaeda31c43d1fcd51dc4ff80e48ba116876f22176b37",
+      "size": 8128702,
       "hot": false
     },
     {
@@ -41,14 +41,14 @@
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "3c8953309602ea7c1acee382500a5922f362c24383cb4fe5655fc4d2a3a27c33",
+      "sha256": "94d4b3ee337e4d7046d6c905805645427e78e4566970d91c68ea6cca69015bd1",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "591395b95c46328b4b2a42c0be6c5d42cc24f0573e7a3375aec4ae24ba754c9e",
+      "sha256": "f2a6da89f4e1cecfd2ad54fb64718d6f12c4c50c96714704c078127577665e6a",
       "size": 1040,
       "hot": true
     },

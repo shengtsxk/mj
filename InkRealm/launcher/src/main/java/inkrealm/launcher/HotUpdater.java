@@ -21,6 +21,17 @@ import java.util.Map;
 
 /** Incremental, hash-verified hot updater: fetches a manifest, downloads only changed files and applies them in place. */
 public final class HotUpdater {
+    static {
+        // Windows 上改用系统根证书库：JDK 自带 cacerts 可能缺少系统/代理/网关安装的根证书，
+        // 导致访问 GitHub 等 HTTPS 更新源时 PKIX 校验失败。
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (os.contains("win") && System.getProperty("javax.net.ssl.trustStoreType") == null) {
+                System.setProperty("javax.net.ssl.trustStoreType", "WINDOWS-ROOT");
+            }
+        } catch (Exception ignored) {}
+    }
+
     private HotUpdater() {}
 
     public interface Progress { void report(String phase, float fraction, String message); }

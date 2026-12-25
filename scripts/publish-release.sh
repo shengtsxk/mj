@@ -137,7 +137,11 @@ if [ "${SKIP_PUSH:-0}" != "1" ]; then
     git commit -q -m "release: 墨境 v$VERSION"
     echo "已提交 $(git rev-parse --short HEAD)"
   fi
-  git push -q origin HEAD
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    git push -q "https://x-access-token:${GITHUB_TOKEN}@github.com/${OWNER_REPO}.git" HEAD
+  else
+    git push -q origin HEAD
+  fi
   echo "已推送到 origin main"
 fi
 
