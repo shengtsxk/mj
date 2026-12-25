@@ -1,76 +1,76 @@
 {
-  "version": "1.9.0",
-  "title": "1.9.0 灵境大改 · 十一群系",
+  "version": "1.9.1",
+  "title": "1.9.1 山河中枢 · 实时统计与防重名",
   "releasedAt": "2026-12-25",
   "notes": [
-    "世界高度上限提升到 128 格、地底约 300 格基岩封底；七种世界类型与十一种气候群系按概率交错随机生成",
-    "新增桃树、柳树、樱花树；远景去雾，光追强度上限放大到 200%，月亮换成真实满月贴图",
-    "工具等级掉落：方块需要达到对应镐级才会掉落；手机改为点击放置、长按破坏与平滑转视角",
-    "夜晚与地底新增墨傀、白骨妖、山魈、赤魇；新增床、煤炭、木斧配方；联机大厅支持自动连服",
+    "山河中枢总览实时统计：每 3 秒刷新在线玩家、注册账号数，并列出当前在线玩家与所在世界",
+    "注册账号跨中枢与全部世界房间去重统计，真实反映玩家开户总数",
+    "注册与登录统一不区分英文大小写、不区分全角半角，杜绝同名账号",
+    "房间服务端与本地客户端账号系统同步防重名，已有账号可用任意大小写登录",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "1cf0f845a2ce408df843c0a09e3919df5b8dfb6c2bb61701ba6538f8eaa938f5",
+      "sha256": "295022a9057f23bd46ac378bf9174babddd7dd2263947abfe79939f58237d6a2",
       "size": 476476,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "5b54b652eb18eada575beaeda31c43d1fcd51dc4ff80e48ba116876f22176b37",
-      "size": 8128702,
+      "sha256": "282c6f7326ee5adbbb088ba78ae8f6b2b663ed81b8df044ca6e4e09c7e7c6854",
+      "size": 8129346,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "c8607a548ece84097764308868546e62f6a82d6e11e335f7b90a5f0658ecee92",
-      "size": 29477,
+      "sha256": "b3fb6e91e089bbe033886b17425e80b063373200859a912863f293799206f776",
+      "size": 29899,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.9.0.jar",
-      "url": "files/lib/inkrealm-core-1.9.0.jar",
-      "sha256": "d93035e5bba6b0368cf8c42b32b4b76b619bc1d6287675cec80a33a5d8ddc3dd",
-      "size": 9041492,
+      "path": "lib/inkrealm-core-1.9.1.jar",
+      "url": "files/lib/inkrealm-core-1.9.1.jar",
+      "sha256": "46e67de002be9fbf63b741637d49dd392af4e0dcf1d322801efc2f1601c3e6cc",
+      "size": 9042172,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "94d4b3ee337e4d7046d6c905805645427e78e4566970d91c68ea6cca69015bd1",
+      "sha256": "0292abd7bc806b29209d3318a0b250f084dccdadcdcadae8738563645a3dadaa",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "f2a6da89f4e1cecfd2ad54fb64718d6f12c4c50c96714704c078127577665e6a",
+      "sha256": "17c75f160917b3df4ab588a3c2d2b4658a44ffbd3df5235eeea4defa8a21136e",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "566ff7920286c3d47dc2e6b92656bd88923dfbbaa123083656c9d702b0eeefb6",
-      "size": 1564,
+      "sha256": "7c53b06da3364ccdc89fc852de69457c4a63f8264a83a6658e9d462ffd9d6155",
+      "size": 1758,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "3931e15e8b4318a792edcdd711c562d8a15f324233c6a8a38c30dec665a563bb",
-      "size": 144,
+      "sha256": "b6611c41e90b4d83a1424e73cbc22249345a64bbba612e8a71b8baa5567815f2",
+      "size": 117,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "731169952cbe681deaf3e4c5708cbb56d24f6ce37cefb66191f08ae9c5beca0b",
-      "size": 561,
+      "sha256": "284cca914987923234323118d426f70c75458301359fdbe9e7a63a18b9424e75",
+      "size": 825,
       "hot": true
     }
   ]

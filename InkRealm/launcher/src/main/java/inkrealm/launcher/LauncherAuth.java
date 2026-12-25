@@ -32,6 +32,24 @@ public final class LauncherAuth {
 
     private LauncherAuth() {}
 
+    /** 账号名归一化键：去首尾空白、全半角统一（NFKC）、英文不区分大小写；防止 Alice / alice / Ａｌｉｃｅ 重名。 */
+    public static String nameKey(String n) {
+        if (n == null) return "";
+        String s = n.trim();
+        try { s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC); } catch (Throwable ignored) {}
+        return s.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** 查找已有账号原始键名：优先精确匹配，其次按归一化键匹配。 */
+    private static String findUserName(Map<String, Object> users, String name) {
+        if (name == null) return null;
+        String raw = name.trim();
+        if (users.containsKey(raw)) return raw;
+        String k = nameKey(raw);
+        for (String key : users.keySet()) if (nameKey(key).equals(k)) return key;
+        return null;
+    }
+
     public static String validate(String name, String pass) {
         if (name == null) return "请输入账号";
         name = name.trim();
@@ -76,9 +94,10 @@ public final class LauncherAuth {
         try {
             Map<String, Object> root = loadRoot(home);
             Map<String, Object> users = MiniJson.obj(root.get("users"));
-            Map<String, Object> u = users.containsKey(name) ? MiniJson.obj(users.get(name)) : null;
+            String existingKey = findUserName(users, name);
+            Map<String, Object> u = existingKey != null ? MiniJson.obj(users.get(existingKey)) : null;
             if (register) {
-                if (u != null) return new Result(false, "该账号已存在，请直接登录");
+                if (u != null) return new Result(false, "该账号已存在（不区分大小写与全半角），请直接登录");
                 byte[] salt = new byte[16];
                 RNG.nextBytes(salt);
                 byte[] hash = pbkdf2(pass.toCharArray(), salt, ITER, 32);
@@ -92,6 +111,7 @@ public final class LauncherAuth {
                 return new Result(true, "注册成功，已自动登录");
             } else {
                 if (u == null) return new Result(false, "账号不存在，请先注册");
+                name = existingKey; // 登录统一落到注册时的原始账号名
                 byte[] salt = decode(MiniJson.str(u.get("salt"), ""));
                 byte[] want = decode(MiniJson.str(u.get("hash"), ""));
                 byte[] got = pbkdf2(pass.toCharArray(), salt, ITER, want.length);
@@ -126,8 +146,10 @@ public final class LauncherAuth {
         try {
             Map<String, Object> root = loadRoot(home);
             Map<String, Object> users = MiniJson.obj(root.get("users"));
-            Map<String, Object> u = users.containsKey(name) ? MiniJson.obj(users.get(name)) : null;
+            String key = findUserName(users, name);
+            Map<String, Object> u = key == null ? null : MiniJson.obj(users.get(key));
             if (u == null) return null;
+            name = key;
             String token = newToken();
             String digest = tokenDigest(name, MiniJson.str(u.get("salt"), ""), token);
             if (digest == null) return null;
@@ -145,10 +167,11 @@ public final class LauncherAuth {
         try {
             Map<String, Object> root = loadRoot(home);
             Map<String, Object> users = MiniJson.obj(root.get("users"));
-            if (!users.containsKey(name.trim())) return false;
-            Map<String, Object> u = MiniJson.obj(users.get(name.trim()));
+            String key = findUserName(users, name);
+            if (key == null) return false;
+            Map<String, Object> u = MiniJson.obj(users.get(key));
             String want = MiniJson.str(u.get("tokenHash"), "");
-            String got = tokenDigest(name.trim(), MiniJson.str(u.get("salt"), ""), token);
+            String got = tokenDigest(key, MiniJson.str(u.get("salt"), ""), token);
             if (want.isEmpty() || got == null) return false;
             return MessageDigest.isEqual(want.getBytes(StandardCharsets.UTF_8), got.getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) { return false; }
@@ -159,11 +182,12 @@ public final class LauncherAuth {
         try {
             Map<String, Object> root = loadRoot(home);
             Map<String, Object> users = MiniJson.obj(root.get("users"));
-            if (!users.containsKey(name.trim())) return;
-            Map<String, Object> u = MiniJson.obj(users.get(name.trim()));
+            String key = findUserName(users, name);
+            if (key == null) return;
+            Map<String, Object> u = MiniJson.obj(users.get(key));
             u.remove("tokenHash");
             u.remove("tokenIssuedAt");
-            users.put(name.trim(), u);
+            users.put(key, u);
             root.put("users", users);
             saveRoot(home, root);
         } catch (Throwable ignored) {}

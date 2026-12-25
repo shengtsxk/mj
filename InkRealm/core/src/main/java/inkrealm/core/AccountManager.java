@@ -22,6 +22,24 @@ public final class AccountManager {
 
     private AccountManager() {}
 
+    /** 账号名归一化键：去首尾空白、全半角统一（NFKC）、英文不区分大小写；防止 Alice / alice / Ａｌｉｃｅ 重名。 */
+    public static String nameKey(String n) {
+        if (n == null) return "";
+        String s = n.trim();
+        try { s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC); } catch (Throwable ignored) {}
+        return s.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** 在本地账号表中查找已存在的账号，优先精确匹配，其次按归一化键匹配；返回原始键名或 null。 */
+    private static String findUserName(Map<String, JsonValue> users, String name) {
+        if (name == null) return null;
+        String raw = name.trim();
+        if (users.containsKey(raw)) return raw;
+        String k = nameKey(raw);
+        for (String key : users.keySet()) if (nameKey(key).equals(k)) return key;
+        return null;
+    }
+
     public static String validate(String name, String pass) {
         if (name == null) return "请输入账号";
         name = name.trim();
@@ -42,9 +60,10 @@ public final class AccountManager {
         if (err != null) return new Result(false, err);
         try {
             Map<String, JsonValue> users = loadUsers();
-            JsonValue u = users.get(name);
+            String existingKey = findUserName(users, name);
+            JsonValue u = existingKey == null ? null : users.get(existingKey);
             if (register) {
-                if (u != null) return new Result(false, "该账号已存在，请直接登录");
+                if (u != null) return new Result(false, "该账号已存在（不区分大小写与全半角），请直接登录");
                 byte[] salt = new byte[16];
                 RNG.nextBytes(salt);
                 byte[] hash = pbkdf2(pass.toCharArray(), salt, ITER, 32);
@@ -57,6 +76,7 @@ public final class AccountManager {
                 return new Result(true, "注册成功");
             } else {
                 if (u == null) return new Result(false, "账号不存在，请先注册");
+                name = existingKey; // 登录统一落到注册时的原始账号名
                 byte[] salt = B64.decode(u.getString("salt"));
                 byte[] want = B64.decode(u.getString("hash"));
                 byte[] got = pbkdf2(pass.toCharArray(), salt, ITER, want.length);
@@ -118,6 +138,9 @@ public final class AccountManager {
         name = name.trim();
         try {
             Map<String, JsonValue> users = loadUsers();
+            String key = findUserName(users, name);
+            if (key == null) return null;
+            name = key;
             JsonValue u = users.get(name);
             if (u == null) return null;
             String token = provided;
@@ -144,10 +167,12 @@ public final class AccountManager {
         if (name == null || token == null || token.isEmpty()) return false;
         try {
             Map<String, JsonValue> users = loadUsers();
-            JsonValue u = users.get(name.trim());
+            String key = findUserName(users, name);
+            if (key == null) return false;
+            JsonValue u = users.get(key);
             if (u == null || !u.has("tokenHash")) return false;
             String want = u.getString("tokenHash", "");
-            String got = tokenDigest(name.trim(), u.getString("salt", ""), token);
+            String got = tokenDigest(key, u.getString("salt", ""), token);
             if (want.isEmpty() || got == null) return false;
             return MessageDigest.isEqual(want.getBytes(java.nio.charset.StandardCharsets.UTF_8), got.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (Throwable t) {
@@ -158,7 +183,9 @@ public final class AccountManager {
     public static synchronized boolean hasToken(String name) {
         if (name == null) return false;
         try {
-            JsonValue u = loadUsers().get(name.trim());
+            Map<String, JsonValue> users = loadUsers();
+            String key = findUserName(users, name);
+            JsonValue u = key == null ? null : users.get(key);
             return u != null && u.has("tokenHash") && !u.getString("tokenHash", "").isEmpty();
         } catch (Throwable t) {
             return false;
@@ -170,7 +197,8 @@ public final class AccountManager {
         if (name == null || name.trim().isEmpty()) return;
         try {
             Map<String, JsonValue> users = loadUsers();
-            JsonValue u = users.get(name.trim());
+            String key = findUserName(users, name);
+            JsonValue u = key == null ? null : users.get(key);
             if (u == null || !u.has("tokenHash")) return;
             u.remove("tokenHash");
             u.remove("tokenIssuedAt");

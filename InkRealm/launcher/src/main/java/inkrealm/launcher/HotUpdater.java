@@ -95,7 +95,7 @@ public final class HotUpdater {
         if (vf.exists()) {
             try { return readText(vf).trim(); } catch (Exception ignored) {}
         }
-        return "1.9.0";
+        return "1.9.1";
     }
 
     @SuppressWarnings("unchecked")

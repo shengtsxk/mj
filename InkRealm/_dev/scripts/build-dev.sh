@@ -5,7 +5,7 @@ cd "$ROOT"
 export JAVA_HOME=/home/user/inkrealm_dl/jdk17
 export PATH="$JAVA_HOME/bin:$PATH"
 VERSION="$(grep -E '^version=' core/src/main/resources/version.properties | cut -d= -f2 | tr -d '\r ')"
-[ -z "$VERSION" ] && VERSION="1.9.0"
+[ -z "$VERSION" ] && VERSION="1.9.1"
 rm -f desktop/target/lib/inkrealm-core-*.jar desktop/target/lib/inkrealm-sdk-*.jar
 /home/user/inkrealm_dl/maven/bin/mvn -o -q -DskipTests package "$@"
 find desktop/target/lib -maxdepth 1 -name 'inkrealm-core-*.jar' ! -name "inkrealm-core-$VERSION.jar" -delete

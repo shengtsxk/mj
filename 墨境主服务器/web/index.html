@@ -187,10 +187,14 @@ code.tpl{display:block;background:#0a1112;border:1px solid var(--line);border-ra
       <!-- 总览 -->
       <section class="page on" id="pg-overview">
         <div class="grid g4" style="margin-bottom:16px">
-          <div class="card stat red"><div class="k">在线玩家</div><div class="v" id="stOnline">0</div><div class="d" id="stOnlineSub">世界内 0 人</div><div class="deco">人</div></div>
+          <div class="card stat red"><div class="k">在线玩家 <span class="tag ok" style="margin-left:6px">实时</span></div><div class="v" id="stOnline">0</div><div class="d" id="stOnlineSub">世界内 0 人 · 大厅 0 人</div><div class="deco">人</div></div>
           <div class="card stat jade"><div class="k">世界房间</div><div class="v" id="stRooms">0</div><div class="d" id="stRoomsSub">运行中 0 / 0</div><div class="deco">山</div></div>
-          <div class="card stat gold"><div class="k">注册账号</div><div class="v" id="stAccounts">0</div><div class="d" id="stAccSub">模型 0 · 资源 0</div><div class="deco">卷</div></div>
+          <div class="card stat gold"><div class="k">注册账号 <span class="tag mute" style="margin-left:6px">去重</span></div><div class="v" id="stAccounts">0</div><div class="d" id="stAccSub">中枢 0 · 房间 0</div><div class="deco">卷</div></div>
           <div class="card stat blue"><div class="k">运行时长</div><div class="v" id="stUptime">0h</div><div class="d" id="stUptimeSub">v1.9.0 · 墨韵山河</div><div class="deco">时</div></div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3>当前在线玩家 <small id="onlineHint">每 3 秒自动刷新 · 实时统计</small></h3>
+          <div id="ovOnline" class="small muted">加载中…</div>
         </div>
         <div class="grid g2" style="margin-bottom:16px">
           <div class="card">
@@ -201,7 +205,7 @@ code.tpl{display:block;background:#0a1112;border:1px solid var(--line);border-ra
             <div class="meter" style="margin-bottom:4px"><div class="row"><span>JVM 堆内存</span><b id="mHeap">—</b></div><div class="bar" id="bHeap"><i style="width:0%"></i></div></div>
           </div>
           <div class="card">
-            <h3>实时负载曲线 <small>CPU / 内存（每 5 秒采样）</small></h3>
+            <h3>实时负载曲线 <small>CPU / 内存（每 3 秒采样）</small></h3>
             <canvas class="spark" id="spark" width="640" height="148"></canvas>
             <div class="inline small muted" style="margin-top:8px">
               <span><span style="display:inline-block;width:10px;height:3px;background:#76cbb1;vertical-align:middle;margin-right:5px"></span>内存占用</span>
@@ -373,7 +377,7 @@ else if (location.protocol.startsWith('http') && !localStorage.getItem('ink_admi
 let TOKEN = localStorage.getItem('ink_admin_token') || '';
 const headers = (extra={}) => { const h = Object.assign({}, extra); if (TOKEN) h['Authorization'] = 'Bearer ' + TOKEN; return h; };
 async function api(path, opts={}){
-  const res = await fetch(BASE + path, Object.assign({}, opts, { headers: headers(opts.headers||{}) }));
+  const res = await fetch(BASE + path, Object.assign({cache:'no-store'}, opts, { headers: headers(opts.headers||{}) }));
   let data = null; const ct = res.headers.get('content-type')||'';
   if (ct.includes('json')) data = await res.json().catch(()=>null);
   if (res.status === 401 && !path.startsWith('/api/admin/login')) { showLogin('登录已过期，请重新登录'); throw new Error('unauthorized'); }
@@ -443,16 +447,20 @@ function startPolling(){
     if (curPage === 'overview') { try { await loadOverview(); } catch(e){} }
     else if (curPage === 'rooms') { try { await loadRooms(true); } catch(e){} }
     else if (curPage === 'chat') { try { await loadChat(); } catch(e){} }
-  }, 5000);
+  }, 3000);
 }
 
 /* ================= 总览 ================= */
 async function loadOverview(){
   const d = await api('/api/admin/overview');
   const c = d.counts;
-  $('#stOnline').textContent = c.onlinePlayers; $('#stOnlineSub').textContent = '世界内 ' + c.roomPlayers + ' 人';
+  const now = new Date(); const hhmmss = [now.getHours(),now.getMinutes(),now.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+  $('#stOnline').textContent = c.onlinePlayers; $('#stOnlineSub').textContent = `世界内 ${c.roomPlayers} 人 · 大厅 ${c.socialOnline ?? 0} 人 · 更新 ${hhmmss}`;
   $('#stRooms').textContent = c.roomsRunning; $('#stRoomsSub').textContent = '运行中 ' + c.roomsRunning + ' / ' + c.rooms + ' 个世界';
-  $('#stAccounts').textContent = c.accounts; $('#stAccSub').textContent = `模型 ${c.models} · 资源 ${c.resources} · 存档 ${c.worlds}`;
+  $('#stAccounts').textContent = c.accounts; $('#stAccSub').textContent = `中枢 ${c.accountsMaster ?? 0} · 房间 ${c.accountsRoom ?? 0}`;
+  $('#onlineHint').textContent = `每 3 秒自动刷新 · 最近更新 ${hhmmss} · 共 ${c.onlinePlayers} 人在线`;
+  const ol = Array.isArray(d.onlineList) ? d.onlineList : [];
+  $('#ovOnline').innerHTML = ol.length ? ol.map(p => `<span class="tag ok" style="margin:0 8px 8px 0;display:inline-block">${esc(p.name)} <span class="dim">· ${esc(p.room||'大厅')}</span></span>`).join('') : '<span class="dim">当前没有玩家在线</span>';
   $('#stUptime').textContent = fmtDur(d.uptime); $('#stUptimeSub').textContent = 'v' + d.version + ' · ' + d.name;
   $('#sideVer').textContent = 'InkRealm v' + d.version;
   $('#sysOs').textContent = d.os + ' · ' + d.cores + ' 核 · Java ' + d.java;

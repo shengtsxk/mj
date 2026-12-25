@@ -411,30 +411,50 @@ public final class InkServer {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
+    /** 账号名归一化键：去首尾空白、全半角统一（NFKC）、英文不区分大小写。用于防止大小写/全半角重名。 */
+    private static String nameKey(String n) {
+        if (n == null) return "";
+        String s = n.trim();
+        try { s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC); } catch (Throwable ignored) {}
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    /** 查找已注册账号：精确匹配优先，其次按归一化键匹配，保证 Alice / alice / Ａｌｉｃｅ 视为同一个账号。 */
+    private User findUser(String raw) {
+        if (raw == null) return null;
+        User exact = users.get(raw);
+        if (exact != null) return exact;
+        String k = nameKey(raw);
+        for (User u : users.values()) if (nameKey(u.name).equals(k)) return u;
+        return null;
+    }
+
     private void handleAuth(Client c, JsonValue m) {
         if (c.authed) return;
-        String name = clean(m.getString("user", ""), 16).trim();
+        String inputName = clean(m.getString("user", ""), 16).trim();
+        String name = inputName;
         String pass = m.getString("pass", "");
         String ver = clean(m.getString("ver", ""), 16);
         if (name.length() < 2 || name.length() > 16) { c.send("{\"t\":\"auth_err\",\"msg\":\"账号长度需为 2–16 位\"}"); return; }
         if (pass.length() < 4) { c.send("{\"t\":\"auth_err\",\"msg\":\"密码至少需要 4 位\"}"); return; }
         User u;
         synchronized (lock) {
-            u = users.get(name);
+            u = findUser(inputName);
             if (u == null) {
-                u = new User(); u.name = name;
+                u = new User(); u.name = inputName;
                 byte[] salt = new byte[16]; rng.nextBytes(salt);
                 u.saltHex = hex(salt);
                 u.hashHex = hex(pbkdf2(pass.toCharArray(), salt, 90000, 32));
-                users.put(name, u);
+                users.put(inputName, u);
                 saveUsers();
-                log("新旅人「" + name + "」首次到访，已自动开户");
+                log("新旅人「" + inputName + "」首次到访，已自动开户");
             } else {
+                name = u.name; // 登录统一归到注册时的原始名字，防止大小写/全半角重名
                 byte[] salt = unhex(u.saltHex);
                 byte[] h = pbkdf2(pass.toCharArray(), salt, 90000, 32);
                 if (!MessageDigest.isEqual(h, unhex(u.hashHex))) {
                     c.send("{\"t\":\"auth_err\",\"msg\":\"通行证或密码不正确（若首次来访，请换一个未被注册的账号）\"}");
-                    log("认证失败: " + name + " (密码不匹配)");
+                    log("认证失败: " + inputName + " (与「" + u.name + "」重名或密码不匹配)");
                     return;
                 }
             }

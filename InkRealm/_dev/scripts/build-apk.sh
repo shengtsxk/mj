@@ -11,7 +11,7 @@ JDK="/home/user/inkrealm_dl/jdk17"
 export JAVA_HOME="$JDK"
 JAVAC="$JDK/bin/javac"; JAVA="$JDK/bin/java"; KEYTOOL="$JDK/bin/keytool"
 AND="$ROOT/android"; B="$AND/build"
-VERSION="$(grep -E '^version=' "$ROOT/core/src/main/resources/version.properties" | cut -d= -f2 | tr -d '\r ')"; [ -z "$VERSION" ] && VERSION="1.9.0"
+VERSION="$(grep -E '^version=' "$ROOT/core/src/main/resources/version.properties" | cut -d= -f2 | tr -d '\r ')"; [ -z "$VERSION" ] && VERSION="1.9.1"
 
 rm -rf "$B"
 mkdir -p "$B/assets" "$B/bundled" "$B/classes" "$B/dex" "$B/gen" "$B/jni"
@@ -47,7 +47,7 @@ if [ -d "$CONTENT_SRC" ]; then cp -f "$CONTENT_SRC"/* "$B/assets/bundled/content
 "$BT/aapt2" compile --dir "$AND/res" -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/base.apk" -I "$PLATFORM" --manifest "$AND/AndroidManifest.xml" -R "$B/res.zip" \
   -A "$B/assets" --java "$B/gen" --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 190 --version-name "$VERSION" --auto-add-overlay --no-compress
+  --version-code 191 --version-name "$VERSION" --auto-add-overlay --no-compress
 
 # 4) compile Android glue + shared core against the Android backend
 JNIGEN="$ROOT/desktop/target/lib/gdx-jnigen-loader-2.5.2.jar"

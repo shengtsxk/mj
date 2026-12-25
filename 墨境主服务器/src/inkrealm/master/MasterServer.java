@@ -33,16 +33,20 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -66,7 +70,7 @@ import javax.crypto.spec.PBEKeySpec;
  * 只依赖 JDK 17 与 lib/gdx-1.14.2.jar（JSON 读写），无需数据库，数据全部落在 data/ 目录。
  */
 public final class MasterServer {
-    static final String VERSION = "1.9.0";
+    static final String VERSION = "1.9.1";
     /** GitHub 仓库与 Release 稳定下载地址（每次发布覆盖同名资产，latest 永远指向最新版）。 */
     static final String GITHUB_REPO = "https://github.com/shengtsxk/mj";
     static final String GITHUB_DESKTOP_URL = GITHUB_REPO + "/releases/latest/download/InkRealm-Desktop.zip";
@@ -258,7 +262,7 @@ public final class MasterServer {
     static long parseNum(String s) { try { return Long.parseLong(s); } catch (Exception e) { return 0; } }
 
     static String defaultFeed() {
-        return "{\"version\":\"" + VERSION + "\",\"notes\":\"v" + VERSION + " 墨韵山河：七类地形扩展为十一群系按气候概率交错随机刷新（新增云上高原/苍茫山脉/阡陌平原/栖霞盆地）、区块高度提升至 128、底层约 300 格基岩、新增桃树/柳树/樱花树、墨傀/白骨妖/山魈/赤魇四种怪物、真实满月贴图、去雾更清晰、强化光追、床与煤炭配方、手机点击放置/长按破坏与工具等级掉落、联机大厅自动连服与组网工具。\","
+        return "{\"version\":\"" + VERSION + "\",\"notes\":\"v" + VERSION + " 山河中枢：总览实时统计在线玩家与去重注册账号数（每 3 秒刷新），账号注册与登录不区分大小写/全半角防重名；延续十一群系按气候概率交错随机刷新（新增云上高原/苍茫山脉/阡陌平原/栖霞盆地）、区块高度提升至 128、底层约 300 格基岩、新增桃树/柳树/樱花树、墨傀/白骨妖/山魈/赤魇四种怪物、真实满月贴图、去雾更清晰、强化光追、床与煤炭配方、手机点击放置/长按破坏与工具等级掉落、联机大厅自动连服与组网工具。\","
                 + "\"downloadUrl\":\"" + GITHUB_DESKTOP_URL + "\",\"apkUrl\":\"" + GITHUB_APK_URL + "\",\"sha256\":\"\",\"size\":0,\"publishedAt\":" + System.currentTimeMillis() + ",\"history\":[]}";
     }
     static String defaultAnnouncements() {
@@ -753,16 +757,17 @@ public final class MasterServer {
     }
 
     void apiStatus(HttpExchange ex) throws IOException {
-        int running = 0, onlineInRooms = 0;
+        int running = 0;
         for (RoomCfg c : rooms.values()) {
             RoomRt rt = runtimes.get(c.id);
-            if (rt != null && "running".equals(rt.status)) { running++; onlineInRooms += rt.online; }
+            if (rt != null && "running".equals(rt.status)) running++;
         }
-        int userCount = users.get("users").child == null ? 0 : countChildren(users.get("users"));
+        LiveStat ls = collectLiveStats();
+        int onlineInRooms = ls.roomPlayers, userCount = ls.accounts;
         StringBuilder sb = new StringBuilder(600);
         sb.append("{\"ok\":true,\"name\":").append(q(serverName)).append(",\"motd\":").append(q(motd))
                 .append(",\"version\":").append(q(VERSION)).append(",\"uptimeSeconds\":").append((System.currentTimeMillis() - startMs) / 1000)
-                .append(",\"accounts\":").append(userCount).append(",\"onlinePlayers\":").append(online.size())
+                .append(",\"accounts\":").append(userCount).append(",\"onlinePlayers\":").append(ls.onlinePlayers).append(",\"socialOnline\":").append(ls.socialOnline)
                 .append(",\"roomsTotal\":").append(rooms.size()).append(",\"roomsRunning\":").append(running).append(",\"roomOnline\":").append(onlineInRooms)
                 .append(",\"chatMessages\":").append(countChildren(chat)).append(",\"models\":").append(countChildren(modelsMeta))
                 .append(",\"resources\":").append(countChildren(resourcesMeta)).append(",\"worlds\":").append(countChildren(worldsMeta))
@@ -776,6 +781,107 @@ public final class MasterServer {
     }
 
     static int countChildren(JsonValue v) { int n = 0; if (v != null) for (JsonValue c = v.child; c != null; c = c.next) n++; return n; }
+
+    /** 账号名归一化键：去首尾空白、全半角统一（NFKC）、英文不区分大小写。用于防重名与登录匹配。 */
+    static String nameKey(String n) {
+        if (n == null) return "";
+        String s = n.trim();
+        try { s = Normalizer.normalize(s, Normalizer.Form.NFKC); } catch (Exception ignored) {}
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    /** 按归一化键查找已注册账号的原始键名；优先精确匹配。 */
+    String findUserKey(String name) {
+        if (name == null) return null;
+        JsonValue us = users.get("users");
+        if (us == null) return null;
+        String raw = name.trim();
+        if (us.has(raw)) return raw;
+        String key = nameKey(raw);
+        for (JsonValue v = us.child; v != null; v = v.next) if (nameKey(v.name).equals(key)) return v.name;
+        return null;
+    }
+
+    static final class LiveStat {
+        int onlinePlayers, roomPlayers, socialOnline, accounts, accountsMaster, accountsRoom;
+        final List<String[]> onlineList = new ArrayList<>();
+    }
+
+    /** 实时汇总：在线玩家来自各运行中房间的 /status 名单 + 大厅在线心跳；注册账号为中枢账号与全部世界房间 users.json 去重后的总数。 */
+    LiveStat collectLiveStats() {
+        LiveStat st = new LiveStat();
+        LinkedHashMap<String, String[]> seen = new LinkedHashMap<>();
+        int namedInRooms = 0;
+        for (RoomCfg c : rooms.values()) {
+            RoomRt rt = runtimes.get(c.id);
+            if (rt == null || !"running".equals(rt.status)) continue;
+            st.roomPlayers += rt.online;
+            if (rt.players != null) for (String p : rt.players) {
+                if (p == null || p.trim().isEmpty()) continue;
+                namedInRooms++;
+                String k = nameKey(p);
+                if (!seen.containsKey(k)) seen.put(k, new String[]{p.trim(), c.name});
+            }
+        }
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Online> e : online.entrySet()) {
+            Online o = e.getValue();
+            if (o == null || now - o.lastSeen >= 90_000L) continue;
+            st.socialOnline++;
+            String k = nameKey(e.getKey());
+            if (!seen.containsKey(k)) {
+                String room = (o.room == null || o.room.trim().isEmpty()) ? "大厅" : o.room.trim();
+                seen.put(k, new String[]{e.getKey(), room});
+            }
+        }
+        st.onlineList.addAll(seen.values());
+        st.onlinePlayers = seen.size() + Math.max(0, st.roomPlayers - namedInRooms);
+        Set<String> allNames = new LinkedHashSet<>(), roomNames = new HashSet<>();
+        synchronized (LOCK) {
+            for (JsonValue v = users.get("users").child; v != null; v = v.next) {
+                st.accountsMaster++;
+                allNames.add(nameKey(v.name));
+            }
+        }
+        roomNames.addAll(roomAccountKeys());
+        allNames.addAll(roomNames);
+        st.accountsRoom = roomNames.size();
+        st.accounts = allNames.size();
+        return st;
+    }
+
+    /** 读取全部世界房间 users.json 里的账号名归一化键（用于跨房间去重统计与注册防重名）。 */
+    Set<String> roomAccountKeys() {
+        Set<String> out = new HashSet<>();
+        File[] rds = roomsWorldDir.listFiles();
+        if (rds != null) for (File rd : rds) {
+            if (rd == null || !rd.isDirectory()) continue;
+            File[] candidates = new File[]{new File(rd, "world/users.json"), new File(rd, "users.json")};
+            Set<String> seenFiles = new HashSet<>();
+            for (File uf : candidates) {
+                try {
+                    if (!uf.isFile() || !seenFiles.add(uf.getCanonicalPath())) continue;
+                    if (uf.length() > 8 * 1024 * 1024) continue;
+                    String txt = new String(Files.readAllBytes(uf.toPath()), StandardCharsets.UTF_8);
+                    JsonValue root = JSON.parse(txt);
+                    JsonValue us = root == null ? null : root.get("users");
+                    if (us == null) continue;
+                    for (JsonValue v = us.child; v != null; v = v.next) {
+                        String k = nameKey(v.name);
+                        if (!k.isEmpty()) out.add(k);
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return out;
+    }
+
+    int activeSocialOnline() {
+        long now = System.currentTimeMillis();
+        int n = 0;
+        for (Online o : online.values()) if (o != null && now - o.lastSeen < 90_000L) n++;
+        return n;
+    }
 
     void apiServerInfo(HttpExchange ex) throws IOException {
         List<String> ips = new ArrayList<>();
@@ -819,7 +925,7 @@ public final class MasterServer {
             synchronized (LOCK) {
                 if (!validName(name)) err = "昵称需为 2–16 位中文、字母、数字、下划线或短横线";
                 else if (pw.length() < 4 || pw.length() > 64) err = "密码长度需为 4–64 位";
-                else if (users.get("users").has(name)) err = "该昵称已被注册";
+                else if (findUserKey(name) != null || roomAccountKeys().contains(nameKey(name))) err = "该昵称已被注册（不区分大小写与全半角，请换一个名字或直接登录）";
                 else {
                     String salt = newSalt();
                     JsonValue u = new JsonValue(JsonValue.ValueType.object);
@@ -845,9 +951,12 @@ public final class MasterServer {
             int fails = loginFails.getOrDefault(name, 0);
             if (fails >= 8) { json(ex, 429, "{\"ok\":false,\"error\":\"尝试次数过多，请稍后再试\"}"); return; }
             boolean ok = false, admin = false, banned = false; String reason = "";
+            String loginName = name;
             synchronized (LOCK) {
-                JsonValue u = users.get("users").get(name);
+                String key = findUserKey(name);
+                JsonValue u = key == null ? null : users.get("users").get(key);
                 if (u != null) {
+                    loginName = key;
                     String h = hashPw(pw, u.getString("salt", ""));
                     ok = MessageDigest.isEqual(h.getBytes(StandardCharsets.UTF_8), u.getString("hash", "").getBytes(StandardCharsets.UTF_8));
                     admin = "admin".equals(u.getString("role", "user"));
@@ -858,9 +967,9 @@ public final class MasterServer {
             if (!ok) { loginFails.put(name, fails + 1); json(ex, 401, "{\"ok\":false,\"error\":\"账号或密码错误\"}"); return; }
             if (banned) { json(ex, 403, "{\"ok\":false,\"error\":" + q("账号已被封禁" + (reason.isEmpty() ? "" : "：" + reason)) + "}"); return; }
             loginFails.remove(name);
-            Session s = createSession(name, admin, sessionTtlMs);
-            audit("auth.login", name, "ip=" + ip);
-            json(ex, 200, "{\"ok\":true,\"user\":" + userJson(name) + ",\"token\":" + q(s.token) + ",\"expires\":" + s.expires + "}");
+            Session s = createSession(loginName, admin, sessionTtlMs);
+            audit("auth.login", loginName, "ip=" + ip);
+            json(ex, 200, "{\"ok\":true,\"user\":" + userJson(loginName) + ",\"token\":" + q(s.token) + ",\"expires\":" + s.expires + "}");
             return;
         }
         if ("logout".equals(act) && "POST".equals(method)) {
@@ -907,7 +1016,7 @@ public final class MasterServer {
             o.room = clip(b.getString("room", ""), 32);
             o.client = clip(b.getString("client", ""), 32);
         }
-        json(ex, 200, "{\"ok\":true,\"online\":" + online.size() + "}");
+        json(ex, 200, "{\"ok\":true,\"online\":" + activeSocialOnline() + "}");
     }
 
     void apiOnline(HttpExchange ex) throws IOException {
@@ -1508,20 +1617,23 @@ public final class MasterServer {
             int fails = loginFails.getOrDefault("admin:" + ip, 0);
             if (fails >= 10) { json(ex, 429, "{\"ok\":false,\"error\":\"尝试过多，请稍后再试\"}"); return; }
             boolean ok = false; boolean admin = true;
+            String adminLoginName = u;
             if (u.equals(adminUser) && pw.equals(adminPassword)) ok = true;
             else {
                 synchronized (LOCK) {
-                    JsonValue acc = users.get("users").get(u);
+                    String key = findUserKey(u);
+                    JsonValue acc = key == null ? null : users.get("users").get(key);
                     if (acc != null && "admin".equals(acc.getString("role", "user")) && !acc.getBoolean("banned", false)) {
                         String h = hashPw(pw, acc.getString("salt", ""));
                         ok = MessageDigest.isEqual(h.getBytes(StandardCharsets.UTF_8), acc.getString("hash", "").getBytes(StandardCharsets.UTF_8));
+                        if (ok) adminLoginName = key;
                     }
                 }
             }
             if (!ok) { loginFails.put("admin:" + ip, fails + 1); json(ex, 401, "{\"ok\":false,\"error\":\"管理员账号或密码错误\"}"); return; }
             loginFails.remove("admin:" + ip);
-            Session s = createSession(ok && u.equals(adminUser) ? adminUser : u, true, 12 * 3600_000L);
-            audit("admin.login", u, "ip=" + ip);
+            Session s = createSession(ok && adminLoginName.equals(adminUser) ? adminUser : adminLoginName, true, 12 * 3600_000L);
+            audit("admin.login", adminLoginName, "ip=" + ip);
             json(ex, 200, "{\"ok\":true,\"token\":" + q(s.token) + ",\"expires\":" + s.expires + ",\"user\":" + q(s.user) + "}");
             return;
         }
@@ -1687,9 +1799,10 @@ public final class MasterServer {
         File disk = dataDir;
         long diskTotal = disk.getTotalSpace(), diskFree = disk.getUsableSpace();
         Runtime rt = Runtime.getRuntime();
-        int running = 0, roomPlayers = 0;
-        for (RoomCfg c : rooms.values()) { RoomRt r = runtimes.get(c.id); if (r != null && "running".equals(r.status)) { running++; roomPlayers += r.online; } }
-        StringBuilder sb = new StringBuilder(900);
+        int running = 0;
+        for (RoomCfg c : rooms.values()) { RoomRt r = runtimes.get(c.id); if (r != null && "running".equals(r.status)) running++; }
+        LiveStat ls = collectLiveStats();
+        StringBuilder sb = new StringBuilder(1200);
         sb.append("{\"ok\":true,\"name\":").append(q(serverName)).append(",\"version\":").append(q(VERSION))
                 .append(",\"uptime\":").append((System.currentTimeMillis() - startMs) / 1000)
                 .append(",\"time\":").append(System.currentTimeMillis())
@@ -1700,10 +1813,19 @@ public final class MasterServer {
                 .append(",\"memTotal\":").append((long) memTotal).append(",\"memFree\":").append((long) memFree)
                 .append(",\"diskTotal\":").append(diskTotal).append(",\"diskFree\":").append(diskFree)
                 .append(",\"heapUsed\":").append(rt.totalMemory() - rt.freeMemory()).append(",\"heapMax\":").append(rt.maxMemory())
-                .append(",\"counts\":{\"accounts\":").append(countChildren(users.get("users"))).append(",\"onlinePlayers\":").append(online.size())
-                .append(",\"rooms\":").append(rooms.size()).append(",\"roomsRunning\":").append(running).append(",\"roomPlayers\":").append(roomPlayers)
+                .append(",\"counts\":{\"accounts\":").append(ls.accounts).append(",\"accountsMaster\":").append(ls.accountsMaster).append(",\"accountsRoom\":").append(ls.accountsRoom)
+                .append(",\"onlinePlayers\":").append(ls.onlinePlayers).append(",\"socialOnline\":").append(ls.socialOnline)
+                .append(",\"rooms\":").append(rooms.size()).append(",\"roomsRunning\":").append(running).append(",\"roomPlayers\":").append(ls.roomPlayers)
                 .append(",\"chat\":").append(countChildren(chat)).append(",\"models\":").append(countChildren(modelsMeta))
                 .append(",\"resources\":").append(countChildren(resourcesMeta)).append(",\"worlds\":").append(countChildren(worldsMeta)).append('}')
+                .append(",\"onlineList\":[");
+        for (int oi = 0; oi < ls.onlineList.size(); oi++) {
+            String[] on = ls.onlineList.get(oi);
+            if (oi > 0) sb.append(',');
+            sb.append("{\"name\":").append(q(on[0])).append(",\"room\":").append(q(on[1])).append('}');
+        }
+        sb.append(']')
+                .append(",\"statsAt\":").append(System.currentTimeMillis())
                 .append(",\"httpPort\":").append(httpPort).append(",\"publicHost\":").append(q(publicHost))
                 .append(",\"lanAddresses\":[");
         List<String> ips = localIps();
@@ -1778,7 +1900,11 @@ public final class MasterServer {
         try (OutputStream os = ex.getResponseBody()) { os.write(body); }
     }
 
-    static void json(HttpExchange ex, int code, String s) throws IOException { send(ex, code, "application/json; charset=utf-8", s.getBytes(StandardCharsets.UTF_8)); }
+    static void json(HttpExchange ex, int code, String s) throws IOException {
+        ex.getResponseHeaders().set("Cache-Control", "no-store, no-cache, must-revalidate");
+        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        send(ex, code, "application/json; charset=utf-8", s.getBytes(StandardCharsets.UTF_8));
+    }
 
     byte[] readBody(HttpExchange ex, int max) throws IOException { return readAll(ex.getRequestBody(), max); }
 

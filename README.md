@@ -2,7 +2,7 @@
 
 水墨界面 × 写实体素沙盒的大型单机网游：电脑端 / 安卓端客户端 + 大型单机主服务器（账号、联机大厅、世界房间、Web 管理后台）。
 
-当前版本：**1.9.0「灵境大改 · 十一群系」**（2026-12-25）
+当前版本：**1.9.1「山河中枢 · 实时统计与防重名」**（2026-12-25）
 
 ## 下载（GitHub Releases）
 
@@ -79,7 +79,7 @@ bash 墨境主服务器/src/build.sh
 
 ```bash
 export GITHUB_TOKEN=<你的 GitHub Token>   # 需要 repo 权限；只在本机环境变量里使用
-bash scripts/publish-release.sh 1.9.0
+bash scripts/publish-release.sh 1.9.1
 ```
 
 脚本会依次执行：
@@ -102,6 +102,12 @@ git add -A && git commit -m "feat: ..." && git push
 - 每次新版本必须使用同一个签名密钥 `InkRealm/_dev/keystore/inkrealm.jks`，否则 Android 无法覆盖安装旧版本。
 - 三个 Release 资产文件名保持固定（`InkRealm.apk` / `InkRealm-Desktop.zip` / `InkRealm-Server.zip`），这样 `releases/latest/download/<文件名>` 与主服务器的更新链接永远有效；版本号体现在 tag / 发布标题里。
 - 单文件不要超过 100 MB 提交进 Git；大文件走 Releases。
+
+## 1.9.1 主要内容
+
+- 山河中枢总览每 3 秒实时刷新在线玩家、注册账号数，并列出当前在线玩家与所在世界。
+- 注册账号跨中枢与全部世界房间去重统计；注册与登录不区分英文大小写与全角半角，杜绝重名。
+- 房间服务端与本地客户端账号系统同步防重名；已有账号可用任意大小写登录。
 
 ## 1.9.0 主要内容
 

@@ -21,7 +21,7 @@ if len(sys.argv) < 3:
 
 rel = os.path.abspath(sys.argv[1])
 out = os.path.abspath(sys.argv[2])
-version = sys.argv[3] if len(sys.argv) > 3 else "1.9.0"
+version = sys.argv[3] if len(sys.argv) > 3 else "1.9.1"
 
 # Keep this list in sync with "managed" in _dev/scripts/build-release.sh (config/installed.json).
 def managed_files(version):
@@ -37,13 +37,20 @@ def managed_files(version):
         ("content/news.json", True),
     ]
 
-TITLES = {"1.9.0": "1.9.0 灵境大改 · 十一群系"}
+TITLES = {"1.9.0": "1.9.0 灵境大改 · 十一群系", "1.9.1": "1.9.1 山河中枢 · 实时统计与防重名"}
 NOTES = {
     "1.9.0": [
         "世界高度上限提升到 128 格、地底约 300 格基岩封底；七种世界类型与十一种气候群系按概率交错随机生成",
         "新增桃树、柳树、樱花树；远景去雾，光追强度上限放大到 200%，月亮换成真实满月贴图",
         "工具等级掉落：方块需要达到对应镐级才会掉落；手机改为点击放置、长按破坏与平滑转视角",
         "夜晚与地底新增墨傀、白骨妖、山魈、赤魇；新增床、煤炭、木斧配方；联机大厅支持自动连服",
+        "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases",
+    ],
+    "1.9.1": [
+        "山河中枢总览实时统计：每 3 秒刷新在线玩家、注册账号数，并列出当前在线玩家与所在世界",
+        "注册账号跨中枢与全部世界房间去重统计，真实反映玩家开户总数",
+        "注册与登录统一不区分英文大小写、不区分全角半角，杜绝同名账号",
+        "房间服务端与本地客户端账号系统同步防重名，已有账号可用任意大小写登录",
         "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases",
     ]
 }
