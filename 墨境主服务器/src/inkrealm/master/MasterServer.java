@@ -486,6 +486,7 @@ public final class MasterServer {
             cmd.add("--name"); cmd.add(c.name);
             cmd.add("--motd"); cmd.add(c.motd == null ? "" : c.motd);
             cmd.add("--seed"); cmd.add(String.valueOf(c.seed));
+            cmd.add("--master"); cmd.add("http://127.0.0.1:" + httpPort);
             try {
                 ProcessBuilder pb = new ProcessBuilder(cmd);
                 pb.directory(root);
@@ -876,6 +877,38 @@ public final class MasterServer {
         return out;
     }
 
+    static final class RoomCred { String name, salt, hash; }
+
+    /** 在全部世界房间 users.json 中查找同名账号的盐与哈希（供中枢登录时迁移/验证房间旧账号）。 */
+    RoomCred findRoomCredential(String name) {
+        String key = nameKey(name);
+        File[] rds = roomsWorldDir.listFiles();
+        if (rds == null) return null;
+        for (File rd : rds) {
+            if (rd == null || !rd.isDirectory()) continue;
+            File[] candidates = new File[]{new File(rd, "world/users.json"), new File(rd, "users.json")};
+            Set<String> seenFiles = new HashSet<>();
+            for (File uf : candidates) {
+                try {
+                    if (!uf.isFile() || !seenFiles.add(uf.getCanonicalPath())) continue;
+                    if (uf.length() > 8 * 1024 * 1024) continue;
+                    String txt = new String(Files.readAllBytes(uf.toPath()), StandardCharsets.UTF_8);
+                    JsonValue root = JSON.parse(txt);
+                    JsonValue us = root == null ? null : root.get("users");
+                    if (us == null) continue;
+                    for (JsonValue v = us.child; v != null; v = v.next) {
+                        if (!nameKey(v.name).equals(key)) continue;
+                        String salt = v.getString("salt", ""), hash = v.getString("hash", "");
+                        if (salt.isEmpty() || hash.isEmpty()) continue;
+                        RoomCred rc = new RoomCred(); rc.name = v.name; rc.salt = salt; rc.hash = hash;
+                        return rc;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+
     int activeSocialOnline() {
         long now = System.currentTimeMillis();
         int n = 0;
@@ -962,6 +995,23 @@ public final class MasterServer {
                     admin = "admin".equals(u.getString("role", "user"));
                     banned = u.getBoolean("banned", false); reason = u.getString("reason", "");
                     if (ok && !banned) { u.remove("lastLogin"); u.addChild("lastLogin", new JsonValue(System.currentTimeMillis())); saveAccounts(); }
+                } else {
+                    // 中枢里还没有该账号：尝试从世界房间 users.json 迁移验证（旧房间自动开户的账号也能在中枢/启动器/任意房间登录）
+                    RoomCred rc = findRoomCredential(name);
+                    if (rc != null) {
+                        String h = hashPw(pw, rc.salt);
+                        if (MessageDigest.isEqual(h.getBytes(StandardCharsets.UTF_8), rc.hash.getBytes(StandardCharsets.UTF_8))) {
+                            JsonValue nu = new JsonValue(JsonValue.ValueType.object);
+                            nu.addChild("salt", new JsonValue(rc.salt)); nu.addChild("hash", new JsonValue(rc.hash));
+                            nu.addChild("role", new JsonValue("user")); nu.addChild("banned", new JsonValue(false));
+                            nu.addChild("created", new JsonValue(System.currentTimeMillis())); nu.addChild("lastLogin", new JsonValue(System.currentTimeMillis()));
+                            nu.addChild("reason", new JsonValue(""));
+                            users.get("users").addChild(rc.name, nu);
+                            saveAccounts();
+                            loginName = rc.name; ok = true; admin = false; banned = false; reason = "";
+                            audit("auth.import_room", rc.name, "ip=" + ip);
+                        }
+                    }
                 }
             }
             if (!ok) { loginFails.put(name, fails + 1); json(ex, 401, "{\"ok\":false,\"error\":\"账号或密码错误\"}"); return; }

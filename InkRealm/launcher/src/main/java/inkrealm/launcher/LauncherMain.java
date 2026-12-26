@@ -587,10 +587,46 @@ public final class LauncherMain {
             }
             LauncherAuth.Result r = LauncherAuth.authenticate(home, name, pass, register);
             if (!r.ok) {
+                // 本机没有这个账号（或不是本机账号）时，去山河中枢验证已注册账号；通过后自动在本机建档并登录
+                if (!register && loginStatus != null) {
+                    final String fn = name, fp = pass;
+                    final String server = effectiveMasterUrl();
+                    loginStatus.setForeground(INK);
+                    loginStatus.setText("正在向山河中枢验证账号，请稍候…");
+                    Thread t = new Thread(new Runnable() {
+                        @Override public void run() {
+                            final MasterClient.AuthResult mr = MasterClient.loginOrRegister(server, fn, fp);
+                            SwingUtilities.invokeLater(new Runnable() {
+                                @Override public void run() {
+                                    if (!mr.ok) {
+                                        if (loginStatus != null) { loginStatus.setForeground(VERMILION); loginStatus.setText(mr.error == null || mr.error.isEmpty() ? "账号或密码错误" : mr.error); }
+                                        return;
+                                    }
+                                    String canonical = (mr.user == null || mr.user.trim().isEmpty()) ? fn : mr.user.trim();
+                                    LauncherAuth.Result r2 = LauncherAuth.authenticate(home, canonical, fp, true);
+                                    if (!r2.ok) {
+                                        if (loginStatus != null) { loginStatus.setForeground(VERMILION); loginStatus.setText(r2.message); }
+                                        return;
+                                    }
+                                    if (loginUserField != null) loginUserField.setText(canonical);
+                                    completeLogin(canonical, fp, mr, server);
+                                }
+                            });
+                        }
+                    }, "InkMasterLogin");
+                    t.setDaemon(true);
+                    t.start();
+                    return;
+                }
                 loginStatus.setForeground(VERMILION);
                 loginStatus.setText(r.message);
                 return;
             }
+            completeLogin(name, pass, null, null);
+        }
+
+        /** 本地账号校验通过（或已通过山河中枢验证并落本机）后，完成登录收尾。 */
+        void completeLogin(String name, String pass, MasterClient.AuthResult pre, String server) {
             currentUser = name;
             loggedIn = true;
             rememberLogin = rememberBox == null || rememberBox.isSelected();
@@ -607,7 +643,13 @@ public final class LauncherMain {
             setStatus("欢迎，" + currentUser + " • 登录成功，点击「启动墨境」直接进入山河", -1f);
             masterUser = ""; masterToken = ""; masterSyncError = "";
             saveMasterSession();
-            syncMasterAsync(name, pass);
+            if (pre != null && pre.ok) {
+                masterUrl = server; masterUser = (pre.user == null || pre.user.isEmpty()) ? currentUser : pre.user; masterToken = pre.token; masterSyncError = "";
+                saveMasterSession();
+                sendPresenceAsync();
+            } else {
+                syncMasterAsync(name, pass);
+            }
         }
 
         void syncAutoLoginSetting(boolean on) {

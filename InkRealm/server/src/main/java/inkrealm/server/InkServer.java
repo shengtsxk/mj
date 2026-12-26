@@ -47,6 +47,7 @@ public final class InkServer {
     private volatile float timeOfDay = 0.34f;
     private String version = loadVersion();
     private int httpPort = 8788;          // HTTP status / health endpoint (0 disables)
+    private String masterUrl = "";        // 山河中枢地址（统一账号验证；为空时退回单房间本地账号）
     private String configPath = "";
     private ServerSocket httpSocket;
     private final long startTime = System.currentTimeMillis();
@@ -137,6 +138,7 @@ public final class InkServer {
             else if ("--motd".equals(a)) motd = v;
             else if ("--time".equals(a)) { try { timeOfDay = Float.parseFloat(v); } catch (Exception ignored) {} }
             else if ("--version".equals(a)) version = v;
+            else if ("--master".equals(a)) masterUrl = v == null ? "" : v.trim();
         }
     }
 
@@ -162,6 +164,7 @@ public final class InkServer {
         if (p.getProperty("mode") != null) mode = p.getProperty("mode").trim();
         if (p.getProperty("time") != null) { try { timeOfDay = Float.parseFloat(p.getProperty("time").trim()); } catch (Exception ignored) {} }
         if (p.getProperty("seed") != null) { try { seed = Long.parseLong(p.getProperty("seed").trim()); } catch (Exception ignored) {} }
+        if (p.getProperty("master-url") != null) masterUrl = p.getProperty("master-url").trim();
         System.out.println("[InkServer] 已加载配置: " + f.getPath());
     }
 
@@ -429,6 +432,71 @@ public final class InkServer {
         return null;
     }
 
+    private static final class MasterAuthResult {
+        boolean reachable, ok;
+        String name = "", error = "";
+    }
+
+    /** 向山河中枢 /api/auth/login|register 验证账号；返回 reachable=是否连上中枢，ok=验证是否通过。 */
+    private MasterAuthResult masterAuth(String action, String rawName, String pass) {
+        MasterAuthResult out = new MasterAuthResult();
+        if (masterUrl == null || masterUrl.trim().isEmpty()) return out;
+        String base = masterUrl.trim();
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(base + "/api/auth/" + action);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(4500);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] body = ("{\"name\":\"" + esc(rawName) + "\",\"password\":\"" + esc(pass) + "\"}").getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(body.length);
+            try (OutputStream os = conn.getOutputStream()) { os.write(body); }
+            int code = conn.getResponseCode();
+            java.io.InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            String text = "";
+            if (is != null) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096]; int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                is.close();
+                text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            }
+            out.reachable = true;
+            try {
+                JsonValue j = new JsonReader().parse(text);
+                if (j != null) {
+                    out.ok = code >= 200 && code < 300 && j.getBoolean("ok", false);
+                    out.error = j.getString("error", "");
+                    JsonValue uj = j.get("user");
+                    if (uj != null) out.name = uj.getString("name", "");
+                }
+            } catch (Exception ignored) {}
+            if (out.ok && (out.name == null || out.name.isEmpty())) out.name = rawName;
+            return out;
+        } catch (Exception e) {
+            out.reachable = false;
+            out.ok = false;
+            return out;
+        } finally {
+            if (conn != null) { try { conn.disconnect(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private User makeLocalUser(String uname, String pass) {
+        User u = new User();
+        u.name = uname;
+        byte[] salt = new byte[16]; rng.nextBytes(salt);
+        u.saltHex = hex(salt);
+        u.hashHex = hex(pbkdf2(pass.toCharArray(), salt, 90000, 32));
+        users.put(uname, u);
+        saveUsers();
+        return u;
+    }
+
     private void handleAuth(Client c, JsonValue m) {
         if (c.authed) return;
         String inputName = clean(m.getString("user", ""), 16).trim();
@@ -438,21 +506,64 @@ public final class InkServer {
         if (name.length() < 2 || name.length() > 16) { c.send("{\"t\":\"auth_err\",\"msg\":\"账号长度需为 2–16 位\"}"); return; }
         if (pass.length() < 4) { c.send("{\"t\":\"auth_err\",\"msg\":\"密码至少需要 4 位\"}"); return; }
         User u;
+        boolean masterOk = false;
+        String masterName = inputName;
+        User existing = null;
+        boolean localPassOk = false;
+        synchronized (lock) {
+            existing = findUser(inputName);
+            if (existing != null) {
+                byte[] salt = unhex(existing.saltHex);
+                byte[] h = pbkdf2(pass.toCharArray(), salt, 90000, 32);
+                localPassOk = MessageDigest.isEqual(h, unhex(existing.hashHex));
+            }
+        }
+        if (!localPassOk && masterUrl != null && !masterUrl.isEmpty()) {
+            // 房间本地没有该账号，或本地密码不匹配时，统一到山河中枢验证（实现同账号全服/多端登录）
+            MasterAuthResult mr = masterAuth("login", inputName, pass);
+            if (!mr.ok && mr.reachable && existing == null) {
+                MasterAuthResult rr = masterAuth("register", inputName, pass);
+                if (rr.ok) mr = rr;
+                else if (mr.error.isEmpty() || (rr.error != null && rr.error.contains("已被注册"))) {
+                    if (mr.error.isEmpty()) mr.error = rr.error;
+                }
+            }
+            if (mr.ok) {
+                masterOk = true;
+                if (mr.name != null && !mr.name.trim().isEmpty()) masterName = mr.name.trim();
+            } else if (mr.reachable) {
+                String em = mr.error == null ? "" : mr.error.trim();
+                if (!(em.contains("封禁") || em.contains("次数过多") || em.contains("昵称") || em.contains("密码长度"))) em = "通行证或密码不正确";
+                c.send("{\"t\":\"auth_err\",\"msg\":\"" + esc(em) + "\"}");
+                log("认证失败: " + inputName + " (山河中枢验证未通过)");
+                return;
+            }
+            // 中枢不可达：已有账号走本地校验，新账号保留旧的自动开户兜底
+        }
         synchronized (lock) {
             u = findUser(inputName);
             if (u == null) {
-                u = new User(); u.name = inputName;
-                byte[] salt = new byte[16]; rng.nextBytes(salt);
-                u.saltHex = hex(salt);
-                u.hashHex = hex(pbkdf2(pass.toCharArray(), salt, 90000, 32));
-                users.put(inputName, u);
-                saveUsers();
-                log("新旅人「" + inputName + "」首次到访，已自动开户");
+                if (masterOk) {
+                    u = makeLocalUser(masterName, pass);
+                    name = u.name;
+                    log("旅人「" + u.name + "」已通过山河中枢验证并同步到本房间");
+                } else if (existing != null) {
+                    c.send("{\"t\":\"auth_err\",\"msg\":\"通行证或密码不正确\"}");
+                    return;
+                } else {
+                    u = makeLocalUser(inputName, pass);
+                    name = u.name;
+                    log("新旅人「" + u.name + "」首次到访，已自动开户");
+                }
             } else {
                 name = u.name; // 登录统一归到注册时的原始名字，防止大小写/全半角重名
-                byte[] salt = unhex(u.saltHex);
-                byte[] h = pbkdf2(pass.toCharArray(), salt, 90000, 32);
-                if (!MessageDigest.isEqual(h, unhex(u.hashHex))) {
+                if (masterOk) {
+                    // 保留账号原本的昵称与社交数据，只把密码更新为中枢验证通过的凭证
+                    byte[] salt = new byte[16]; rng.nextBytes(salt);
+                    u.saltHex = hex(salt);
+                    u.hashHex = hex(pbkdf2(pass.toCharArray(), salt, 90000, 32));
+                    saveUsers();
+                } else if (!localPassOk) {
                     c.send("{\"t\":\"auth_err\",\"msg\":\"通行证或密码不正确（若首次来访，请换一个未被注册的账号）\"}");
                     log("认证失败: " + inputName + " (与「" + u.name + "」重名或密码不匹配)");
                     return;
