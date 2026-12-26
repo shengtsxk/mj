@@ -18,11 +18,12 @@ public final class Noise {
 
     static float fade(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
     private static float lerp(float t, float a, float b) { return a + t * (b - a); }
+    // 1.10.9: 8-way branchy grad() replaced by linear coefficient tables (same products/sums as the switch).
+    private static final float[] G2X = {1f, -1f, 1f, -1f, 1f, -1f, 0f, 0f};
+    private static final float[] G2Y = {1f, 1f, -1f, -1f, 0f, 0f, 1f, -1f};
     private static float grad(int hash, float x, float y) {
-        switch (hash & 7) {
-            case 0: return x + y; case 1: return -x + y; case 2: return x - y; case 3: return -x - y;
-            case 4: return x; case 5: return -x; case 6: return y; default: return -y;
-        }
+        int h = hash & 7;
+        return G2X[h] * x + G2Y[h] * y;
     }
     // 1.9.8 性能：把 grad3 的 16 种梯度预展开为线性系数表，去掉每次采样的分支与条件选择。
     // 原公式对 x/y/z 是线性的（只有两个轴带 ±1 系数），查表点积结果与旧实现数值一致。
@@ -48,7 +49,8 @@ public final class Noise {
         float xf = x - xi, yf = y - yi;
         int X = xi & 255, Y = yi & 255;
         float u = fade(xf), v = fade(yf);
-        int aa = p[p[X] + Y], ab = p[p[X] + Y + 1], ba = p[p[X + 1] + Y], bb = p[p[X + 1] + Y + 1];
+        int A = p[X] + Y, B = p[X + 1] + Y;
+        int aa = p[A], ab = p[A + 1], ba = p[B], bb = p[B + 1];
         return lerp(v, lerp(u, grad(aa, xf, yf), grad(ba, xf - 1, yf)),
                 lerp(u, grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1)));
     }
@@ -109,14 +111,17 @@ public final class Noise {
             h = p[AB + 1];  set18(h);
             h = p[BB + 1];  set21(h);
         }
-        private void set0(int h)  { int m = h & 15; g0 = G3X[m];  g1 = G3Y[m];  g2 = G3Z[m]; }
-        private void set3(int h)  { int m = h & 15; g3 = G3X[m];  g4 = G3Y[m];  g5 = G3Z[m]; }
-        private void set6(int h)  { int m = h & 15; g6 = G3X[m];  g7 = G3Y[m];  g8 = G3Z[m]; }
-        private void set9(int h)  { int m = h & 15; g9 = G3X[m];  g10 = G3Y[m]; g11 = G3Z[m]; }
-        private void set12(int h) { int m = h & 15; g12 = G3X[m]; g13 = G3Y[m]; g14 = G3Z[m]; }
-        private void set15(int h) { int m = h & 15; g15 = G3X[m]; g16 = G3Y[m]; g17 = G3Z[m]; }
-        private void set18(int h) { int m = h & 15; g18 = G3X[m]; g19 = G3Y[m]; g20 = G3Z[m]; }
-        private void set21(int h) { int m = h & 15; g21 = G3X[m]; g22 = G3Y[m]; g23 = G3Z[m]; }
+        // 1.10.9: xf/xf1/zf/zf1 are fixed for the whole column, so fold them into the x/z gradient fields
+        // here, once per y lattice cell (every ~9-24 layers), instead of multiplying them again on every sample.
+        // samplePre then computes (g0 + g1*yf) + g2 - bit-identical to (G3X*xf + G3Y*yf) + G3Z*zf.
+        private void set0(int h)  { int m = h & 15; g0 = G3X[m] * xf;  g1 = G3Y[m]; g2 = G3Z[m] * zf; }
+        private void set3(int h)  { int m = h & 15; g3 = G3X[m] * xf1; g4 = G3Y[m]; g5 = G3Z[m] * zf; }
+        private void set6(int h)  { int m = h & 15; g6 = G3X[m] * xf;  g7 = G3Y[m]; g8 = G3Z[m] * zf; }
+        private void set9(int h)  { int m = h & 15; g9 = G3X[m] * xf1; g10 = G3Y[m]; g11 = G3Z[m] * zf; }
+        private void set12(int h) { int m = h & 15; g12 = G3X[m] * xf;  g13 = G3Y[m]; g14 = G3Z[m] * zf1; }
+        private void set15(int h) { int m = h & 15; g15 = G3X[m] * xf1; g16 = G3Y[m]; g17 = G3Z[m] * zf1; }
+        private void set18(int h) { int m = h & 15; g18 = G3X[m] * xf;  g19 = G3Y[m]; g20 = G3Z[m] * zf1; }
+        private void set21(int h) { int m = h & 15; g21 = G3X[m] * xf1; g22 = G3Y[m]; g23 = G3Z[m] * zf1; }
         public float sample(float y) {
             int yi = (int) Math.floor(y);
             float yf = y - yi;
@@ -129,14 +134,14 @@ public final class Noise {
          */
         public float samplePre(int yi, float yf, float yf1, float v) {
             if (yi != lastYi) { lastYi = yi; loadCell(yi & 255); }
-            float n000 = g0 * xf  + g1 * yf  + g2 * zf;
-            float n100 = g3 * xf1 + g4 * yf  + g5 * zf;
-            float n010 = g6 * xf  + g7 * yf1 + g8 * zf;
-            float n110 = g9 * xf1 + g10 * yf1 + g11 * zf;
-            float n001 = g12 * xf  + g13 * yf  + g14 * zf1;
-            float n101 = g15 * xf1 + g16 * yf  + g17 * zf1;
-            float n011 = g18 * xf  + g19 * yf1 + g20 * zf1;
-            float n111 = g21 * xf1 + g22 * yf1 + g23 * zf1;
+            float n000 = g0 + g1 * yf  + g2;
+            float n100 = g3 + g4 * yf  + g5;
+            float n010 = g6 + g7 * yf1 + g8;
+            float n110 = g9 + g10 * yf1 + g11;
+            float n001 = g12 + g13 * yf  + g14;
+            float n101 = g15 + g16 * yf  + g17;
+            float n011 = g18 + g19 * yf1 + g20;
+            float n111 = g21 + g22 * yf1 + g23;
             return lerp(w,
                     lerp(v, lerp(u, n000, n100), lerp(u, n010, n110)),
                     lerp(v, lerp(u, n001, n101), lerp(u, n011, n111)));
