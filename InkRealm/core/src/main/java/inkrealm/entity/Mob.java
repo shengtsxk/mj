@@ -33,6 +33,11 @@ public class Mob {
     public boolean baby = false;
     public float babyTimer = 0f;
     public float breedCD = 0f;
+    /** 1.9.1: Minecraft-like AI state — panic/flee timer, strafe phase, graze timer and pack alert. */
+    public float fleeTimer = 0f;
+    public float strafePhase = 0f;
+    public float grazeTimer = 0f;
+    public float alertTimer = 0f;
 
     public Mob(int type, float x, float y, float z) {
         this.type = type; this.x = x; this.y = y; this.z = z; this.tx = x; this.tz = z;
@@ -40,6 +45,8 @@ public class Mob {
         this.hp = maxHp;
         this.yaw = (float) (Math.random() * 360.0);
         this.workTimer = 10f + (float) Math.random() * 10f;
+        this.strafePhase = (float) (Math.random() * 6.2831853);
+        this.grazeTimer = 3f + (float) Math.random() * 8f;
     }
 
     private static float baseHp(int t) {

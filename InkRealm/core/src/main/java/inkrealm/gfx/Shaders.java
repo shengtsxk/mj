@@ -174,6 +174,8 @@ public final class Shaders {
             "uniform float u_day;\n" +
             "uniform vec2 u_wind;\n" +
             "uniform float u_cloud;\n" +
+            "uniform float u_cloudDist;\n" +
+            "uniform float u_cloudQ;\n" +
             "uniform float u_precip;\n" +
             "uniform float u_thunder;\n" +
             "uniform float u_fogAmt;\n" +
@@ -229,7 +231,7 @@ public final class Shaders {
             "  else if (u_season > 1.5) { dayTop = vec3(0.16, 0.42, 0.82); dayHor = vec3(0.74, 0.85, 0.95); }\n" +
             "  else if (u_season > 0.5) { dayTop = vec3(0.09, 0.38, 0.90); dayHor = vec3(0.58, 0.84, 1.00); }\n" +
             "  vec3 duskTop = vec3(0.24, 0.34, 0.66);\n" +
-            "  vec3 duskHor = vec3(1.02, 0.60, 0.34);\n" +
+            "  vec3 duskHor = vec3(1.16, 0.58, 0.25);\n" +
             "  vec3 nTop = vec3(0.012, 0.022, 0.055);\n" +
             "  vec3 nHor = vec3(0.060, 0.095, 0.170);\n" +
             "  vec2 horiz = normalize(vec2(dir.x, dir.z) + vec2(0.00001));\n" +
@@ -239,7 +241,7 @@ public final class Shaders {
             "  vec3 horD = mix(dayHor, duskHor, sunset * (0.14 + 0.66 * sunSide));\n" +
             "  vec3 topD = mix(dayTop, duskTop, sunset * (0.10 + 0.24 * sunSide));\n" +
             "  vec3 daySky = mix(horD, topD, smoothstep(-0.01, 0.40, elev));\n" +
-            "  daySky = mix(daySky, vec3(1.0, 0.58, 0.30), sunset * azGlow * exp(-max(elev, 0.0) * 5.0) * 0.52);\n" +
+            "  daySky = mix(daySky, vec3(1.10, 0.60, 0.24), sunset * azGlow * exp(-max(elev, 0.0) * 4.2) * 0.66);\n" +
             "  vec3 nightSky = mix(nHor, nTop, smoothstep(-0.02, 0.70, elev));\n" +
             "  vec3 sky = mix(nightSky, daySky, day01);\n" +
             "  vec3 greySky = mix(vec3(0.08, 0.11, 0.17), mix(vec3(0.66, 0.72, 0.80), vec3(0.42, 0.46, 0.53), u_thunder * 0.6), day01);\n" +
@@ -301,12 +303,23 @@ public final class Shaders {
             "    sky += moonTint * moonDisc * (1.0 - lit) * 0.045 * night;\n" +
             "    sky = mix(sky, mcol * (0.55 + 0.65 * night), moonDisc * lit * night * (1.0 - cloudOccl * 0.82));\n" +
             "  }\n" +
+            // 1.9.1: rainbow ring opposite the sun + volumetric golden shafts
+            "  float rAng = acos(clamp(dot(dir, sdir), -1.0, 1.0));\n" +
+            "  float rBand = (1.0 - smoothstep(0.012, 0.085, abs(rAng - 0.72)));\n" +
+            "  float rMask = clamp(smoothstep(0.02, 0.22, u_precip) * 0.85 + smoothstep(0.35, 0.85, sunset) * 0.34, 0.0, 1.0) * smoothstep(0.0, 0.12, elev) * day01;\n" +
+            "  if (rBand * rMask > 0.002) {\n" +
+            "    float rp = (rAng - 0.64) * 58.0;\n" +
+            "    vec3 rc = vec3(0.95, 0.22, 0.18) * (1.0 - smoothstep(0.05, 0.85, abs(rp - 0.35))) + vec3(1.0, 0.72, 0.18) * (1.0 - smoothstep(0.05, 0.85, abs(rp - 1.15))) + vec3(0.25, 0.85, 0.32) * (1.0 - smoothstep(0.05, 0.85, abs(rp - 1.95))) + vec3(0.25, 0.48, 1.0) * (1.0 - smoothstep(0.05, 0.85, abs(rp - 2.75))) + vec3(0.55, 0.28, 0.92) * (1.0 - smoothstep(0.05, 0.85, abs(rp - 3.55)));\n" +
+            "    sky += rc * rBand * rMask * 0.72;\n" +
+            "  }\n" +
+            "  float shaft = pow(max(dot(dir, sdir), 0.0), 24.0) * (0.55 + 0.45 * fbm3(dir.xz * 5.0 + u_time * 0.03));\n" +
+            "  sky += vec3(1.0, 0.66, 0.30) * shaft * sunset * day01 * (1.0 - u_cloud * 0.55) * 0.38;\n" +
             // 1.6.0 volumetric-feel cumulus + cirrus decks: domain warp, billow puffs, sun-side self shadow, silver lining
             "  float cloudAlpha = 0.0;\n" +
             "  vec3 cloudCol = vec3(0.0);\n" +
             "  if (elev > -0.01) {\n" +
             "    float inv = 1.0 / (max(elev, 0.0) + 0.10);\n" +
-            "    vec2 cp = dir.xz * inv * 0.36;\n" +
+            "    vec2 cp = dir.xz * inv * 0.36 * (128.0 / max(u_cloudDist, 32.0));\n" +
             "    vec2 wind = u_wind * u_time * 0.010;\n" +
             "    float wx = fbm3(cp * 0.55 + vec2(1.7, 4.2) + wind * 0.4) - 0.5;\n" +
             "    float wz = fbm3(cp * 0.55 + vec2(7.3, 9.1) - wind * 0.3) - 0.5;\n" +

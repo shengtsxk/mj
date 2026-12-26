@@ -112,6 +112,18 @@ public final class Crafting {
         add("床", Blocks.BED, 1, Blocks.PLANKS, 3, Blocks.BEAST_HIDE, 3);
         add("煤炭 ×2", Blocks.COAL, 2, Blocks.CARBON, 1, Blocks.PLANKS, 1, Blocks.LOG, 1);
         add("木斧", Blocks.WOOD_AXE, 1, Blocks.PLANKS, 3, Blocks.LOG, 2);
+        // ---- 1.9.1 新物品配方
+        int bronze = Blocks.id("bronze_ingot"), cake = Blocks.id("osmanthus_cake"), bambooRice = Blocks.id("bamboo_rice"),
+                darkSword = Blocks.id("dark_iron_sword"), bronzeSword = Blocks.id("bronze_sword"), bronzePick = Blocks.id("bronze_pick"),
+                honey = Blocks.id("honey_jar"), jade = Blocks.id("jade_pendant"), bronzeIngot = Blocks.id("bronze_ingot");
+        if (bronze > 0) add("青铜锭 ×2", bronze, 2, Blocks.COPPER_ORE, 2, Blocks.COAL, 1);
+        if (cake > 0 && honey > 0) add("桂花糕 ×2", cake, 2, Blocks.WHEAT, 2, honey, 1);
+        if (bambooRice > 0) add("竹筒饭 ×2", bambooRice, 2, Blocks.RICE, 2, Blocks.BAMBOO, 1);
+        if (darkSword > 0) add("玄铁剑", darkSword, 1, Blocks.IRON_INGOT, 4, Blocks.CARBON, 2);
+        if (bronzeSword > 0) add("青铜剑", bronzeSword, 1, bronzeIngot, 2, Blocks.PLANKS, 1);
+        if (bronzePick > 0) add("青铜镐", bronzePick, 1, bronzeIngot, 3, Blocks.PLANKS, 2);
+        if (jade > 0) add("玉佩", jade, 1, Blocks.INK_JADE, 2, Blocks.COPPER_WIRE, 1);
+
     }
 
     /** Removes up to {@code amount} of {@code id} from the hotbar; returns the number actually removed. */

@@ -46,7 +46,7 @@ public class MainMenuScreen extends InkScreen {
     private float spawnX, spawnY, spawnZ;
     private float t = 0f;
     
-    private InkButton updateBanner;
+    private InkButton updateBanner, checkUpdateBtn;
     private com.badlogic.gdx.scenes.scene2d.ui.Stack updateDialog;
     private int seenUpdateRev = -1;
     private boolean logoutArmed = false;
@@ -190,7 +190,30 @@ public class MainMenuScreen extends InkScreen {
             @Override public void run() { showUpdateDialog(); }
         });
         updateBanner.setVisible(false);
-        right.add(updateBanner).width(286).height(38).right().padBottom(8).row();
+        right.add(updateBanner).width(286).height(38).right().padBottom(6).row();
+        // 1.9.1: 常驻「检查更新」按钮（安卓/桌面主菜单均可手动检查并直接弹出下载对话框）
+        checkUpdateBtn = new InkButton("检 查 更 新", InkButton.INK, 16, true, 286, 34, new Runnable() {
+            @Override public void run() {
+                if (UpdateService.checking) return;
+                if (UpdateService.available) { showUpdateDialog(); return; }
+                if (checkUpdateBtn != null) checkUpdateBtn.setText("正在检查更新…");
+                UpdateService.checkAsync(new Runnable() {
+                    @Override public void run() {
+                        if (checkUpdateBtn == null) return;
+                        if (UpdateService.available) {
+                            checkUpdateBtn.setText("发现新版本 v" + (UpdateService.latestVersion == null ? "" : UpdateService.latestVersion) + " · 查看");
+                            UpdateService.autoPrompted = true;
+                            showUpdateDialog();
+                        } else if (UpdateService.failed) {
+                            checkUpdateBtn.setText("检查更新失败 · 点击重试");
+                        } else {
+                            checkUpdateBtn.setText("已是最新 v" + PlatformHost.get().getAppVersion() + " · 点击重查");
+                        }
+                    }
+                });
+            }
+        });
+        right.add(checkUpdateBtn).width(286).height(34).right().padBottom(8).row();
         right.add(accStack).right().row();
         right.add().expandY().row();
 

@@ -68,6 +68,29 @@ public class Particles {
         }
     }
 
+
+    /** 1.9.1: live ember/flame sparks rising from a real 3D torch or campfire. */
+    public void spawnTorchFlame(float x, float y, float z) {
+        if (density <= 0f || list.size() >= MAX) return;
+        P p = new P();
+        p.x = x + (rnd.nextFloat() - 0.5f) * 0.16f;
+        p.y = y;
+        p.z = z + (rnd.nextFloat() - 0.5f) * 0.16f;
+        p.vx = (rnd.nextFloat() - 0.5f) * 0.28f;
+        p.vy = 0.55f + rnd.nextFloat() * 0.65f;
+        p.vz = (rnd.nextFloat() - 0.5f) * 0.28f;
+        p.life = 0.32f + rnd.nextFloat() * 0.42f;
+        p.maxLife = p.life;
+        p.size = 0.075f + rnd.nextFloat() * 0.065f;
+        p.gravity = 0.25f;
+        p.drag = 0.94f;
+        p.tile = Blocks.def(Blocks.TORCH) == null ? Blocks.TILE_INK_SPLAT : Blocks.def(Blocks.TORCH).topTile;
+        p.r = 1.0f; p.g = 0.62f + rnd.nextFloat() * 0.25f; p.b = 0.20f + rnd.nextFloat() * 0.18f; p.a = 0.92f;
+        p.rot = rnd.nextFloat() * 6.28f; p.vr = (rnd.nextFloat() - 0.5f) * 2f;
+        p.glow = true;
+        list.add(p);
+    }
+
     public void spawnPetal(float x, float y, float z, boolean red) {
         if (density <= 0f || list.size() >= MAX) return;
         P p = new P();

@@ -447,6 +447,8 @@ public class InkRenderer implements Disposable {
         skyShader.setUniformf("u_moonDir", env.moonDir.x, env.moonDir.y, env.moonDir.z);
         skyShader.setUniformf("u_wind", (float) Math.cos(env.windAngle) * env.windStrength, (float) Math.sin(env.windAngle) * env.windStrength);
         skyShader.setUniformf("u_cloud", env.cloud);
+        skyShader.setUniformf("u_cloudDist", (float) Math.max(32, opt.cloudDistance));
+        skyShader.setUniformf("u_cloudQ", (float) MathUtils.clamp(opt.cloudQuality, 0, 3));
         skyShader.setUniformf("u_precip", env.precip);
         skyShader.setUniformf("u_thunder", env.thunder);
         skyShader.setUniformf("u_fogAmt", env.fogAmt);
@@ -567,7 +569,7 @@ public class InkRenderer implements Disposable {
         if (opt.drawOutline && opt.outline != null) {
             gl.glEnable(GL20.GL_DEPTH_TEST);
             gl.glDisable(GL20.GL_CULL_FACE);
-            gl.glLineWidth(2f);
+            gl.glLineWidth(1.15f);
             shapeRenderer.setProjectionMatrix(cam.combined);
             shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
             shapeRenderer.setColor(0.05f, 0.065f, 0.07f, 1f);
@@ -1232,34 +1234,74 @@ public class InkRenderer implements Disposable {
         handBlockId = blockId;
         BlockDef def = Blocks.def(blockId);
         if (def == null) return;
-        float[] data = new float[6 * 6 * 9];
-        int n = 0;
-        float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
-        float inset = 0.0012f;
-        int[] quad = {0, 1, 2, 2, 3, 0};
-        for (int f = 0; f < 6; f++) {
-            int tile = def.tileForFace(f);
-            int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
-            float u0 = col * tx + inset, u1 = (col + 1) * tx - inset, vt = row * ty + inset, vb = (row + 1) * ty - inset;
-            float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
-            for (int q = 0; q < 6; q++) {
-                int vi = quad[q];
-                data[n++] = CUBE_FACES[f][vi][0];
-                data[n++] = CUBE_FACES[f][vi][1];
-                data[n++] = CUBE_FACES[f][vi][2];
-                data[n++] = uvs[vi * 2];
-                data[n++] = uvs[vi * 2 + 1];
-                float s = def.luminance > 0.5f ? 1f : SHADE[f];
-                data[n++] = s; data[n++] = s; data[n++] = s;
-                data[n++] = def.luminance;
+        float[] data;
+        int n0 = 0;
+        if (blockId == Blocks.TORCH) {
+            // 1.9.1: real 3D hand torch (stick + glowing flame head)
+            float[] tmp = new float[2 * 36 * 9];
+            n0 = appendHandBox(tmp, n0, -0.10f, 0.10f, -0.46f, 0.22f, -0.10f, 0.10f, 12, 0f);
+            n0 = appendHandBox(tmp, n0, -0.17f, 0.17f, 0.22f, 0.54f, -0.17f, 0.17f, def.topTile, 1f);
+            data = new float[n0];
+            System.arraycopy(tmp, 0, data, 0, n0);
+        } else if (!def.placeable) {
+            // 1.9.1: tools / ingots / food are extruded 3D objects (thin beveled slab), never full cubes
+            float[] tmp = new float[36 * 9];
+            n0 = appendHandBox(tmp, 0, -0.44f, 0.44f, -0.44f, 0.44f, -0.085f, 0.085f, def.topTile, def.luminance);
+            data = new float[n0];
+            System.arraycopy(tmp, 0, data, 0, n0);
+        } else {
+            data = new float[6 * 6 * 9];
+            int n = 0;
+            float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
+            float inset = 0.0012f;
+            int[] quad = {0, 1, 2, 2, 3, 0};
+            for (int f = 0; f < 6; f++) {
+                int tile = def.tileForFace(f);
+                int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+                float u0 = col * tx + inset, u1 = (col + 1) * tx - inset, vt = row * ty + inset, vb = (row + 1) * ty - inset;
+                float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+                for (int q = 0; q < 6; q++) {
+                    int vi = quad[q];
+                    data[n++] = CUBE_FACES[f][vi][0];
+                    data[n++] = CUBE_FACES[f][vi][1];
+                    data[n++] = CUBE_FACES[f][vi][2];
+                    data[n++] = uvs[vi * 2];
+                    data[n++] = uvs[vi * 2 + 1];
+                    float s = def.luminance > 0.5f ? 1f : SHADE[f];
+                    data[n++] = s; data[n++] = s; data[n++] = s;
+                    data[n++] = def.luminance;
+                }
             }
+            n0 = n;
         }
         handData = data;
-        handMesh = new Mesh(false, 36, 0,
+        handMesh = new Mesh(false, Math.max(36, n0 / 9), 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
                 new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
         handMesh.setVertices(data);
+    }
+
+    /** Appends one cuboid to a hand mesh vertex array (pos3 uv2 rgba9) and returns the new write offset. */
+    private static int appendHandBox(float[] out, int n, float x0, float x1, float y0, float y1, float z0, float z1, int tile, float em) {
+        float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS, inset = 0.0012f;
+        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+        float u0 = col * tx + inset, u1 = (col + 1) * tx - inset, vt = row * ty + inset, vb = (row + 1) * ty - inset;
+        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+        int[] quad = {0, 1, 2, 2, 3, 0};
+        for (int f = 0; f < 6; f++) {
+            float s = em > 0.5f ? 1f : SHADE[f];
+            for (int q = 0; q < 6; q++) {
+                int vi = quad[q];
+                float cx = CUBE_FACES[f][vi][0], cy = CUBE_FACES[f][vi][1], cz = CUBE_FACES[f][vi][2];
+                out[n++] = cx < 0.5f ? x0 : x1;
+                out[n++] = cy < 0.5f ? y0 : y1;
+                out[n++] = cz < 0.5f ? z0 : z1;
+                out[n++] = uvs[vi * 2]; out[n++] = uvs[vi * 2 + 1];
+                out[n++] = s; out[n++] = s; out[n++] = s; out[n++] = em;
+            }
+        }
+        return n;
     }
 
     public void resetHand() { handBlockId = -1; if (handMesh != null) { handMesh.dispose(); handMesh = null; } }

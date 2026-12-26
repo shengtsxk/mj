@@ -96,6 +96,9 @@ public class GameScreen extends InkScreen {
     private boolean leftDown = false, rightDown = false, prevTouchBreak = false, prevTouchPlace = false;
     private long lastJumpTap = 0L;
     private boolean sprintLatch = false;
+    /** 1.9.1: 房主作弊开关（单机默认开启；联机仅房主可 /cheats on|off），以及无敌模式。 */
+    private boolean cheatsEnabled = true;
+    private boolean godMode = false;
     private float underwaterCooldown = 0f;
     private float saveShowTimer = 0f;
     private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
@@ -172,6 +175,7 @@ public class GameScreen extends InkScreen {
         System.arraycopy(st.armor, 0, armor, 0, 4);
         playerHp = (st.hp > 0f && st.hp <= 100f) ? st.hp : 100f;
         if (multiplayer) creative = !"survival".equals(net.mode);
+        cheatsEnabled = !multiplayer;
         game.settings.rtMode = MathUtils.clamp(meta.rtMode, 0, 2);
         if (!creative && !st.gotStarterSilver) {
             st.gotStarterSilver = true;
@@ -212,6 +216,7 @@ public class GameScreen extends InkScreen {
             @Override public void onChat() { openChat(""); }
             @Override public void onSocial() { openSocial(); }
             @Override public void onVoice(boolean down) { if (down) startVoice(); else stopVoice(); }
+            @Override public void onBackpack() { openInventory(); }
         });
         touch.creative = creative;
         touch.flying = player.flying;
@@ -678,6 +683,21 @@ public class GameScreen extends InkScreen {
         setOverlay(3);
     }
 
+
+    /** 1.9.1: casts the voxel pick ray through a stage-space touch point (not the crosshair). */
+    private BlockHit rayFromStage(float sx, float sy, float reach) {
+        float W = Math.max(1f, viewport.getWorldWidth()), H = Math.max(1f, viewport.getWorldHeight());
+        float px = viewport.getScreenX() + sx / W * viewport.getScreenWidth();
+        float py = viewport.getScreenY() + sy / H * viewport.getScreenHeight();
+        Vector3 near = new Vector3(px, py, 0f);
+        viewport.unproject(near);
+        tmpDir.set(near.x - cam.position.x, near.y - cam.position.y, near.z - cam.position.z);
+        if (tmpDir.len2() < 1e-6f) return null;
+        tmpDir.nor();
+        Vector3 eye = new Vector3(cam.position.x, cam.position.y, cam.position.z);
+        return world.raycast(eye, tmpDir, reach);
+    }
+
     private void openInventory() {
         if (overlay != 0) return;
         showInventoryPanel();
@@ -821,16 +841,39 @@ public class GameScreen extends InkScreen {
         return "旅人";
     }
 
+    private boolean isCheatOwner() { return !multiplayer || (net != null && net.isOwner); }
+
+    private boolean isCheatCommand(String c) {
+        return "/gamemode".equals(c) || "/gm".equals(c) || "/time".equals(c) || "/weather".equals(c) || "/season".equals(c)
+                || "/day".equals(c) || "/mob".equals(c) || "/summon".equals(c) || "/city".equals(c) || "/kit".equals(c)
+                || "/kit17".equals(c) || "/heal".equals(c) || "/fly".equals(c) || "/give".equals(c) || "/tp".equals(c)
+                || "/god".equals(c) || "/kill".equals(c) || "/speed".equals(c);
+    }
+
     private void handleCommand(String text) {
         String[] p = text.split(" ", 3);
         String cmd = p[0].toLowerCase();
-        if ("/help".equals(cmd)) {
-            addSystem("/spawn 回出生点 · /time <0~1> 调时辰 · /fly 飞行 · /gamemode creative|survival");
-            addSystem("/weather clear|cloudy|overcast|rain|thunder|snow|fog|auto 改天气(单机)");
-            addSystem("/season spring|summer|autumn|winter 换季 · /day <数字> 跳转日期 · /w 私信 · /friend 加好友");
-            addSystem("/mob deer|boar|wolf|horse|sheep|pig|cow|dog|chicken|duck|swallow|goose|villager|merchant|worker [距离] 唤来生物");
-            addSystem("/city 传送至最近古城 · /kit 领取 1.6.0 演示套装 · /kit17 领取 1.7.0 演示套装 · /heal 回满生命与体温");
-            addSystem("按 L 开关光照强度面板 · 右键熔炉开炉冶炼 · 面向马匹持马鞍右键骑乘（Shift 下马）");
+        if ("/gm".equals(cmd)) cmd = "/gamemode";
+        if ("/summon".equals(cmd)) cmd = "/mob";
+        if ("/cheats".equals(cmd) || "/cheat".equals(cmd)) {
+            if (!isCheatOwner()) { addSystem("仅房主可以切换作弊开关（联机房间首位进入者即房主）"); return; }
+            if (p.length < 2) { addSystem("作弊开关：" + (cheatsEnabled ? "开" : "关") + " · 用法 /cheats on|off（仅房主可用）"); return; }
+            String v = p[1].toLowerCase();
+            if ("on".equals(v) || "true".equals(v) || "1".equals(v) || "开".equals(v)) { cheatsEnabled = true; addSystem("作弊已开启 · 可随时 /gamemode creative|survival 切换模式，/give 取物，/tp 传送，/god 无敌"); }
+            else if ("off".equals(v) || "false".equals(v) || "0".equals(v) || "关".equals(v)) { cheatsEnabled = false; godMode = false; addSystem("作弊已关闭 · 仅保留 /spawn /help /w /friend 等普通指令"); }
+            else addSystem("用法：/cheats on 或 /cheats off");
+            return;
+        }
+        if (isCheatCommand(cmd) && !cheatsEnabled) {
+            addSystem("作弊指令已关闭 · " + (isCheatOwner() ? "输入 /cheats on 开启" : "仅房主可输入 /cheats on 开启"));
+            return;
+        }
+        if ("/help".equals(cmd) || "/commands".equals(cmd)) {
+            addSystem("【基础】/help 指令集 · /spawn 回出生点 · /cheats on|off 作弊开关(仅房主) · /gm creative|survival 切模式(别名 /gamemode)");
+            addSystem("【世界】/time 0~1 或 day|noon|night · /weather clear|rain|thunder|snow|fog|auto · /season spring|summer|autumn|winter · /day <数字>");
+            addSystem("【作弊】/give <物品key|名称> [数量] · /tp <x> <y> <z> · /god 无敌 · /fly 飞行 · /heal 回满 · /mob <生物> [距离] · /city 去古城 · /kit /kit17");
+            addSystem("【社交】/w 名字 消息 私信 · /friend 名字 加好友 · 联机时作弊开关仅房主可用，可随时切换游戏模式");
+            addSystem("键盘：WASD移动 · Shift潜行 · Ctrl/R疾跑 · 空格跳 · E背包 · 左键挖/攻 · 右键放/用 · T聊天 · F5视角 · L光照 · F1调试 · Esc菜单");
             return;
         }
         if ("/spawn".equals(cmd)) {
@@ -843,6 +886,11 @@ public class GameScreen extends InkScreen {
         if ("/time".equals(cmd)) {
             if (multiplayer) { addSystem("联机世界的时辰由服务器统一掌控"); return; }
             if (p.length >= 2) {
+                String tv = p[1].toLowerCase();
+                if ("day".equals(tv) || "noon".equals(tv)) { world.timeOfDay = 0.5f; toast("时辰已调至正午"); return; }
+                if ("morning".equals(tv)) { world.timeOfDay = 0.25f; toast("时辰已调至清晨"); return; }
+                if ("sunset".equals(tv) || "dusk".equals(tv)) { world.timeOfDay = 0.75f; toast("时辰已调至黄昏"); return; }
+                if ("night".equals(tv) || "midnight".equals(tv)) { world.timeOfDay = 0.0f; toast("时辰已调至子夜"); return; }
                 try { float v = Float.parseFloat(p[1]); world.timeOfDay = MathUtils.clamp(v, 0f, 1f); toast("时辰已调至 " + clockText()); return; } catch (Exception ignored) {}
             }
             addSystem("用法：/time 0.25（0=子夜 · 0.25=清晨 · 0.5=正午 · 0.75=黄昏）");
@@ -881,9 +929,11 @@ public class GameScreen extends InkScreen {
             return;
         }
         if ("/gamemode".equals(cmd)) {
-            if (multiplayer) { addSystem("联机模式由服务器决定"); return; }
-            if (p.length >= 2 && ("creative".equalsIgnoreCase(p[1]) || "survival".equalsIgnoreCase(p[1]))) {
-                creative = "creative".equalsIgnoreCase(p[1]);
+            String arg = p.length >= 2 ? p[1].toLowerCase() : "";
+            boolean toCreative = "creative".equals(arg) || "c".equals(arg) || "1".equals(arg) || "创造".equals(arg);
+            boolean toSurvival = "survival".equals(arg) || "s".equals(arg) || "0".equals(arg) || "生存".equals(arg);
+            if (toCreative || toSurvival) {
+                creative = toCreative;
                 meta.mode = creative ? "creative" : "survival";
                 st.creative = creative;
                 if (!creative) {
@@ -963,6 +1013,39 @@ public class GameScreen extends InkScreen {
             toast("生命已回满 100 / 100 · 体温已复常");
             return;
         }
+        if ("/god".equals(cmd)) { godMode = !godMode; addSystem("无敌模式：" + (godMode ? "开启（免疫一切伤害）" : "关闭")); return; }
+        if ("/give".equals(cmd)) {
+            if (p.length < 2) { addSystem("用法：/give <物品key 或中文名> [数量]，例如 /give diamond 16 或 /give 钻石镐 1"); return; }
+            String key = p[1].trim();
+            int id = Blocks.id(key);
+            if (id <= 0 || Blocks.def(id) == null) {
+                for (int i = 0; i < Blocks.all().size; i++) {
+                    BlockDef d = Blocks.all().get(i);
+                    if (d != null && (d.name.equals(key) || d.name.contains(key))) { id = d.id; break; }
+                }
+            }
+            if (id <= 0 || Blocks.def(id) == null) { addSystem("未找到物品「" + key + "」· 可用 key 例如 diamond / iron_pick / torch / oak_planks 或中文名"); return; }
+            int n = 16;
+            if (p.length >= 3) { try { n = MathUtils.clamp(Integer.parseInt(p[2]), 1, 999); } catch (Exception ignored) {} }
+            int left = Crafting.give(hotbar, counts, id, n);
+            addSystem("已给予「" + defName(id) + "」×" + (n - left) + (left > 0 ? "（快捷栏已满，余 " + left + " 未放入）" : ""));
+            return;
+        }
+        if ("/tp".equals(cmd)) {
+            if (p.length < 3) { addSystem("用法：/tp <x> <y> <z>（当前坐标 " + String.format(java.util.Locale.US, "%.1f %.1f %.1f", player.pos.x, player.pos.y, player.pos.z) + "）"); return; }
+            String[] xyz = p[1].trim().split("\\s+");
+            if (xyz.length < 3) { String[] more = (p[1] + " " + p[2]).trim().split("\\s+"); xyz = more; }
+            if (xyz.length >= 3) {
+                try {
+                    float tx = Float.parseFloat(xyz[0]), ty = Float.parseFloat(xyz[1]), tz = Float.parseFloat(xyz[2]);
+                    player.teleport(tx, ty, tz, player.yaw, player.pitch); player.vel.setZero();
+                    addSystem(String.format(java.util.Locale.US, "已传送至 %.1f / %.1f / %.1f", tx, ty, tz)); return;
+                } catch (Exception ignored) {}
+            }
+            addSystem("用法：/tp <x> <y> <z>");
+            return;
+        }
+        if ("/speed".equals(cmd)) { addSystem("默认疾跑已强化：按住 Ctrl 或 R，手机推满摇杆即可疾跑（视野会轻微拉伸）"); return; }
         if ("/w".equals(cmd)) {
             if (!multiplayer) { addSystem("单机模式下没有可私信的旅人"); return; }
             if (p.length < 3) { addSystem("用法：/w 好友名字 消息内容"); return; }
@@ -1224,6 +1307,20 @@ public class GameScreen extends InkScreen {
             jump = touch.jumpHeld; descend = touch.descendHeld;
             player.sneaking = false;
             sprint = Math.hypot(mx, my) > 0.92f;
+            // 1.9.1: 安卓自动跳跃 —— 前进方向被 1 格方块挡住时自动起跳（类似基岩版）
+            if (!player.flying && player.riding == null && player.onGround && Math.hypot(fwd, strafe) > 0.2f) {
+                float yr = player.yaw * MathUtils.degreesToRadians;
+                float fx = -MathUtils.sin(yr), fz = -MathUtils.cos(yr);
+                float rx = MathUtils.cos(yr), rz = -MathUtils.sin(yr);
+                float dxx = fwd * fx + strafe * rx, dzz = fwd * fz + strafe * rz;
+                float dl = (float) Math.hypot(dxx, dzz);
+                if (dl > 0.01f) {
+                    int ax = (int) Math.floor(player.pos.x + dxx / dl * 0.72f);
+                    int az = (int) Math.floor(player.pos.z + dzz / dl * 0.72f);
+                    int fy = (int) Math.floor(player.pos.y + 0.12f);
+                    if (Blocks.isSolid(world.getBlock(ax, fy, az)) && !Blocks.isSolid(world.getBlock(ax, fy + 1, az)) && !Blocks.isSolid(world.getBlock(ax, fy + 2, az))) jump = true;
+                }
+            }
         }
         if (player.flying) { /* jump = ascend, descend = down */ }
         else if (player.inWater) descend = false;
@@ -1267,6 +1364,11 @@ public class GameScreen extends InkScreen {
         player.lookDir(tmpDir);
         float reach = creative ? 6.2f : 5.4f;
         hit = world.raycast(tmpEye, tmpDir, reach);
+        // 1.9.1: 安卓基岩版式交互 —— 轻点/长按屏幕上的任意位置，直接以手指落点选中的方块为目标
+        if (mobile && (touch.breaking || touch.aimTap || touch.placing)) {
+            BlockHit tapHit = rayFromStage(touch.aimX, touch.aimY, reach);
+            if (tapHit != null) hit = tapHit;
+        }
         breakCD -= delta; placeCD -= delta; playerAttackCD -= delta;
         if (hurtFlash > 0f) hurtFlash -= delta;
         handSwing = Math.max(0f, handSwing - delta * 4.4f);
@@ -1762,6 +1864,11 @@ public class GameScreen extends InkScreen {
         opt.motionBlur = game.settings.motionBlur;
         opt.superSample = game.settings.superSample;
         opt.particleDensity = game.settings.particleDensity;
+        opt.cloudQuality = game.settings.cloudQuality; opt.cloudDistance = game.settings.cloudDistance;
+        opt.weatherRadius = game.settings.weatherRadius; opt.entityDistance = game.settings.entityDistance;
+        opt.translucentLeaves = game.settings.translucentLeaves; opt.smoothLighting = game.settings.smoothLighting;
+        opt.entityShadows = game.settings.entityShadows; opt.vignette = game.settings.vignette;
+        opt.chunkFade = game.settings.chunkFade; opt.bloomStrength = game.settings.bloomStrength;
     }
 
     /** Reloads config/character.json whenever the launcher (or another tool) replaces it. */
@@ -1923,6 +2030,7 @@ public class GameScreen extends InkScreen {
         if (overlay == 0 && !chatOpen && !showDebug) drawLookInfo(b, W, H);
         if (overlay == 0 && game.settings.showFps) drawFpsBadge(b, W, H);
         if (overlay == 0) drawTopInfo(b, W, H);
+        if (overlay == 0 && !chatOpen) drawTutorialAndHints(b, W, H);
         if (showDebug && overlay == 0) drawDebug(b, W, H);
         if (overlay == 0 || chatOpen) drawChatLog(b, W, H);
         drawVoiceIndicator(b, W, H);
@@ -1945,7 +2053,7 @@ public class GameScreen extends InkScreen {
     }
 
     private void damagePlayer(float amount) {
-        if (creative) return;
+        if (creative || godMode) return;
         float reduce = Math.min(0.78f, armorTotal() * 0.035f);
         playerHp = Math.max(0f, playerHp - amount * (1f - reduce));
         hurtFlash = 0.6f;
@@ -2448,6 +2556,8 @@ public class GameScreen extends InkScreen {
             if (!m.alive) { mobs.removeIndex(i); continue; }
             if (m.hurtFlash > 0f) m.hurtFlash -= delta;
             if (m.attackCD > 0f) m.attackCD -= delta;
+            if (m.fleeTimer > 0f) m.fleeTimer -= delta;
+            if (m.alertTimer > 0f) m.alertTimer -= delta;
             if (m == player.riding) { m.walkPhase += delta * 5f; continue; }
             if (m.breedCD > 0f) m.breedCD -= delta;
             if (m.baby) {
@@ -2510,12 +2620,59 @@ public class GameScreen extends InkScreen {
                 else if (m.type == Mob.WOLF && (night || m.aggro)) chasing = true;
                 else if (m.type == Mob.BOAR && (m.aggro || (night && dist < 9f))) chasing = true;
             }
-            if (!m.isTown() && !creative && dist < 8.5f && m.aggro && !m.isHostile()) fleeing = true;
-            if (m.type == Mob.DEER && !creative && dist < 6.5f && m.aggro) fleeing = true;
+            // ---- 1.9.1 Minecraft-like AI: passive animals panic when the player gets close or sprints at them
+            if (!creative && !m.isHostile() && !m.isTown() && m.type != Mob.DOG && dist < (player.sprinting ? 6.0f : 4.0f) && Math.abs(dyp) < 5f) {
+                m.fleeTimer = 2.8f;
+                m.aggro = true;
+            }
+            if (m.fleeTimer > 0f && !m.isHostile() && !m.isTown()) fleeing = true;
+            // ---- 1.9.1: dogs accompany nearby players (stay ~3 blocks behind, never block movement)
+            boolean followMaster = m.type == Mob.DOG && !creative && dist < 18f && dist > 3.4f && !fleeing;
+            // ---- 1.9.1: townsfolk rush toward the city center at night or when a monster is near
+            boolean townEvade = false;
+            float evadeDx = 0f, evadeDz = 0f;
+            if (m.isTown() && !m.hired && !creative) {
+                Mob threat = null; float best = 12f;
+                for (int k = 0; k < mobs.size; k++) {
+                    Mob o = mobs.get(k);
+                    if (o.isHostile() && o.alive) {
+                        float dd = (float) Math.hypot(o.x - m.x, o.z - m.z);
+                        if (dd < best) { best = dd; threat = o; }
+                    }
+                }
+                if (threat != null) {
+                    float ax = m.x - threat.x, az = m.z - threat.z, al = Math.max(0.01f, (float) Math.hypot(ax, az));
+                    evadeDx = ax / al; evadeDz = az / al; townEvade = true;
+                } else if (night) {
+                    int[] ct = world.generator.cityNear(m.x, m.z, 90f);
+                    if (ct != null && Math.hypot(ct[0] - m.x, ct[1] - m.z) > 3.5) {
+                        float ax = ct[0] - m.x, az = ct[1] - m.z, al = Math.max(0.01f, (float) Math.hypot(ax, az));
+                        evadeDx = ax / al; evadeDz = az / al; townEvade = true;
+                    }
+                }
+            }
             if (chasing) {
                 m.aggro = true;
-                m.tx = px; m.tz = pz;
-                speed = m.speed() * (m.type == Mob.WOLF ? 1.0f : (m.isMonster() ? 0.97f : 0.92f));
+                // 1.9.1: pack alert — wolves call nearby wolves to hunt together
+                if (m.type == Mob.WOLF && m.alertTimer <= 0f) {
+                    m.alertTimer = 5f;
+                    for (int k = 0; k < mobs.size; k++) {
+                        Mob o = mobs.get(k);
+                        if (o != m && o.type == Mob.WOLF && o.alive && Math.hypot(o.x - m.x, o.z - m.z) < 11f) o.aggro = true;
+                    }
+                }
+                // 1.9.1: circle/strafe while closing in (more dynamic than walking straight at the player)
+                float sideX = 0f, sideZ = 0f;
+                if (dist > 2.6f && (m.isHostile() || m.type == Mob.WOLF)) {
+                    float pl = Math.max(0.01f, (float) Math.hypot(dxp, dzp));
+                    float nx = dxp / pl, nz = dzp / pl;
+                    float sw = (float) Math.sin(elapsed * 0.9f + m.strafePhase) * Math.min(3.2f, dist * 0.45f);
+                    sideX = -nz * sw; sideZ = nx * sw;
+                    // wounded monsters briefly back off before lunging again
+                    if (m.hp < m.maxHp * 0.35f && Math.sin(elapsed * 1.3f + m.strafePhase) > 0.55f) { sideX -= nx * 2.6f; sideZ -= nz * 2.6f; }
+                }
+                m.tx = px + sideX; m.tz = pz + sideZ;
+                speed = m.speed() * (m.type == Mob.WOLF ? 1.02f : (m.isMonster() ? 1.0f : 0.94f));
                 float reachM = m.isMonster() ? 2.1f : 1.85f;
                 if (dist < reachM && Math.abs(dyp) < 2.4f && m.attackCD <= 0f) {
                     m.attackCD = m.type == Mob.STONE_APE ? 1.6f : 1.25f;
@@ -2523,14 +2680,24 @@ public class GameScreen extends InkScreen {
                 }
             } else if (fleeing) {
                 float inv = 1f / Math.max(0.01f, (float) Math.sqrt(dxp * dxp + dzp * dzp));
-                m.tx = m.x - dxp * inv * 6f; m.tz = m.z - dzp * inv * 6f;
+                m.tx = m.x - dxp * inv * 7f; m.tz = m.z - dzp * inv * 7f;
                 if (m.wanderTimer <= 0f) m.wanderTimer = 1.4f;
-                speed = m.speed() * 1.15f;
+                speed = m.speed() * 1.3f;
+            } else if (townEvade) {
+                m.tx = m.x + evadeDx * 5f; m.tz = m.z + evadeDz * 5f;
+                speed = m.speed() * 1.25f;
+                if (m.wanderTimer <= 0f) m.wanderTimer = 1.0f;
+            } else if (followMaster) {
+                float ang = m.strafePhase + elapsed * 0.35f;
+                m.tx = px + (float) Math.cos(ang) * 2.6f; m.tz = pz + (float) Math.sin(ang) * 2.6f;
+                speed = m.speed() * 0.95f;
             } else if (m.wanderTimer <= 0f && (float) Math.hypot(m.tx - m.x, m.tz - m.z) < 0.7f) {
                 m.wanderTimer = 2f + (float) Math.random() * 4f;
                 float a = (float) (Math.random() * Math.PI * 2.0), d = 2f + (float) Math.random() * 6f;
                 if (m.isTown()) d = 2f + (float) Math.random() * 4f;
-                m.tx = m.x + (float) Math.cos(a) * d; m.tz = m.z + (float) Math.sin(a) * d;
+                // grazing pause for farm animals (stand still 1-3s before picking a new spot)
+                if (m.isFarm() && !m.isBird() && Math.random() < 0.28f) { m.tx = m.x; m.tz = m.z; m.wanderTimer = 3.5f; }
+                else { m.tx = m.x + (float) Math.cos(a) * d; m.tz = m.z + (float) Math.sin(a) * d; }
                 if (m.aggro && dist > 18f) m.aggro = false;
             }
             float dx = m.tx - m.x, dz = m.tz - m.z;
@@ -2561,9 +2728,15 @@ public class GameScreen extends InkScreen {
                         int b = world.getBlock(bx0 + dx, by0 + dy, bz0 + dz);
                         if (b == Blocks.AIR) continue;
                         float d = (float) Math.sqrt(dx * dx + dy * dy * 1.6f + dz * dz);
-                        if (b == Blocks.CAMPFIRE) heat += 11f / (1f + d * 0.42f);
+                        if (b == Blocks.CAMPFIRE) {
+                            heat += 11f / (1f + d * 0.42f);
+                            if (Math.random() < 0.35) Assets.renderer.particles().spawnTorchFlame(bx0 + dx + 0.5f, by0 + dy + 0.85f, bz0 + dz + 0.5f);
+                        }
                         else if (b == Blocks.LANTERN) heat += 2.6f / (1f + d * 0.35f);
-                        else if (b == Blocks.TORCH) heat += 2.0f / (1f + d * 0.35f);
+                        else if (b == Blocks.TORCH) {
+                            heat += 2.0f / (1f + d * 0.35f);
+                            if (Math.random() < 0.16) Assets.renderer.particles().spawnTorchFlame(bx0 + dx + 0.5f, by0 + dy + 0.86f, bz0 + dz + 0.5f);
+                        }
                         else if (b == Blocks.TUNGSTEN_BULB) heat += 3.4f / (1f + d * 0.35f);
                         else if (b == Blocks.ICE_BLOCK) cool += 11f / (1f + d * 0.42f);
                         else if (b == Blocks.WATER && d < 3.4f) cool += 2.4f / (1f + d * 0.25f);
@@ -2599,10 +2772,10 @@ public class GameScreen extends InkScreen {
         bodyWarmth += (target - bodyWarmth) * Math.min(1f, delta * 0.11f);
         bodyWarmth = MathUtils.clamp(bodyWarmth, 0f, 100f);
         tempBodyC = 35.2f + bodyWarmth * 0.036f;
-        int ns = bodyWarmth < 18f ? -1 : (bodyWarmth > 82f ? 1 : 0);
+        int ns = bodyWarmth < 12f ? -1 : (bodyWarmth > 84f ? 1 : 0);
         if (tempState != 0 && ns == 0) {
-            if (tempState == -1 && bodyWarmth <= 25f) ns = -1;
-            else if (tempState == 1 && bodyWarmth >= 75f) ns = 1;
+            if (tempState == -1 && bodyWarmth <= 19f) ns = -1;
+            else if (tempState == 1 && bodyWarmth >= 77f) ns = 1;
         }
         tempState = ns;
         if (tempState == -1) weatherHint = "严寒 · 靠近篝火/火把，穿兽皮大衣或到低处避寒";
@@ -2612,14 +2785,16 @@ public class GameScreen extends InkScreen {
         if (!creative) {
             if (tempState != 0) {
                 tempTick += delta;
-                if (tempTick >= 1.3f) {
+                // 1.9.1: 寒冷/酷暑扣血大幅放缓（原 1.3 秒 -2.4 → 现 3.0 秒 -1.1），给旅人充足应对时间
+                float interval = tempState == -1 ? 3.0f : 2.6f;
+                if (tempTick >= interval) {
                     tempTick = 0f;
-                    damagePlayer(2.4f);
-                    if (tempWarnTimer <= 0f) { tempWarnTimer = 6f; toast((tempState == -1 ? "冻伤侵体 · " : "中暑眩晕 · ") + weatherHint); }
+                    damagePlayer(tempState == -1 ? 1.1f : 1.4f);
+                    if (tempWarnTimer <= 0f) { tempWarnTimer = 9f; toast((tempState == -1 ? "寒意渐重 · " : "暑气蒸腾 · ") + weatherHint); }
                 }
             } else {
                 tempTick = 0f;
-                if (playerHp < 100f && bodyWarmth > 30f && bodyWarmth < 70f) playerHp = Math.min(100f, playerHp + delta * 0.3f);
+                if (playerHp < 100f && bodyWarmth > 20f && bodyWarmth < 80f) playerHp = Math.min(100f, playerHp + delta * 0.45f);
             }
         }
     }
@@ -2786,7 +2961,11 @@ public class GameScreen extends InkScreen {
         float dx = hit.x + 0.5f - cam.position.x, dy = hit.y + 0.5f - cam.position.y, dz = hit.z + 0.5f - cam.position.z;
         float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         String hint = lookHint(id, hit.x, hit.y, hit.z);
-        String label = d.name + (d.modded ? " · 模组" : "") + hint
+        String mineHint;
+        int ht = Blocks.harvestTier(id);
+        if (Blocks.harvestTool(id) == Blocks.HARVEST_PICK) mineHint = "  ·  需 " + Blocks.toolTierName(ht) + " 开采";
+        else mineHint = "  ·  徒手/任意工具可采";
+        String label = d.name + (d.modded ? " · 模组" : "") + mineHint + hint
                 + String.format(java.util.Locale.US, "  ·  %.1f 格", dist);
         float tw = InkUI.textWidth(Assets.body(16), label);
         float cx = W / 2f, cy = H - 72f;
@@ -2848,6 +3027,41 @@ public class GameScreen extends InkScreen {
         Color c = smoothFps >= 50 ? new Color(0.82f, 0.93f, 0.82f, 0.95f)
                 : (smoothFps >= 28 ? new Color(0.98f, 0.88f, 0.60f, 0.98f) : new Color(0.98f, 0.56f, 0.46f, 1f));
         InkUI.drawText(b, Assets.body(15), txt, x + 12f, H - 29f, c, 1f, Align.left);
+    }
+
+    /** 1.9.1: 新手教程卡片 + 电脑端常驻按键提示。 */
+    private void drawTutorialAndHints(Batch b, float W, float H) {
+        float t = elapsed;
+        if (!mobile) {
+            String keys = "WASD 移动 · Shift 潜行 · Ctrl/R 疾跑 · 空格 跳/飞升 · E 背包 · 左键 挖/攻 · 右键 放/用 · T 聊天/指令 · F5 视角 · L 光照 · F1 调试 · Esc 菜单";
+            InkUI.drawText(b, Assets.body(13), keys, 18f, H - 60f, new Color(0.96f, 0.93f, 0.85f, 0.78f), 1f, Align.left);
+        }
+        if (t < 44f) {
+            float a = MathUtils.clamp((44f - t) / 5f, 0f, 1f);
+            float pw = Math.min(470f, W - 36f), ph = mobile ? 158f : 178f, px = 16f, py = H - 82f - ph;
+            InkUI.fillRound(b, 14f, px, py, pw, ph, new Color(0.045f, 0.06f, 0.065f, 0.80f * a), 1f);
+            InkUI.fillRound(b, 4f, px + 12f, py + ph - 30f, 6f, 18f, new Color(0.91f, 0.80f, 0.56f, 0.95f * a), 1f);
+            InkUI.drawText(b, Assets.t24, "新手教程 · 山河初行", px + 26f, py + ph - 24f, new Color(0.97f, 0.94f, 0.86f, a), 1f, Align.left);
+            String[] tips;
+            if (mobile) {
+                tips = new String[]{
+                        "① 左下摇杆行走，推满即疾跑；右侧滑动转视角。",
+                        "② 轻点屏幕任意方块即可放置；长按任意方块直接摧毁（不再局限准星）。",
+                        "③ 右上「包」打开背包/合成，切换到工具再挖矿；自动跳跃已开启，Y 轴反转默认开启。",
+                        "④ 点「聊」输入 /help 看完整指令；/gm creative 切创造；房主可 /cheats on。"
+                };
+            } else {
+                tips = new String[]{
+                        "① WASD 行走 · 空格跳跃 · Shift 潜行/下降 · Ctrl 或 R 疾跑（手机推满摇杆）。",
+                        "② 左键挖掘/攻击（持剑触发挥墨斩击）· 右键放置方块/使用工作台 · 滚轮或 1-9 选物品。",
+                        "③ E 打开背包/合成 · T 或 Enter 聊天/指令 · F5 切换第一/第三人称 · L 光照 · F1 调试。",
+                        "④ 输入 /help 查看指令集；/cheats on|off 开关作弊（联机仅房主可开），/gm creative 随时切模式。"
+                };
+            }
+            for (int i = 0; i < tips.length; i++) {
+                InkUI.drawText(b, Assets.body(14), tips[i], px + 18f, py + ph - 58f - i * 27f, new Color(0.90f, 0.90f, 0.86f, 0.92f * a), 1f, Align.left);
+            }
+        }
     }
 
     private void drawTopInfo(Batch b, float W, float H) {

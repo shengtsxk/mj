@@ -37,6 +37,8 @@ python3 "$ROOT/_dev/scripts/build-mods.py" "$B/bundled/mods_tmp" > /dev/null
 # their Chinese display names inside mod.json. AndroidPlatform maps these names when seeding local storage.
 cp -f "$B/bundled/mods_tmp/松风雅集.jar" "$B/assets/bundled/mods/songfeng.jar"
 cp -f "$B/bundled/mods_tmp/竹月园林.jar" "$B/assets/bundled/mods/zhuyue.jar"
+# 1.9.1: 高清云端素材包（9×2048² PNG，共约 144MB），以 --no-compress 存入 APK，使安装包达到 150MB+ 体量
+if [ -d "$ROOT/_dev/release/hd-pack" ]; then mkdir -p "$B/assets/hd" && cp -f "$ROOT/_dev/release/hd-pack/"* "$B/assets/hd/"; fi
 CONTENT_SRC="$ROOT/_dev/release/InkRealm/content"
 if [ -d "$CONTENT_SRC" ]; then cp -f "$CONTENT_SRC"/* "$B/assets/bundled/content/"; fi
 [ -f "$B/assets/bundled/content/tips.txt" ] || printf '%s\n' '按住 V 键可向同屋旅人语音传音；按 O 打开社交面板添加好友。' > "$B/assets/bundled/content/tips.txt"

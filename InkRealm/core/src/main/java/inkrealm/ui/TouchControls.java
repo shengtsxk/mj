@@ -24,11 +24,15 @@ public class TouchControls extends Actor {
         void onChat();
         void onSocial();
         void onVoice(boolean down);
+        void onBackpack();
     }
 
     public float moveX, moveY;
     public boolean jumpHeld, descendHeld, breaking, placing;
     public boolean flying = false, creative = true;
+    /** 1.9.1: 手指在视角区落点的舞台坐标（轻点放置/长按破坏都按该点选方块，而非准星）。 */
+    public float aimX = 0f, aimY = 0f;
+    public boolean aimActive = false, aimTap = false;
     private final Callback cb;
     private int joyP = -1, lookP = -1, jumpP = -1, descP = -1, breakP = -1, placeP = -1, voiceP = -1;
     private float joyKnobX = 0, joyKnobY = 0, lastLX = 0, lastLY = 0;
@@ -62,7 +66,7 @@ public class TouchControls extends Actor {
 
     /** 1.9.0: 轻点后下一帧消费一次“放置方块”请求。 */
     public boolean consumeTapPlace() {
-        if (tapPlace) { tapPlace = false; return true; }
+        if (tapPlace) { tapPlace = false; aimTap = false; return true; }
         return false;
     }
 
@@ -86,6 +90,7 @@ public class TouchControls extends Actor {
         float W = getWidth(), H = getHeight();
         // top-right shortcuts
         if (dist(x, y, W - 46, H - 46) <= 30) { cb.onMenu(); return true; }
+        if (dist(x, y, W - 302, H - 46) <= 29) { cb.onBackpack(); return true; }
         if (dist(x, y, W - 110, H - 46) <= 30) { cb.onChat(); return true; }
         if (dist(x, y, W - 174, H - 46) <= 30) { cb.onSocial(); return true; }
         if (dist(x, y, W - 238, H - 46) <= 30) { voiceP = pointer; cb.onVoice(true); return true; }
@@ -106,6 +111,7 @@ public class TouchControls extends Actor {
         // 1.9.0: 其余区域一律为视角区 —— 轻点=放置方块，长按=持续摧毁方块，拖动=转视角
         lookP = pointer; lastLX = x; lastLY = y;
         lookDownX = x; lookDownY = y; lookMoved = false; lookLong = false; lookIdle = 0f;
+        aimX = x; aimY = y; aimActive = true; aimTap = false;
         return true;
     }
 
@@ -137,7 +143,10 @@ public class TouchControls extends Actor {
         if (pointer == joyP) { joyP = -1; moveX = 0; moveY = 0; joyKnobX = joyKnobY = 0; }
         if (pointer == lookP) {
             if (lookLong) { breaking = false; cb.onBreak(false); }
-            else if (!lookMoved && lookIdle < 0.30f) { tapPlace = true; cb.onPlace(true); }
+            else if (!lookMoved && lookIdle < 0.30f) {
+                tapPlace = true; aimTap = true; aimX = lookDownX; aimY = lookDownY; cb.onPlace(true);
+            }
+            if (!lookLong) aimActive = false;
             lookP = -1; lookMoved = false; lookLong = false; lookIdle = 0f;
         }
         if (pointer == jumpP) { jumpP = -1; jumpHeld = false; }
@@ -189,6 +198,7 @@ public class TouchControls extends Actor {
         btn(batch, W - 110, ty, 25, "聊", false, false);
         btn(batch, W - 174, ty, 25, "友", false, false);
         btn(batch, W - 238, ty, 25, "音", voiceP >= 0, false);
+        btn(batch, W - 302, ty, 25, "包", false, true);
         batch.setColor(Color.WHITE);
     }
 }

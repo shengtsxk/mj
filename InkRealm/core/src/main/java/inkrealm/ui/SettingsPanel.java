@@ -32,8 +32,8 @@ public class SettingsPanel extends StackHolder {
     private Label backendNote;
     private static final int[] FPS_VALUES = {30, 60, 90, 120, 144, 0};
     private static final float[] UI_SCALES = {1.0f, 0.9f, 0.8f};
-    private static final String[] TAB_NAMES = {"画面设置", "光追 · 光影", "超分 · 后端", "操作 · 系统"};
-    private static final String[] TAB_TITLES = {"画面设置", "光线追踪与光影", "超分辨率与渲染后端", "操作、界面与系统"};
+    private static final String[] TAB_NAMES = {"画面设置", "光追 · 光影", "云与细节", "超分 · 后端", "操作 · 系统"};
+    private static final String[] TAB_TITLES = {"画面设置", "光线追踪与光影", "云层、天气与细节", "超分辨率与渲染后端", "操作、界面与系统"};
 
     public SettingsPanel(final GameSettings s, final Runnable onChange, final Runnable onClose) {
         this.s = s; this.onChange = onChange; this.onClose = onClose;
@@ -142,7 +142,8 @@ public class SettingsPanel extends StackHolder {
         page.top().left().pad(4, 0, 2, 0);
         if (tab == 0) buildGraphicsPage(page);
         else if (tab == 1) buildRayPage(page);
-        else if (tab == 2) buildUpscalerPage(page);
+        else if (tab == 2) buildDetailPage(page);
+        else if (tab == 3) buildUpscalerPage(page);
         else buildSystemPage(page);
         bodyHost.content(page);
         root.add(bodyHost).width(PANEL_W - 68f).height(395f).top().row();
@@ -324,6 +325,57 @@ public class SettingsPanel extends StackHolder {
     }
 
     // ======================================================= tab 2: 超分 · 后端 · 配置检测
+    /** 1.9.1: 按参考截图新增的云层/天气/细节设置页（真实驱动渲染选项并持久化）。 */
+    private void buildDetailPage(Table page) {
+        Table left = column("天空 · 云层 · 天气");
+        add(left, cycle("云品质", GameSettings.CLOUD_NAMES, s.cloudQuality, new InkUI.IntListener() {
+            @Override public void changed(int i) { s.cloudQuality = i; SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, slider("云层距离（区块）", 32f, 256f, 16f, s.cloudDistance, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.cloudDistance = Math.round(v); SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, toggle("双层高云", s.cloudLayer2 != 0, new InkUI.BoolListener() {
+            @Override public void changed(boolean v) { s.cloudLayer2 = v ? 1 : 0; SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, slider("天气效果半径", 16f, 128f, 8f, s.weatherRadius, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.weatherRadius = Math.round(v); SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, toggle("可视树叶（半透）", s.translucentLeaves, new InkUI.BoolListener() {
+            @Override public void changed(boolean v) { s.translucentLeaves = v; SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, toggle("平滑光照", s.smoothLighting, new InkUI.BoolListener() {
+            @Override public void changed(boolean v) { s.smoothLighting = v; SettingsPanel.this.changed(); }
+        }), 50);
+        add(left, slider("群系过渡距离（格）", 1f, 16f, 1f, s.biomeBlend, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.biomeBlend = Math.round(v); SettingsPanel.this.changed(); }
+        }), 50);
+
+        Table right = column("实体 · 画面细节");
+        add(right, slider("实体渲染距离", 50f, 150f, 5f, s.entityDistance, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.entityDistance = Math.round(v); SettingsPanel.this.changed(); }
+        }), 50);
+        add(right, toggle("实体阴影", s.entityShadows, new InkUI.BoolListener() {
+            @Override public void changed(boolean v) { s.entityShadows = v; SettingsPanel.this.changed(); }
+        }), 50);
+        add(right, toggle("显示晕影", s.vignette, new InkUI.BoolListener() {
+            @Override public void changed(boolean v) { s.vignette = v; SettingsPanel.this.changed(); }
+        }), 50);
+        add(right, slider("区块淡入时长（秒）", 0.05f, 2f, 0.05f, s.chunkFade, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.chunkFade = v; SettingsPanel.this.changed(); }
+        }), 50);
+        add(right, cycle("Mipmap 级别", GameSettings.MIPMAP_NAMES, s.mipmapLevel, new InkUI.IntListener() {
+            @Override public void changed(int i) { s.mipmapLevel = i; SettingsPanel.this.changed(); }
+        }), 50);
+        add(right, slider("高光溢光强度", 0.6f, 2.0f, 0.05f, s.bloomStrength, new InkUI.FloatListener() {
+            @Override public void changed(float v) { s.bloomStrength = v; SettingsPanel.this.changed(); }
+        }), 50);
+        Label note = line("影视级写实渲染：金色体积光、双层体积云、晚霞彩虹与雪山大气透视会随云品质/天气半径联动；真光追强度在「光追 · 光影」页调节。", InkUI.TEXT_LIGHT_MUTED, 14);
+        right.add(note).width(COL_W).left().padTop(4).row();
+
+        page.add(left).width(COL_W).top().padRight(28);
+        page.add(right).width(COL_W).top();
+    }
+
     private void buildUpscalerPage(Table page) {
         Table left = column("超分与后端");
         if (GpuCaps.anyUpscaler()) {

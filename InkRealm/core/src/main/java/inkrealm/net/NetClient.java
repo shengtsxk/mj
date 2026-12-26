@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
+import inkrealm.core.Session;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -46,6 +47,8 @@ public class NetClient {
     public volatile String serverName = "墨境服务器";
     public volatile String motd = "";
     public volatile String username = "";
+    /** 1.9.1: true when this client is the room owner (first to enter / inherited on owner leave). */
+    public volatile boolean isOwner = false;
     public volatile JsonValue edits;
     public volatile JsonValue social;
     public volatile int socialVersion = 0;
@@ -127,6 +130,7 @@ public class NetClient {
             motd = m.getString("motd", "");
             edits = m.get("edits");
             social = m.get("social");
+            isOwner = m.getBoolean("owner", false);
             socialVersion++;
             synchronized (lock) {
                 players.clear();
@@ -137,6 +141,9 @@ public class NetClient {
         } else if ("auth_err".equals(t)) {
             authMsg = m.getString("msg", "验证失败");
             synchronized (authLock) { authState = -1; authLock.notifyAll(); }
+        } else if ("owner".equals(t)) {
+            String n = m.getString("name", "");
+            isOwner = n.equals(username) || n.equals(Session.username);
         } else if ("join".equals(t)) {
             String n = m.getString("name", "");
             synchronized (lock) { if (n.length() > 0 && !players.contains(n, false)) players.add(n); joinedQueue.add(n); }
@@ -181,6 +188,7 @@ public class NetClient {
             if (e.data != null && !e.data.isEmpty()) synchronized (lock) { voiceQueue.add(e); while (voiceQueue.size > 60) voiceQueue.removeIndex(0); }
         } else if ("social".equals(t)) {
             social = m.get("social");
+            isOwner = m.getBoolean("owner", false);
             socialVersion++;
         } else if ("friend_req".equals(t)) {
             String from = m.getString("from", "");

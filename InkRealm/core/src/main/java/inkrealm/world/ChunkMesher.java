@@ -87,6 +87,12 @@ public final class ChunkMesher {
                         }
                         continue;
                     }
+                    if (id == Blocks.TORCH) {
+                        // 1.9.1: real 3D torch (thin wooden stick + glowing flame cap), no longer a textured mini-cube
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.0f, 0.70f, 0.42f, 0.58f, 12, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.65f, 0.70f, 0.92f, 0.35f, 0.65f, def.topTile, 1.0f);
+                        continue;
+                    }
                     if (id >= Blocks.WHEAT_0 && id <= Blocks.POTATO_2) {
                         // 1.7.0 crops render as two crossed cut-out planes
                         emitCross(op, def, x, y, z, txt, tvt, inset, worldOx, worldOz);
@@ -147,6 +153,33 @@ public final class ChunkMesher {
     private static int vzFor(int f) { return VZ[f]; }
 
     /** Two crossed quads (double-sided) for cut-out crop sprites; uses the block's top tile. */
+
+    /** Emits a textured cuboid inside one block cell (used for 3D torches and thin props). */
+    private static void emitBox(Builder op, int x, int y, int z, float worldOx, float worldOz,
+                                float x0, float x1, float y0, float y1, float z0, float z1, int tile, float em) {
+        float txt = 1f / Blocks.ATLAS_COLS, tvt = 1f / Blocks.ATLAS_ROWS, inset = 0.0012f;
+        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+        float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
+        float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
+        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
+        for (int f = 0; f < 6; f++) {
+            float shade = em > 0.5f ? 1f : SHADE[f];
+            for (int q = 0; q < 6; q++) {
+                int vi = QUAD[q];
+                int a = VA[vi], b = VB[vi];
+                float offU = a > 0 ? 1f : 0f, offV = b > 0 ? 1f : 0f;
+                float px = (f < 2) ? (f == 0 ? x1 : x0) : (x0 + (x1 - x0) * offU);
+                float py = (f == 2) ? y1 : (f == 3 ? y0 : y0 + (y1 - y0) * offV);
+                float pz = (f >= 4) ? (f == 4 ? z1 : z0) : (z0 + (z1 - z0) * offU);
+                if (f == 0 || f == 1) { py = y0 + (y1 - y0) * offV; pz = z0 + (z1 - z0) * offU; }
+                if (f == 2 || f == 3) { px = x0 + (x1 - x0) * offU; pz = z0 + (z1 - z0) * offV; }
+                if (f == 4 || f == 5) { px = x0 + (x1 - x0) * offU; py = y0 + (y1 - y0) * offV; }
+                op.vertex(px + x + worldOx, py + y, pz + z + worldOz, uvs[vi * 2], uvs[vi * 2 + 1],
+                        shade, shade, shade, em);
+            }
+        }
+    }
+
     private static void emitCross(Builder op, BlockDef def, int x, int y, int z,
                                   float txt, float tvt, float inset, float worldOx, float worldOz) {
         int tile = def.topTile;

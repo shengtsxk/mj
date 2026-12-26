@@ -29,8 +29,10 @@ public class InventoryPanel extends StackHolder {
     private final Runnable onClose;
     private final HashSet<Integer> owned = new HashSet<Integer>();
     private final Array<BlockDef> entries = new Array<BlockDef>();
+    private final Array<BlockDef> shown = new Array<BlockDef>();
     private final int perPage, recipeRows = 2;
-    private int gridPage = 0, recipePage = 0;
+    private int gridPage = 0, recipePage = 0, category = 0;
+    private static final String[] CATS = {"全部", "建筑", "自然", "矿物", "工具", "装备", "食物", "电力", "材料", "其他"};
     private Label status;
     private Table content;
 
@@ -46,19 +48,55 @@ public class InventoryPanel extends StackHolder {
         this.onPick = onPick;
         this.onCraft = onCraft;
         this.onClose = onClose;
-        this.perPage = creative ? 28 : 21;
+        this.perPage = creative ? 45 : 27;
         Crafting.init();
         if (hotbar != null && counts != null) for (int i = 0; i < hotbar.length && i < counts.length; i++) if (counts[i] > 0) owned.add(hotbar[i]);
         for (int i = 0; i < Blocks.count(); i++) {
             BlockDef d = Blocks.all().get(i);
             if (d != null && d.id != Blocks.AIR && !d.hidden) entries.add(d);
         }
+        applyFilter();
         background(InkUI.patch28, new Color(1f, 0.985f, 0.955f, 0.97f), 1f);
         setSize(PW, PH);
         content = new Table();
         content.top().left();
         content.pad(16, 26, 12, 26);
         rebuild();
+    }
+
+    /** 1.9.1: Minecraft-creative-style category tabs. */
+    private static int categoryOf(BlockDef d) {
+        String k = d.key == null ? "" : d.key.toLowerCase(java.util.Locale.US);
+        inkrealm.world.ItemDef it = Blocks.item(d.id);
+        if (it != null) {
+            if (it.type == inkrealm.world.ItemDef.ARMOR) return 5;
+            if (it.type == inkrealm.world.ItemDef.TOOL_PICK || it.type == inkrealm.world.ItemDef.TOOL_SWORD
+                    || it.type == inkrealm.world.ItemDef.TOOL_AXE || it.type == inkrealm.world.ItemDef.TOOL_HOE
+                    || it.type == inkrealm.world.ItemDef.TOOL_SHOVEL || k.contains("coat") || k.contains("umbrella")) return 4;
+            if (it.type == inkrealm.world.ItemDef.FOOD || k.contains("seed") || k.contains("wheat") || k.contains("rice")
+                    || k.contains("corn") || k.contains("potato") || k.contains("tea") || k.contains("meat")) return 6;
+            if (it.type == inkrealm.world.ItemDef.CURRENCY || it.type == inkrealm.world.ItemDef.MATERIAL) return 8;
+            return 9;
+        }
+        if (k.contains("ore") || d.name.contains("矿")) return 3;
+        if (k.contains("wire") || k.contains("circuit") || k.contains("chip") || k.contains("switch") || k.contains("gear")
+                || k.contains("bulb") || k.contains("battery") || k.contains("solar") || k.contains("wheel") || k.contains("crank")
+                || k.contains("piston") || k.contains("emitter") || k.contains("delay") || k.contains("infrared") || k.contains("threshold")
+                || k.contains("motor") || k.contains("lamp") || k.contains("toolbox")) return 7;
+        if (k.contains("grass") || k.contains("dirt") || k.contains("stone") || k.contains("log") || k.contains("leaves")
+                || k.contains("sand") || k.contains("snow") || k.contains("water") || k.contains("bedrock") || k.contains("flower")
+                || k.contains("orchid") || k.contains("sunflower") || k.contains("rose") || k.contains("farmland")
+                || k.contains("wheat") || k.contains("rice") || k.contains("corn") || k.contains("potato")) return 2;
+        if (d.placeable) return 1;
+        return 9;
+    }
+
+    private void applyFilter() {
+        shown.clear();
+        for (int i = 0; i < entries.size; i++) {
+            BlockDef d = entries.get(i);
+            if (category == 0 || categoryOf(d) == category) shown.add(d);
+        }
     }
 
     private boolean contains(int id) { return owned.contains(id); }
@@ -74,16 +112,29 @@ public class InventoryPanel extends StackHolder {
         content.add(InkUI.label(creative ? "创造模式 · 点击任意方块、工具或装备放入当前快捷栏槽位"
                 : "生存模式 · 采矿石得金属锭 · 点击已拥有的盔甲直接穿戴 · 点击下方配方合成", Assets.b14, InkUI.TEXT_MUTED)).left().padBottom(4).row();
 
-        int gridPages = Math.max(1, (entries.size + perPage - 1) / perPage);
+        // ---- 1.9.1: MC 创造物品栏风格 —— 顶部分类标签 + 9 列灰框格子
+        Table catBar = new Table();
+        catBar.left();
+        for (int ci = 0; ci < CATS.length; ci++) {
+            final int idx = ci;
+            InkButton cb = new InkButton(CATS[ci], ci == category ? InkButton.PRIMARY : InkButton.PAPER, 14, true, 68, 26, new Runnable() {
+                @Override public void run() { category = idx; gridPage = 0; applyFilter(); rebuild(); }
+            });
+            catBar.add(cb).width(68).height(26).padRight(3);
+        }
+        content.add(catBar).width(748).left().padBottom(4).row();
+
+        int gridPages = Math.max(1, (shown.size + perPage - 1) / perPage);
         gridPage = Math.max(0, Math.min(gridPages - 1, gridPage));
         Table grid = new Table();
         grid.top().left();
-        int start = gridPage * perPage, end = Math.min(entries.size, start + perPage);
+        int start = gridPage * perPage, end = Math.min(shown.size, start + perPage);
         int col = 0;
+        float cell = 66f, cellH = creative ? 64f : 62f;
         for (int i = start; i < end; i++) {
-            final BlockDef def = entries.get(i);
+            final BlockDef def = shown.get(i);
             boolean allowed = creative || contains(def.id);
-            grid.add(new TileActor(def, allowed, creative ? 82 : 70, new Runnable() {
+            grid.add(new TileActor(def, allowed, cellH, new Runnable() {
                 @Override public void run() {
                     if (!creative && !contains(def.id)) {
                         if (status != null) status.setText("尚未拥有「" + def.name + "」，请先去采集、狩猎或合成");
@@ -91,19 +142,20 @@ public class InventoryPanel extends StackHolder {
                     }
                     if (onPick != null) onPick.changed(def.id);
                 }
-            })).width(100).height(creative ? 82 : 70).pad(3);
+            })).width(cell).height(cellH).pad(1);
             col++;
-            if (col % 7 == 0) grid.row();
+            if (col % 9 == 0) grid.row();
         }
-        for (int k = end - start; k < perPage; k++) {
-            grid.add().width(100).height(creative ? 82 : 70).pad(3);
+        int remain = perPage - (end - start);
+        for (int k = 0; k < remain; k++) {
+            grid.add().width(cell).height(cellH).pad(1);
             col++;
-            if (col % 7 == 0) grid.row();
+            if (col % 9 == 0) grid.row();
         }
         content.add(pageBar(gridPage, gridPages, new InkUI.IntListener() {
             @Override public void changed(int d) { gridPage += d; rebuild(); }
-        }, "物品")).width(748).padTop(1).row();
-        content.add(grid).width(748).height(creative ? 344 : 228).left().row();
+        }, CATS[category] + " · 共 " + shown.size + " 项")).width(748).padTop(1).row();
+        content.add(grid).width(748).height(creative ? 332 : 196).left().row();
 
         if (!creative) {
             int rp = 6;
@@ -186,21 +238,22 @@ public class InventoryPanel extends StackHolder {
         }
         @Override public void draw(Batch batch, float pa) {
             float x = getX(), y = getY(), w = getWidth(), h = getHeight();
-            float lift = hover * 3f;
-            Color bg = allowed ? new Color(InkUI.PAPER_HI.r, InkUI.PAPER_HI.g, InkUI.PAPER_HI.b, 0.86f + 0.12f * hover)
-                    : new Color(0.82f, 0.80f, 0.74f, 0.5f);
-            InkUI.fillRound(batch, 10f, x + 1, y - 2, w, h, new Color(0, 0, 0, 0.12f), pa);
-            InkUI.fillRound(batch, 10f, x, y, w, h, bg, pa);
-            if (hover > 0.02f) {
-                InkUI.fillRound(batch, 10f, x - 1f, y - 1f, w + 2f, h + 2f, new Color(InkUI.CELADON_D.r, InkUI.CELADON_D.g, InkUI.CELADON_D.b, 0.55f * hover), pa);
-                InkUI.fillRound(batch, 9f, x, y, w, h, bg, pa);
-            }
-            float s = tileH < 78 ? 28f : 32f;
-            if (!allowed) batch.setColor(0.3f, 0.3f, 0.3f, 0.55f * pa); else batch.setColor(1, 1, 1, pa);
-            batch.draw(region, x + w / 2f - s / 2f, y + h - s - (tileH < 78 ? 7f : 8f) + lift, s, s);
+            float lift = hover * 2f;
+            // MC 创造物品栏式灰框格子：黑描边 + 高光上/左 + 阴影下/右 + 深灰底
+            InkUI.fillRound(batch, 2f, x, y, w, h, new Color(0.055f, 0.06f, 0.065f, 0.96f), pa);
+            InkUI.fillRound(batch, 2f, x + 1.2f, y + 1.2f, w - 2.4f, h - 2.4f, new Color(0.40f, 0.41f, 0.43f, 0.98f), pa);
+            InkUI.fillRound(batch, 1.5f, x + 2.6f, y + 2.6f, w - 5.2f, h - 5.2f, new Color(0.19f, 0.20f, 0.22f, 0.98f), pa);
+            Color inner = hover > 0.02f ? new Color(0.30f, 0.33f, 0.36f, 0.98f) : new Color(0.245f, 0.255f, 0.275f, 0.98f);
+            InkUI.fillRound(batch, 1.5f, x + 3.6f, y + 3.6f, w - 7.2f, h - 7.2f, inner, pa);
+            float s = 36f;
+            if (!allowed) batch.setColor(0.26f, 0.26f, 0.28f, 0.62f * pa); else batch.setColor(1f, 1f, 1f, pa);
+            batch.draw(region, x + w / 2f - s / 2f, y + 16f + lift, s, s);
             batch.setColor(Color.WHITE);
-            String nm = def.name.length() > 6 ? def.name.substring(0, 6) : def.name;
-            InkUI.drawText(batch, Assets.body(14), nm, x + w / 2f, y + 11f, allowed ? InkUI.TEXT : InkUI.TEXT_MUTED, pa, Align.center);
+            String nm = def.name.length() > 4 ? def.name.substring(0, 4) : def.name;
+            InkUI.drawText(batch, Assets.body(11), nm, x + w / 2f, y + 5f, allowed ? new Color(0.94f, 0.94f, 0.92f, 0.96f) : new Color(0.58f, 0.58f, 0.58f, 0.8f), pa, Align.center);
+            if (!def.placeable) {
+                InkUI.drawText(batch, Assets.body(10), "◆", x + w - 10f, y + h - 22f, new Color(1.0f, 0.82f, 0.40f, 0.85f), pa, Align.center);
+            }
         }
     }
 

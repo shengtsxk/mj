@@ -55,6 +55,8 @@ public final class InkServer {
     private final Object lock = new Object();
     private final Map<String, User> users = new LinkedHashMap<String, User>();
     private final Map<String, Client> online = new ConcurrentHashMap<String, Client>();
+    /** 1.9.1: 房间房主（首个进入房间的旅人；离开时移交给下一位在线旅人），仅房主可开用作弊指令。 */
+    private volatile String roomOwner = "";
     private final LinkedHashMap<Long, int[]> edits = new LinkedHashMap<Long, int[]>(); // key -> [x,y,z,id]
     private ServerSocket serverSocket;
     private volatile boolean running = true;
@@ -575,12 +577,14 @@ public final class InkServer {
             }
             c.name = name; c.authed = true;
             online.put(name, c);
+            if (roomOwner == null || roomOwner.isEmpty() || !online.containsKey(roomOwner)) roomOwner = name;
         }
         // build auth_ok
         StringBuilder sb = new StringBuilder(1024 + edits.size() * 22);
         sb.append("{\"t\":\"auth_ok\",\"name\":\"").append(esc(name)).append("\",\"server\":\"").append(esc(serverName))
           .append("\",\"seed\":").append(seed).append(",\"worldType\":\"").append(esc(worldType))
-          .append("\",\"mode\":\"").append(esc(mode)).append("\",\"motd\":\"").append(esc(motd)).append("\",\"ver\":\"").append(esc(version)).append("\"");
+          .append("\",\"mode\":\"").append(esc(mode)).append("\",\"motd\":\"").append(esc(motd)).append("\",\"ver\":\"").append(esc(version)).append("\"")
+          .append(",\"owner\":").append(name.equals(roomOwner) ? "true" : "false");
         sb.append(String.format(Locale.US, ",\"time\":%.4f", timeOfDay));
         sb.append(",\"players\":[");
         boolean first = true;
@@ -634,6 +638,10 @@ public final class InkServer {
             boolean removed = online.remove(c.name, c);
             if (removed) {
                 broadcast("{\"t\":\"leave\",\"name\":\"" + esc(c.name) + "\"}");
+                if (c.name.equals(roomOwner)) {
+                    roomOwner = online.isEmpty() ? "" : online.keySet().iterator().next();
+                    if (!roomOwner.isEmpty()) broadcast("{\"t\":\"owner\",\"name\":\"" + esc(roomOwner) + "\"}");
+                }
                 log("旅人「" + c.name + "」暂别山河（在线 " + online.size() + " 人）");
             }
         }

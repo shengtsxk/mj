@@ -46,7 +46,7 @@ public class GameSettings {
     public int renderBackend = 0;     // 0 auto, 1 OpenGL, 2 Vulkan, 3 DirectX 11, 4 DirectX 12
     public int resIndex = 0;          // index into RESOLUTIONS, last = follow monitor
     public float sensitivity = 1.0f;
-    public boolean invertY = false;
+    public boolean invertY = true; // 1.9.1 安卓默认开启 Y 轴翻转（桌面可在设置里关闭）
     public float touchSensitivity = 1.0f;
     public float masterVolume = 0.8f;
     public float musicVolume = 0.65f;
@@ -67,6 +67,22 @@ public class GameSettings {
     public boolean autoConnect = true;
     public String lastRoomId = "";
     public String lastRoomName = "";
+    // ---- 1.9.1 云层与细节设置（参照截图：云品质/云层距离/天气半径/可视树叶/平滑光照/群系过渡/实体渲染/实体阴影/晕影/区块淡入/Mipmap）
+    public static final String[] CLOUD_NAMES = {"低 · 平面云", "中 · 体积云", "高 · 写实云", "影视级 · 超写实云"};
+    public static final String[] MIPMAP_NAMES = {"关闭", "2×", "4×", "8×", "16× 各向异性"};
+    public int cloudQuality = 2;
+    public int cloudDistance = 128;
+    public int weatherRadius = 64;
+    public boolean translucentLeaves = true;
+    public boolean smoothLighting = true;
+    public int biomeBlend = 5;
+    public int entityDistance = 100;
+    public boolean entityShadows = true;
+    public boolean vignette = true;
+    public float chunkFade = 0.75f;
+    public int mipmapLevel = 3;
+    public int cloudLayer2 = 1; // 第二层高云
+    public float bloomStrength = 1.25f;
 
     public void copyFrom(GameSettings o) {
         viewDistance = o.viewDistance; renderScale = o.renderScale; rtMode = o.rtMode; gpuRtChoice = o.gpuRtChoice;
@@ -82,6 +98,10 @@ public class GameSettings {
         fullscreen = o.fullscreen; cinematicBloom = o.cinematicBloom; autoLogin = o.autoLogin;
         uiScale = o.uiScale; playerName = o.playerName; lastServer = o.lastServer; lastLobby = o.lastLobby;
         autoConnect = o.autoConnect; lastRoomId = o.lastRoomId; lastRoomName = o.lastRoomName;
+        cloudQuality = o.cloudQuality; cloudDistance = o.cloudDistance; weatherRadius = o.weatherRadius;
+        translucentLeaves = o.translucentLeaves; smoothLighting = o.smoothLighting; biomeBlend = o.biomeBlend;
+        entityDistance = o.entityDistance; entityShadows = o.entityShadows; vignette = o.vignette;
+        chunkFade = o.chunkFade; mipmapLevel = o.mipmapLevel; cloudLayer2 = o.cloudLayer2; bloomStrength = o.bloomStrength;
     }
 
     public int resWidth() {
@@ -145,6 +165,15 @@ public class GameSettings {
         displayMode = clamp(displayMode, 0, 3);
         renderBackend = clamp(renderBackend, 0, 4);
         resIndex = clamp(resIndex, 0, RESOLUTIONS.length - 1);
+        cloudQuality = clamp(cloudQuality, 0, 3);
+        cloudDistance = clamp(cloudDistance, 32, 256);
+        weatherRadius = clamp(weatherRadius, 16, 128);
+        biomeBlend = clamp(biomeBlend, 1, 16);
+        entityDistance = clamp(entityDistance, 50, 150);
+        chunkFade = Math.max(0f, Math.min(2f, chunkFade));
+        mipmapLevel = clamp(mipmapLevel, 0, 4);
+        cloudLayer2 = clamp(cloudLayer2, 0, 1);
+        bloomStrength = Math.max(0.6f, Math.min(2f, bloomStrength));
         if (uiScale <= 0) uiScale = 1f;
         fullscreen = displayMode >= 2;
     }

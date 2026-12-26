@@ -24,6 +24,9 @@ public class RenderOptions {
     public int superSample = 25;
     public int particleDensity = 2;
     public float inkStrength = 0.8f;
+    public int cloudQuality = 2, cloudDistance = 128, weatherRadius = 64, entityDistance = 100;
+    public boolean translucentLeaves = true, smoothLighting = true, entityShadows = true, vignette = true;
+    public float chunkFade = 0.75f, bloomStrength = 1.25f;
     public int viewDistance = 7;
     public int handBlockId = 0;
     public float handSwing = 0f;

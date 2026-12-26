@@ -241,8 +241,72 @@ public final class Blocks {
         reg(CHERRY_LOG, "cherry_log", "樱花木", 203, 203, 203, 0f, 0.7f, true, false, true);
         reg(CHERRY_LEAVES, "cherry_leaves", "樱花", 204, 204, 204, 0f, 0.25f, true, false, true);
         reg(BED, "bed", "床", 205, 206, 206, 0f, 0.4f, true, false, true);
+        initExpansion();
         initHarvestRules();
         initTrees();
+    }
+
+
+    /** 1.9.1: 超级多物品扩展 —— 12 种古建装饰方块 + 80+ 新物品（材料/名茶名点/神兵法器），复用现有图鉴贴图。 */
+    private static void initExpansion() {
+        String[][] deco = {
+                {"eave_tile", "青瓦飞檐", "18", "0.0", "0.8"}, {"carved_beam", "朱漆雕梁", "19", "0.0", "0.9"},
+                {"jade_step", "青玉台阶", "20", "0.0", "1.0"}, {"celadon_brick", "青瓷砖", "21", "0.0", "0.9"},
+                {"plaster_wall", "白灰粉墙", "17", "0.0", "0.6"}, {"stone_lantern", "石灯幢", "11", "0.85", "0.8"},
+                {"pine_pillar", "松木廊柱", "5", "0.0", "0.8"}, {"gilded_plaque", "鎏金匾额", "19", "0.4", "0.8"},
+                {"bamboo_screen", "竹帘隔扇", "25", "0.0", "0.4"}, {"moon_gate", "月洞门框", "16", "0.0", "0.9"},
+                {"jade_railing", "汉白玉栏杆", "27", "0.0", "1.0"}, {"ink_lantern_post", "墨竹灯柱", "24", "1.0", "0.6"}
+        };
+        int did = 320;
+        for (int i = 0; i < deco.length; i++) {
+            String[] d = deco[i];
+            int tile = Integer.parseInt(d[2]);
+            reg(did + i, d[0], d[1], tile, tile, tile, Float.parseFloat(d[3]), Float.parseFloat(d[4]), true, false, true);
+        }
+        // {key, name, tile, typeCode, extra}  typeCode: M=材料 F=食物(extra=回血) S=剑 P=镐
+        String[][] items = {
+                {"cinnabar", "朱砂", "126", "M", "0"}, {"realgar", "雄黄", "126", "M", "0"}, {"azurite", "石青", "129", "M", "0"},
+                {"malachite_pigment", "石绿", "129", "M", "0"}, {"gamboge", "藤黄", "130", "M", "0"}, {"mica", "云母", "125", "M", "0"},
+                {"glaze_crystal", "琉璃", "128", "M", "0"}, {"agate", "玛瑙", "125", "M", "0"}, {"amber", "琥珀", "128", "M", "0"},
+                {"sandalwood", "檀香", "127", "M", "0"}, {"agarwood", "沉香", "127", "M", "0"}, {"silk_thread", "蚕丝", "188", "M", "0"},
+                {"cotton_thread", "棉线", "188", "M", "0"}, {"linen", "麻布", "158", "M", "0"}, {"brocade", "锦缎", "156", "M", "0"},
+                {"xuan_paper", "宣纸", "32", "M", "0"}, {"hui_ink", "徽墨", "84", "M", "0"}, {"duan_inkstone", "端砚", "15", "M", "0"},
+                {"hu_brush", "湖笔", "76", "M", "0"}, {"bronze_ingot", "青铜锭", "86", "M", "0"}, {"white_copper", "白铜锭", "128", "M", "0"},
+                {"brass_ingot", "黄铜锭", "87", "M", "0"}, {"dark_iron", "玄铁锭", "85", "M", "0"}, {"cold_iron", "寒铁锭", "128", "M", "0"},
+                {"meteor_iron", "陨铁锭", "130", "M", "0"}, {"gilded_gold", "鎏金锭", "87", "M", "0"}, {"tin_ingot", "锡锭", "128", "M", "0"},
+                {"lead_ingot", "铅锭", "85", "M", "0"}, {"nickel_ingot", "镍锭", "128", "M", "0"}, {"titanium_ingot", "钛锭", "130", "M", "0"},
+                {"osmanthus_cake", "桂花糕", "187", "F", "8"}, {"qingtuan", "青团", "187", "F", "9"}, {"zongzi", "粽子", "190", "F", "12"},
+                {"mooncake", "月饼", "188", "F", "10"}, {"tangyuan", "汤圆", "187", "F", "8"}, {"candied_haw", "冰糖葫芦", "190", "F", "7"},
+                {"longjing_tea", "龙井茶", "217", "F", "6"}, {"biluochun", "碧螺春", "217", "F", "6"}, {"pu erh_cake", "普洱茶饼", "217", "F", "7"},
+                {"rice_wine", "米酒", "217", "F", "8"}, {"nu'er_hong", "女儿红", "217", "F", "10"}, {"bamboo_rice", "竹筒饭", "189", "F", "11"},
+                {"roast_yam", "烤红薯", "190", "F", "9"}, {"beggar_chicken", "叫花鸡", "90", "F", "18"}, {"dongpo_pork", "东坡肉", "90", "F", "16"},
+                {"plain_noodle", "阳春面", "188", "F", "10"}, {"xiaolongbao", "小笼包", "187", "F", "11"}, {"lotus_soup", "莲子羹", "217", "F", "9"},
+                {"tremella_soup", "银耳汤", "217", "F", "9"}, {"glutinous_rice", "糯米", "188", "F", "5"}, {"sorghum", "高粱", "190", "F", "5"},
+                {"sweet_potato", "红薯", "190", "F", "6"}, {"cabbage", "白菜", "187", "F", "4"}, {"radish", "萝卜", "187", "F", "4"},
+                {"mushroom", "山菌", "187", "F", "5"}, {"bamboo_shoot", "竹笋", "187", "F", "5"}, {"lotus_root", "莲藕", "187", "F", "6"},
+                {"chestnut", "栗子", "188", "F", "6"}, {"walnut", "核桃", "188", "F", "6"}, {"red_date", "红枣", "190", "F", "5"},
+                {"goji", "枸杞", "189", "F", "4"}, {"honey_jar", "蜂蜜", "217", "F", "7"}, {"bronze_sword", "青铜剑", "69", "S", "7"},
+                {"bronze_pick", "青铜镐", "70", "P", "3"}, {"dark_iron_sword", "玄铁剑", "75", "S", "12"}, {"dark_iron_pick", "玄铁镐", "76", "P", "5"},
+                {"cold_iron_sword", "寒铁剑", "72", "S", "13"}, {"cold_iron_pick", "寒铁镐", "73", "P", "6"}, {"meteor_sword", "陨铁剑", "78", "S", "16"},
+                {"meteor_pick", "陨铁镐", "79", "P", "7"}, {"peach_wood_sword", "桃木剑", "67", "S", "5"}, {"jade_pendant", "玉佩", "88", "M", "0"},
+                {"talisman", "护身符", "32", "M", "0"}, {"sachet", "香囊", "158", "M", "0"}, {"compass", "罗盘", "27", "M", "0"},
+                {"spyglass", "望远镜", "79", "M", "0"}, {"tinderbox", "火折子", "96", "M", "0"}, {"miner_lamp", "矿灯", "98", "M", "0"},
+                {"fishing_rod", "鱼竿", "77", "M", "0"}, {"bamboo_flute", "竹笛", "25", "M", "0"}, {"war_drum", "战鼓", "155", "M", "0"},
+                {"horn", "号角", "154", "M", "0"}, {"ink_stone", "玄晶", "95", "M", "0"}, {"spirit_herb", "灵草", "200", "M", "0"}
+        };
+        int iid = 340;
+        for (int i = 0; i < items.length && iid + i < MAX_BLOCKS; i++) {
+            String[] it = items[i];
+            String key = it[0].replace(' ', '_');
+            String name = it[1];
+            int tile = Math.max(0, Math.min(255, Integer.parseInt(it[2])));
+            String ty = it[3];
+            int ex = Integer.parseInt(it[4]);
+            if ("F".equals(ty)) regItem(iid + i, key, name, tile, ItemDef.FOOD, 0, 0f, 0f, -1, 0, ex);
+            else if ("S".equals(ty)) regItem(iid + i, key, name, tile, ItemDef.TOOL_SWORD, 4, 1.2f, ex, -1, 0, 0);
+            else if ("P".equals(ty)) regItem(iid + i, key, name, tile, ItemDef.TOOL_PICK, Math.min(7, ex), 4.2f + ex * 0.3f, ex, -1, 0, 0);
+            else regItem(iid + i, key, name, tile, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        }
     }
 
     /** 1.9.0: 每个方块都登记一个最低工具等级；达不到等级时能敲碎但不掉落。 */
