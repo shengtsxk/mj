@@ -823,21 +823,22 @@ public final class Shaders {
             "void main() {\n" +
             "  vec2 uv = v_uv;\n" +
             "  vec3 col = sceneAt(uv);\n" +
-            "  if (u_aa > 0.5) {\n" +
+            "  // 1.9.9 Android: AA and sharpening share the SAME 4 neighbour texels; previously both branches sampled\n" +
+            "  // them separately (9 texture taps/pixel on phones). Now 5 taps total, mathematically identical result.\n" +
+            "  if (u_aa > 0.5 || u_sharpen > 0.001) {\n" +
             "    vec3 sN = sceneAt(uv + vec2(0.0, u_texel.y));\n" +
             "    vec3 sS = sceneAt(uv - vec2(0.0, u_texel.y));\n" +
             "    vec3 sE = sceneAt(uv + vec2(u_texel.x, 0.0));\n" +
             "    vec3 sW = sceneAt(uv - vec2(u_texel.x, 0.0));\n" +
-            "    float contrast = abs(luma(sN) + luma(sS) + luma(sE) + luma(sW) - 4.0 * luma(col));\n" +
-            "    if (contrast > 0.10) col = mix(col, (sN + sS + sE + sW) * 0.25, 0.42);\n" +
-            "  }\n" +
-            "  if (u_sharpen > 0.001) {\n" +
-            "    vec3 sN = sceneAt(uv + vec2(u_texel.x, 0.0));\n" +
-            "    vec3 sS = sceneAt(uv - vec2(u_texel.x, 0.0));\n" +
-            "    vec3 sE = sceneAt(uv + vec2(0.0, u_texel.y));\n" +
-            "    vec3 sW = sceneAt(uv - vec2(0.0, u_texel.y));\n" +
-            "    vec3 detail = col - (sN + sS + sE + sW) * 0.25;\n" +
-            "    col += clamp(detail * u_sharpen * 1.25, vec3(-0.06), vec3(0.06));\n" +
+            "    vec3 avg4 = (sN + sS + sE + sW) * 0.25;\n" +
+            "    if (u_aa > 0.5) {\n" +
+            "      float contrast = abs(luma(sN) + luma(sS) + luma(sE) + luma(sW) - 4.0 * luma(col));\n" +
+            "      if (contrast > 0.10) col = mix(col, avg4, 0.42);\n" +
+            "    }\n" +
+            "    if (u_sharpen > 0.001) {\n" +
+            "      vec3 detail = col - avg4;\n" +
+            "      col += clamp(detail * u_sharpen * 1.25, vec3(-0.06), vec3(0.06));\n" +
+            "    }\n" +
             "  }\n" +
             "  col = mix(col, col * vec3(0.86, 0.94, 1.12) + vec3(0.012, 0.020, 0.034), u_night * 0.72);\n" +
             "  col *= 1.0 - clamp(u_cloud * 0.10 + u_thunder * 0.08 + u_precip * 0.05, 0.0, 0.22);\n" +

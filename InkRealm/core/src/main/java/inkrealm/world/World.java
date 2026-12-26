@@ -258,30 +258,45 @@ public class World implements Disposable {
         return true;
     }
 
+    /** Reused 9-slot scratch for snapshot(): [cz-1 group L,M,R][cz group L,M,R][cz+1 group L,M,R]. Main thread only. */
+    private final short[][] snapSrc = new short[9][];
+
+    /**
+     * 1.9.9: layer-major snapshot copy. The old loop walked 18x18 columns and wrote snap with a 324-short stride,
+     * causing poor cache locality on phones. Now every 16-block source row is copied with one System.arraycopy
+     * into a contiguous destination row (written sequentially layer by layer), and each of the 9 source chunks is
+     * synced only once. The returned snapshot contents are identical to the previous implementation.
+     */
     private short[] snapshot(int cx, int cz, boolean withDeep) {
         short[] snap = snapPool.poll();
         if (snap == null) snap = new short[18 * Chunk.SY * 18];
-        // 1.9.7: surface-only remeshes skip all layers below y=0 (300 of 428 layers) -> snapshot copy drops ~70%.
-        // All 18x18 columns are overwritten (neighborhoodReady guarantees the 3x3 sources exist); no global zero-fill needed.
+        final short[][] refs = snapSrc;
+        for (int g = 0; g < 3; g++) {
+            for (int ox = 0; ox < 3; ox++) {
+                Chunk c = chunks.get(key(cx + ox - 1, cz + g - 1));
+                refs[g * 3 + ox] = c == null ? null : lockBlocks(c);
+            }
+        }
+        // y < 0 layers are only needed when deep meshing; all 18x18 columns of the copied layers are overwritten.
         final int yiStart = withDeep ? 0 : -Chunk.MIN_Y;
-        for (int dz = -1; dz <= 16; dz++) {
-            for (int dx = -1; dx <= 16; dx++) {
-                int wx = (cx << 4) + dx, wz = (cz << 4) + dz;
-                Chunk src = chunks.get(key(wx >> 4, wz >> 4));
-                if (src == null) {
-                    for (int yi = yiStart; yi < Chunk.SY; yi++) snap[(yi * 18 + (dz + 1)) * 18 + (dx + 1)] = 0;
-                    continue;
-                }
-                int lx = wx & 15, lz = wz & 15;
-                synchronized (src) {
-                    final short[] b = src.blocks;
-                    for (int yi = yiStart; yi < Chunk.SY; yi++) {
-                        snap[(yi * 18 + (dz + 1)) * 18 + (dx + 1)] = b[(yi * 16 + lz) * 16 + lx];
-                    }
-                }
+        for (int yi = yiStart; yi < Chunk.SY; yi++) {
+            final int srcBase = yi * 256, dstBase = yi * 324;
+            for (int r = 0; r < 18; r++) {
+                final int gi = r == 0 ? 0 : (r <= 16 ? 3 : 6);
+                final int lz = r == 0 ? 15 : (r == 17 ? 0 : r - 1);
+                final short[] bl = refs[gi], bm = refs[gi + 1], br = refs[gi + 2];
+                final int src = srcBase + lz * 16, dst = dstBase + r * 18;
+                snap[dst] = bl == null ? 0 : bl[src + 15];
+                if (bm != null) System.arraycopy(bm, src, snap, dst + 1, 16);
+                else for (int k = 1; k <= 16; k++) snap[dst + k] = 0;
+                snap[dst + 17] = br == null ? 0 : br[src];
             }
         }
         return snap;
+    }
+
+    private static short[] lockBlocks(Chunk c) {
+        synchronized (c) { return c.blocks; }
     }
 
     private void scheduleMesh(final int cx, final int cz) {

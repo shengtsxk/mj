@@ -65,6 +65,8 @@ public final class ChunkMesher {
     // a 4096-vertex Builder and doubled/copied it ~6 times up to ~2x final size -> ~10MB of garbage per remesh.
     private static final ThreadLocal<Builder> OP_SCRATCH = ThreadLocal.withInitial(() -> new Builder(24576 * 9));
     private static final ThreadLocal<Builder> WA_SCRATCH = ThreadLocal.withInitial(() -> new Builder(2048 * 9));
+    /** 1.9.9: per-thread scratch for one cube face: [0..3] baked vertex shade, [4..15] xyz of the 4 corners. */
+    private static final ThreadLocal<float[]> FACE_TMP = ThreadLocal.withInitial(() -> new float[16]);
 
     private ChunkMesher() {}
 
@@ -90,6 +92,7 @@ public final class ChunkMesher {
     public static MeshData build(short[] snap, int cx, int cz, int version, boolean withDeep) {
         Builder op = OP_SCRATCH.get(); op.n = 0;
         Builder wa = WA_SCRATCH.get(); wa.n = 0;
+        final float[] ftmp = FACE_TMP.get();
         final float worldOx = cx * Chunk.SX, worldOz = cz * Chunk.SZ;
         final float txt = 1f / Blocks.ATLAS_COLS;
         final float tvt = 1f / Blocks.ATLAS_ROWS;
@@ -228,31 +231,37 @@ public final class ChunkMesher {
                         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
                         float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
                         float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
-                        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
                         float baseX = x + BX[f], baseY = y + BY[f], baseZ = z + BZ[f];
                         float shade = SHADE[f];
                         float em = def.luminance;
-                        for (int q = 0; q < 6; q++) {
-                            int vi = QUAD[q];
+                        boolean flat = em >= 0.5f;
+                        int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
+                        // 1.9.9: compute ambient occlusion + corner positions ONCE for the 4 face corners instead of
+                        // once per emitted vertex (the 6 vertices only repeat corners 0/1/2), and drop the
+                        // per-face float[8] uv array allocation. Output is bit-identical to 1.9.8.
+                        for (int vi = 0; vi < 4; vi++) {
                             int a = VA[vi], b = VB[vi];
-                            float ao = 1f;
-                            if (em < 0.5f) {
-                                int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
+                            float sc = 1f;
+                            if (!flat) {
                                 boolean s1 = occl(snap, nx + a * ux, nyi + a * uy, nz + a * uz);
                                 boolean s2 = occl(snap, nx + b * vx, nyi + b * vy, nz + b * vz);
                                 boolean c = occl(snap, nx + a * ux + b * vx, nyi + a * uy + b * vy, nz + a * uz + b * vz);
                                 int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
-                                ao = AO[lvl];
+                                sc = shade * vary * AO[lvl];
                             }
-                            float vx = baseX + (vi == 0 || vi == 3 ? 0 : (vi == 1 || vi == 2 ? 1 : 0));
-                            // compute offsets cleanly from a,b: offset along u when a>0, along v when b>0
-                            float px = baseX + (a > 0 ? uxFor(f) : 0) + (b > 0 ? vxFor(f) : 0);
-                            float py = baseY + (a > 0 ? uyFor(f) : 0) + (b > 0 ? vyFor(f) : 0);
-                            float pz = baseZ + (a > 0 ? uzFor(f) : 0) + (b > 0 ? vzFor(f) : 0);
-                            float s = shade * vary * ao;
-                            if (em >= 0.5f) s = 1f;
-                            op.vertex(px + worldOx, py, pz + worldOz, uvs[vi * 2], uvs[vi * 2 + 1],
-                                    s, s, s, em);
+                            int pi = 4 + vi * 3;
+                            ftmp[pi] = baseX + (a > 0 ? ux : 0) + (b > 0 ? vx : 0) + worldOx;
+                            ftmp[pi + 1] = baseY + (a > 0 ? uy : 0) + (b > 0 ? vy : 0);
+                            ftmp[pi + 2] = baseZ + (a > 0 ? uz : 0) + (b > 0 ? vz : 0) + worldOz;
+                            ftmp[vi] = sc;
+                        }
+                        for (int q = 0; q < 6; q++) {
+                            int vi = QUAD[q];
+                            int pi = 4 + vi * 3;
+                            float sc = ftmp[vi];
+                            float uu = (vi == 1 || vi == 2) ? u1 : u0;
+                            float vv = vi >= 2 ? vt : vb;
+                            op.vertex(ftmp[pi], ftmp[pi + 1], ftmp[pi + 2], uu, vv, sc, sc, sc, em);
                         }
                     }
                 }
@@ -367,12 +376,11 @@ public final class ChunkMesher {
         float a0 = 0.08f, a1 = 0.92f, b0 = 0.08f, b1 = 0.92f;
         float h = 1.0f;
         float shade = 0.95f;
-        float[][] planes = {
-                {a0, b0, a1, b1}, {a1, b0, a0, b1}
-        };
-        for (float[] pl : planes) {
-            float x0 = x + pl[0] + worldOx, z0 = z + pl[1] + worldOz;
-            float x1 = x + pl[2] + worldOx, z1 = z + pl[3] + worldOz;
+        // 1.9.9: static plane offsets (was a float[2][4] allocation per cross plant).
+        for (int pi = 0; pi < 8; pi += 4) {
+            float x0 = x + a0 + worldOx, z0 = z + b0 + worldOz;
+            float x1 = x + a1 + worldOx, z1 = z + b1 + worldOz;
+            if (pi == 4) { float t = x0; x0 = x1; x1 = t; z0 = z + b0 + worldOz; z1 = z + b1 + worldOz; }
             // front
             op.vertex(x0, y, z0, u0, vb, shade, shade, shade, 0f);
             op.vertex(x1, y, z1, u1, vb, shade, shade, shade, 0f);
@@ -396,7 +404,6 @@ public final class ChunkMesher {
         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
         float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
         float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
-        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
         int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
         float shade = SHADE[f];
         float lower = 0.14f;
@@ -408,7 +415,9 @@ public final class ChunkMesher {
             float pz = z + BZ[f] + (a > 0 ? uz : 0) + (b > 0 ? vz : 0);
             // Trim the top surface of water so shorelines look calm and layers read clearly.
             if (py >= y + 1) py -= lower;
-            wa.vertex(px + worldOx, py, pz + worldOz, uvs[vi * 2], uvs[vi * 2 + 1], shade, shade, shade, 0f);
+            float uu = (vi == 1 || vi == 2) ? u1 : u0;
+            float vv = vi >= 2 ? vt : vb;
+            wa.vertex(px + worldOx, py, pz + worldOz, uu, vv, shade, shade, shade, 0f);
         }
     }
 }

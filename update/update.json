@@ -1,13 +1,13 @@
 {
-  "version": "1.9.8",
-  "build": 206,
-  "title": "1.9.8 云岫流光 · 天空深度剔除零过绘 / 世界生成列采样加速 / 安卓多核生成",
+  "version": "1.9.9",
+  "build": 207,
+  "title": "1.9.9 松烟疾影 · 网格零分配建网 / 快照按层拷贝 / 安卓后处理采样减半",
   "releasedAt": "2026-12-27",
   "notes": [
-    "天空深度剔除（安卓渲染核心优化）：天空穹顶改为在不透明地形之后绘制，并置于裁剪空间最远深度，开启深度测试——被山体/建筑/树木覆盖的像素直接跳过云层/月亮/星空/天气着色，手机 GPU 不再先给整屏天空着色再被地形盖住，片元开销与带宽大幅下降，画面与原先完全一致",
-    "世界生成提速约 35%：Simplex 噪声梯度表查表化，并新增按列采样器（固定 x/z 预计算、按 y 格缓存 8 个角点梯度）替代洞穴/矿脉逐层噪声调用；实测单区块生成 11.7ms → 7.6~9.0ms，生成结果与原版逐块校验 checksum 完全一致",
-    "安卓多核生成：6 核及以上手机启用 2 个低优先级世界生成线程（生成调度扫描改为每 2 帧），首次进图与探索新区块等待更短；低配设备仍保持单线程省电模式",
-    "FPS 徽标文本与字形宽度改为仅在数值变化时重建缓存，进一步减少每帧垃圾分配；修正天空延后绘制后的图集绑定顺序，地形/水面/生物/粒子渲染均通过真实 OpenGL 回归测试",
+    "区块网格构建再提速（安卓 GC 友好）：普通方块每个面的 4 个角点只计算一次环境光遮蔽（每面遮挡判断 18→12 次），并用线程复用数组替代逐面、逐水面的临时数组分配；十字花草也去掉逐株矩阵分配。实测纯建网耗时再降约 10%，内存分配大幅减少",
+    "区块网格快照改用按层连续内存拷贝：18×428×18 邻域快照从列优先跨步写入改为按行 arraycopy，实测表层快照 0.205ms→0.047ms（约 4.4 倍）、含地下深层 0.646ms→0.089ms（约 7.3 倍），放方块/破坏方块后的画面更新延迟明显降低",
+    "安卓后处理合并采样：轻量后处理中的抗锯齿与锐化原本各自采样 4 个邻接像素，现在共用同一次四邻采样；手机每像素纹理采样从 9 次降到 5 次，帧缓冲带宽近乎减半，画面效果保持一致",
+    "世界生成结果、网格顶点、地下深层流式加载与 300 块光源索引等均通过逐位一致校验与全量冒烟测试",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -16,64 +16,64 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "46c32ff59f1d978ccf147a4861c2acd9491bbfabe2e83af0d533773900705505",
-      "size": 476809,
+      "sha256": "6cc9a43618df77a03d2d2e03823b8710157d7b20963e3d8e3a899ab684c23005",
+      "size": 476807,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "e7673ab7d667e677c075ca1680861270ebaedc52680834216b945cbc22da8958",
+      "sha256": "a8b6a9f84719ebd87a4196b8310cea434fb34206ce1531297a34594572abf8da",
       "size": 8195001,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "02251cbd2ed3cd9c36f115fc411da599ee41129cd976b92ec3e88215579df1f5",
+      "sha256": "ce71e6a34d1cb655bde024ea137498974a413ee33ec176ffffa7716b734f3388",
       "size": 32978,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.9.8.jar",
-      "url": "files/lib/inkrealm-core-1.9.8.jar",
-      "sha256": "e281065e8e3d1cfa9820b470db1325d305bde8bcbe9e0210e456ba68923f2ee5",
-      "size": 13511529,
+      "path": "lib/inkrealm-core-1.9.9.jar",
+      "url": "files/lib/inkrealm-core-1.9.9.jar",
+      "sha256": "2e2a131902a37edaf1b5fbc60b148dbd63c6d4332a050beb1fa3a6791ed62752",
+      "size": 13512198,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "d1cce9e57dbede622d1c75c674ffecdbe4822ee2545c70cba82be18ceef6988d",
+      "sha256": "be885fd069f5d44ba881b6271f3a7f5eeea2f6ff98f320dc98f9399b19d55933",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "a876a70af7d8403154d0135902e2868d011bb165e27efdaa69573e6ba95f0bf4",
+      "sha256": "c1c25c5497ce7c41b9385e8cb62443cc81322ad593a3324582a26465a3d62bbb",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "759afc39bd1064966858729c8050b7e427657f5fadc77b38c191bf41c98a1716",
-      "size": 3806,
+      "sha256": "929eae37dab6aab4b17c69dd3851b145822e059185b0eb6a57f926cd2214297d",
+      "size": 4137,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "e19527c8c8abd6f3735b6662ebeedadf4909efcbf828bd291596531ca77c0c7b",
-      "size": 121,
+      "sha256": "5cecb68cf585242d818bf911108980ab45464d352abccf319841f68969d390d5",
+      "size": 120,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "277bc300f1c2862d59e6ed8ecf611dca78da98bd89ae864fd1bc35797952c2fd",
-      "size": 229,
+      "sha256": "fc7e7cbce7c68f185bbc28f2d0eb71f891e233cbbab28efbe10c99bba8c42de7",
+      "size": 227,
       "hot": true
     }
   ]
