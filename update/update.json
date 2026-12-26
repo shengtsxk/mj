@@ -1,6 +1,6 @@
 {
   "version": "1.9.1",
-  "build": 197,
+  "build": 198,
   "title": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板",
   "releasedAt": "2026-12-26",
   "notes": [
@@ -14,6 +14,11 @@
     "安卓：屏幕任意落点点击放置/长按破坏、自动跳跃、Y 轴反转默认开启；主菜单新增常驻「检查更新」按钮",
     "新增新手教程、电脑常驻按键提示、房主作弊开关 /cheats on|off、/gm /give /tp /god 指令与完整 /help 指令集；寒冷掉血大幅放缓",
     "写实渲染升级：金色晚霞体积光、双层体积云、雨后彩虹、雪山大气透视与更薄更精准的选中描边；APK 内置高清素材包，体积达到 150MB+",
+    "剑挥舞范围伤害：手持任意剑攻击时自动横扫玩家前方约 160° 扇形内最多 6 个额外目标（68% 伤害并击退）；主目标仍吃全额伤害；新增命中多个目标提示与更长的水墨剑痕",
+    "MC 化继续扩张：新增 22 种方块（工作台、书架、琉璃玻璃、干草块、苔藓石砖、白/红/青/黄羊毛、南瓜、西瓜、浮冰、玄曜石、萤石灯、红砖块、深色木板、竹木板、石台阶、青灯、素白墙、冰裂纹窗、雕纹青石）与 30 种物品（木棍、苹果、金苹果、附魔金苹果、面包、熟牛肉、熟猪肉、烤马铃薯、南瓜派、蛋糕、胡萝卜、西瓜片、木炭、燧石、猎弓、箭矢、剪刀、铁粒/金粒、绿宝石与钨金盔甲四件套等）",
+    "新增 50+ 合成配方：火把×4、工作台、书架、羊毛染色、干草块↔小麦、玄曜石、浮冰、萤石灯、青灯、面包、金苹果、附魔金苹果、熟肉、烤马铃薯、南瓜派、蛋糕、弓箭、绿宝石/钨金盔甲等；羊现在掉落白羊毛",
+    "修复安卓屏幕落点选块偏移：改用真实 3D 透视相机逆投影计算触控射线，手指点哪里就精准选中哪里；顺手优化射线临时对象复用，减少手机 GC 卡顿",
+    "素材大扩容：新增 22 张 2048² 写实主题贴图 + 6 张 4K 超清山河画卷（江南水乡/长城云海/桃园/樱湖/雨竹/莲塘/秋枫/雪松/极光/古塔灯火等），APK 内置 37 张高清素材，安装包约 540MB+，电脑端整包与解压目录 1GB+",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -22,7 +27,7 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "ad1377b0798f279bdac4e594196ac7332caca2521048671f8632aa815b2e1344",
+      "sha256": "060f4568dccf788c255566a57e18dd798a573fed81fc8a7806ad6cb71f5a2037",
       "size": 476807,
       "hot": false
     },
@@ -43,43 +48,43 @@
     {
       "path": "lib/inkrealm-core-1.9.1.jar",
       "url": "files/lib/inkrealm-core-1.9.1.jar",
-      "sha256": "23f528dde2495bd251207931845ffe364d43d5bef153b9ccdc1461abbe2a65ac",
-      "size": 9104807,
+      "sha256": "ea63fb98f462f42947991f096fbb64057c3861bbe374b8fea895d653e0768bbf",
+      "size": 9109842,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "bafbfbf8d60728fa13ccda77b1f58e021f31f639bdb135a12f6abbb97a821c1e",
+      "sha256": "139473d09dd7d4a933d9e9eaf4e9d7bf25fc2af7218bb53a59a853ce45a24f96",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "a84dbd2b6e4020b6ecc824b2153c1c4236815a04eba63fc14d58b540e50f7c4e",
+      "sha256": "76da187ef8c3881fb1e0a489d2813296ff5c0f004e5c092bd089ecd20a788603",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "f559e6a6931d3f8f7f8a5022ef3b244c32bed5df91f5236db892ca7b08c5701f",
-      "size": 1816,
+      "sha256": "12f81b9ac390c69d613aa041712754444e31930b797dc906286e8cf12534491e",
+      "size": 2351,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "bda83fb7bb84c57034193c73e8374d6aebf67290e94427b9e368a99676a4a6db",
-      "size": 141,
+      "sha256": "4b66444df3457bc3476147bbe4ea0d6f524fd91ee71235c5805969489a975e73",
+      "size": 145,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "ff09db9674c478d858fec231f0876c03ed271cf9af8b81ccc7c82eb3eb9e03b7",
-      "size": 312,
+      "sha256": "126587b99ca7a688d182abdd664992e66a12255cc69dc54a7e5d2c1fcfad798e",
+      "size": 268,
       "hot": true
     }
   ]

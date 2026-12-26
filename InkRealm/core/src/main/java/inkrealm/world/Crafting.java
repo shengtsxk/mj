@@ -124,6 +124,65 @@ public final class Crafting {
         if (bronzePick > 0) add("青铜镐", bronzePick, 1, bronzeIngot, 3, Blocks.PLANKS, 2);
         if (jade > 0) add("玉佩", jade, 1, Blocks.INK_JADE, 2, Blocks.COPPER_WIRE, 1);
 
+        // ---- 1.9.2 MC 化扩展配方：工作台、书架、羊毛、木棍、火把、面包、苹果、盔甲、弓箭等
+        int cottonThread = Blocks.id("cotton_thread"), xuanPaper = Blocks.id("xuan_paper"), cinnabar = Blocks.id("cinnabar"),
+                azurite = Blocks.id("azurite"), gamboge = Blocks.id("gamboge"), honeyJar = Blocks.id("honey_jar");
+        if (cottonThread > 0) add("白羊毛 ×2", Blocks.WHITE_WOOL, 2, Blocks.BEAST_HIDE, 2, cottonThread, 2);
+        if (cinnabar > 0) add("红羊毛 ×2", Blocks.RED_WOOL, 2, Blocks.WHITE_WOOL, 2, cinnabar, 1);
+        if (azurite > 0) add("青羊毛 ×2", Blocks.BLUE_WOOL, 2, Blocks.WHITE_WOOL, 2, azurite, 1);
+        if (gamboge > 0) add("黄羊毛 ×2", Blocks.YELLOW_WOOL, 2, Blocks.WHITE_WOOL, 2, gamboge, 1);
+        add("木棍 ×4", Blocks.STICK, 4, Blocks.PLANKS, 2);
+        add("火把 ×4", Blocks.TORCH, 4, Blocks.STICK, 1, Blocks.COAL, 1);
+        add("工作台", Blocks.CRAFTING_TABLE, 1, Blocks.PLANKS, 4);
+        if (xuanPaper > 0) add("书架", Blocks.BOOKSHELF, 1, Blocks.PLANKS, 6, xuanPaper, 3);
+        add("琉璃玻璃 ×2", Blocks.GLASS_BLOCK, 2, Blocks.SAND, 4, Blocks.COAL, 1);
+        add("干草块", Blocks.HAY_BALE, 1, Blocks.WHEAT, 9);
+        add("小麦 ×9", Blocks.WHEAT, 9, Blocks.HAY_BALE, 1);
+        add("苔藓石砖 ×2", Blocks.MOSSY_BRICKS, 2, Blocks.STONE_BRICKS, 2, Blocks.LEAVES, 1);
+        add("深色木板 ×2", Blocks.DARK_PLANKS, 2, Blocks.LOG, 1);
+        add("竹木板 ×2", Blocks.BAMBOO_PLANK_BLOCK, 2, Blocks.BAMBOO, 2);
+        add("石台阶 ×2", Blocks.STONE_SLAB_BLOCK, 2, Blocks.STONE, 2);
+        add("红砖块 ×2", Blocks.BRICK_BLOCK, 2, Blocks.DIRT, 4, Blocks.COAL, 1);
+        add("浮冰 ×2", Blocks.PACKED_ICE, 2, Blocks.ICE_BLOCK, 2, Blocks.SNOW, 2);
+        add("玄曜石 ×2", Blocks.OBSIDIAN, 2, Blocks.STONE, 4, Blocks.COAL, 2, Blocks.INK_CRYSTAL, 2);
+        add("萤石灯 ×2", Blocks.GLOWSTONE, 2, Blocks.INK_CRYSTAL, 2, Blocks.COAL, 2);
+        add("青灯 ×2", Blocks.SOUL_LANTERN, 2, Blocks.LANTERN, 1, Blocks.INK_CRYSTAL, 1);
+        add("素白墙 ×2", Blocks.WHITE_WALL_BLOCK, 2, Blocks.PAPER_WALL, 2, Blocks.SAND, 1);
+        add("冰裂纹窗 ×2", Blocks.MOSAIC_WINDOW, 2, Blocks.GLASS_BLOCK, 2, Blocks.PLANKS, 1);
+        add("雕纹青石 ×2", Blocks.CARVED_STONE, 2, Blocks.STONE_BRICKS, 2, Blocks.INK_CRYSTAL, 1);
+        add("苹果 ×2", Blocks.APPLE, 2, Blocks.PEACH_LEAVES, 3, Blocks.WHEAT, 1);
+        add("面包", Blocks.BREAD, 1, Blocks.WHEAT, 3);
+        add("金苹果", Blocks.GOLDEN_APPLE, 1, Blocks.APPLE, 1, Blocks.GOLD_INGOT, 8);
+        add("附魔金苹果", Blocks.ENCHANTED_APPLE, 1, Blocks.GOLDEN_APPLE, 1, Blocks.DIAMOND, 2, Blocks.EMERALD, 2);
+        add("熟牛肉 ×2", Blocks.COOKED_BEEF, 2, Blocks.BEAST_MEAT, 2, Blocks.COAL, 1);
+        add("熟猪肉 ×2", Blocks.COOKED_PORK, 2, Blocks.BEAST_MEAT, 2, Blocks.PLANKS, 1);
+        add("烤马铃薯 ×2", Blocks.BAKED_POTATO, 2, Blocks.POTATO, 2, Blocks.COAL, 1);
+        add("南瓜 ×2", Blocks.PUMPKIN, 2, Blocks.WHEAT, 3, Blocks.SUNFLOWER, 1);
+        add("西瓜 ×2", Blocks.MELON, 2, Blocks.POTATO, 2, Blocks.LEAVES, 2);
+        add("西瓜片 ×4", Blocks.MELON_SLICE, 4, Blocks.MELON, 1);
+        add("胡萝卜 ×2", Blocks.CARROT, 2, Blocks.POTATO, 1, Blocks.WHEAT, 1);
+        add("南瓜派 ×2", Blocks.PUMPKIN_PIE, 2, Blocks.PUMPKIN, 1, Blocks.WHEAT, 2);
+        if (honey > 0) add("蛋糕", Blocks.CAKE_ITEM, 1, Blocks.WHEAT, 3, Blocks.APPLE, 1, honey, 1);
+        add("木碗 ×2", Blocks.BOWL, 2, Blocks.PLANKS, 2);
+        add("木桶", Blocks.BUCKET, 1, Blocks.PLANKS, 4);
+        add("燧石 ×2", Blocks.FLINT, 2, Blocks.STONE, 2, Blocks.COAL, 1);
+        add("木炭 ×2", Blocks.CHARCOAL, 2, Blocks.LOG, 1, Blocks.PLANKS, 1);
+        add("铁粒 ×9", Blocks.IRON_NUGGET, 9, Blocks.IRON_INGOT, 1);
+        add("金粒 ×9", Blocks.GOLD_NUGGET, 9, Blocks.GOLD_INGOT, 1);
+        add("铁锭", Blocks.IRON_INGOT, 1, Blocks.IRON_NUGGET, 9);
+        add("猎弓", Blocks.BOW, 1, Blocks.STICK, 3, Blocks.PLANKS, 2, Blocks.COPPER_WIRE, 1);
+        add("箭矢 ×4", Blocks.ARROW, 4, Blocks.STICK, 2, Blocks.IRON_INGOT, 1, Blocks.FLINT, 1);
+        add("剪刀", Blocks.SHEARS, 1, Blocks.IRON_INGOT, 2);
+        if (xuanPaper > 0) add("命名牌", Blocks.NAME_TAG, 1, xuanPaper, 2, Blocks.INK_CRYSTAL, 1);
+        add("绿宝石头盔", Blocks.EMERALD_HELMET, 1, Blocks.EMERALD, 5);
+        add("绿宝石胸甲", Blocks.EMERALD_CHEST, 1, Blocks.EMERALD, 8);
+        add("绿宝石护腿", Blocks.EMERALD_LEGS, 1, Blocks.EMERALD, 7);
+        add("绿宝石靴子", Blocks.EMERALD_BOOTS, 1, Blocks.EMERALD, 4);
+        add("钨金头盔", Blocks.TUNGSTEN_HELMET, 1, Blocks.TUNGSTEN_INGOT, 5);
+        add("钨金胸甲", Blocks.TUNGSTEN_CHEST, 1, Blocks.TUNGSTEN_INGOT, 8);
+        add("钨金护腿", Blocks.TUNGSTEN_LEGS, 1, Blocks.TUNGSTEN_INGOT, 7);
+        add("钨金靴子", Blocks.TUNGSTEN_BOOTS, 1, Blocks.TUNGSTEN_INGOT, 4);
+
     }
 
     /** Removes up to {@code amount} of {@code id} from the hotbar; returns the number actually removed. */

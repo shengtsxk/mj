@@ -68,7 +68,7 @@ public class GameScreen extends InkScreen {
     private final Player player = new Player();
     private final PerspectiveCamera cam;
     private final RenderOptions opt = new RenderOptions();
-    private final Vector3 tmpEye = new Vector3(), tmpDir = new Vector3(), tmpBack = new Vector3();
+    private final Vector3 tmpEye = new Vector3(), tmpDir = new Vector3(), tmpBack = new Vector3(), tmpRay = new Vector3();
     private final int[] hotbar;
     private final int[] counts;
     private boolean creative;
@@ -684,18 +684,21 @@ public class GameScreen extends InkScreen {
     }
 
 
-    /** 1.9.1: casts the voxel pick ray through a stage-space touch point (not the crosshair). */
+    /** 1.9.1: casts the voxel pick ray through a stage-space touch point (not the crosshair).
+     *  1.9.2 fix: run stage coordinates through the real 3D perspective camera's inverse view-projection
+     *  instead of the 2D stage viewport, so mobile tap-to-place / tap-to-break lands exactly under the finger. */
     private BlockHit rayFromStage(float sx, float sy, float reach) {
         float W = Math.max(1f, viewport.getWorldWidth()), H = Math.max(1f, viewport.getWorldHeight());
-        float px = viewport.getScreenX() + sx / W * viewport.getScreenWidth();
-        float py = viewport.getScreenY() + sy / H * viewport.getScreenHeight();
-        Vector3 near = new Vector3(px, py, 0f);
-        viewport.unproject(near);
-        tmpDir.set(near.x - cam.position.x, near.y - cam.position.y, near.z - cam.position.z);
-        if (tmpDir.len2() < 1e-6f) return null;
+        float nx = (sx / W) * 2f - 1f;
+        float ny = (sy / H) * 2f - 1f;
+        if (cam.far <= 1f) return null;
+        cam.update();
+        tmpRay.set(nx, ny, 1f).prj(cam.invProjectionView);
+        tmpDir.set(tmpRay.x - cam.position.x, tmpRay.y - cam.position.y, tmpRay.z - cam.position.z);
+        if (tmpDir.len2() < 1e-8f) return null;
         tmpDir.nor();
-        Vector3 eye = new Vector3(cam.position.x, cam.position.y, cam.position.z);
-        return world.raycast(eye, tmpDir, reach);
+        tmpBack.set(cam.position);
+        return world.raycast(tmpBack, tmpDir, reach);
     }
 
     private void openInventory() {
@@ -2204,6 +2207,8 @@ public class GameScreen extends InkScreen {
         if (mobs.size == 0 || player.riding != null) return false;
         tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
         player.lookDir(tmpDir);
+        ItemDef held = Blocks.item(hotbar[selected]);
+        boolean sword = held != null && held.type == ItemDef.TOOL_SWORD;
         Mob target = null; float best = 4.9f;
         for (int i = 0; i < mobs.size; i++) {
             Mob m = mobs.get(i);
@@ -2215,47 +2220,100 @@ public class GameScreen extends InkScreen {
             float rad = Math.max(0.88f, m.radius() + 0.35f);
             if (d2 < rad * rad && along < best) { best = along; target = m; }
         }
-        if (target == null) return false;
+        // 1.9.2: 剑挥舞范围伤害 —— 以玩家前方水平扇形（约 160°）横扫最多 6 个额外目标
+        Mob[] swept = null; int sweptCount = 0;
+        if (sword) {
+            float fx = tmpDir.x, fz = tmpDir.z;
+            float fl = (float) Math.hypot(fx, fz);
+            if (fl < 0.01f) {
+                fx = -(float) Math.sin(player.yaw * MathUtils.degreesToRadians);
+                fz = -(float) Math.cos(player.yaw * MathUtils.degreesToRadians);
+                fl = 1f;
+            }
+            fx /= fl; fz /= fl;
+            float tier = held.tier;
+            float sweepRad = 2.75f + Math.max(0f, tier) * 0.08f;
+            swept = new Mob[6];
+            for (int i = 0; i < mobs.size; i++) {
+                Mob m = mobs.get(i);
+                if (!m.alive || m.isTown() || m == target) continue;
+                float dx = m.x - player.pos.x, dz = m.z - player.pos.z;
+                float hd = (float) Math.hypot(dx, dz);
+                if (hd < 0.05f || hd > sweepRad + m.radius()) continue;
+                if (Math.abs((m.y + 0.5f) - player.pos.y) > 2.6f) continue;
+                float dot = (dx * fx + dz * fz) / hd;
+                if (dot < 0.15f) continue;
+                if (sweptCount < swept.length) swept[sweptCount++] = m;
+            }
+        }
+        if (target == null && sweptCount == 0) return false;
         if (playerAttackCD > 0f) return true;
-        playerAttackCD = 0.42f;
-        ItemDef held = Blocks.item(hotbar[selected]);
+        playerAttackCD = sword ? 0.46f : 0.42f;
         float dmg = 1.6f;
         if (held != null) {
-            if (held.type == ItemDef.TOOL_SWORD) dmg = held.damage;
+            if (sword) dmg = held.damage;
             else if (held.isTool()) dmg = Math.max(1.6f, held.damage * 0.8f);
         }
+        int hitCount = 0;
+        if (target != null) {
+            float kb = 0.85f;
+            applyMobHit(target, dmg, tmpDir.x * kb, tmpDir.z * kb);
+            if (target.hp <= 0f) onMobSlain(target);
+            hitCount++;
+        }
+        float sweepDmg = Math.max(1.5f, dmg * 0.68f);
+        for (int i = 0; i < sweptCount; i++) {
+            Mob m = swept[i];
+            if (m == null || !m.alive) continue;
+            float dx = m.x - player.pos.x, dz = m.z - player.pos.z;
+            float l = (float) Math.hypot(dx, dz);
+            if (l < 0.01f) { dx = tmpDir.x; dz = tmpDir.z; l = 1f; }
+            float kb = 0.55f;
+            applyMobHit(m, sweepDmg, dx / l * kb, dz / l * kb);
+            if (m.hp <= 0f) onMobSlain(m);
+            hitCount++;
+        }
+        float power = sword ? MathUtils.clamp(held.damage / 7f, 0.45f, 1.35f) : 0.55f;
+        if (hitCount > 1) power = Math.min(1.65f, power * 1.18f);
+        doWeaponSlash(held, power);
+        if (hitCount > 1) toast("剑势横扫 · 一剑命中 " + hitCount + " 个目标");
+        return true;
+    }
+
+    /** Applies one melee/sweep hit: damage, hit flash, aggro, knockback and ink hit particles. */
+    private void applyMobHit(Mob target, float dmg, float kbx, float kbz) {
         target.hp -= dmg;
         target.hurtFlash = 0.32f;
         target.aggro = true;
-        doWeaponSlash(held, held != null && held.type == ItemDef.TOOL_SWORD ? MathUtils.clamp(held.damage / 7f, 0.45f, 1.35f) : 0.55f);
-        float push = 0.85f;
-        target.x += tmpDir.x * push; target.z += tmpDir.z * push;
+        target.x += kbx; target.z += kbz;
         Assets.renderer.particles().spawnBlockBreak(world, (int) Math.floor(target.x), (int) Math.floor(target.y + 0.6f), (int) Math.floor(target.z), Blocks.LOG, 5);
         if (Assets.audio != null) Assets.audio.sfx("break", 0.62f, 0.85f);
-        if (target.hp <= 0f) {
-            target.alive = false;
-            if (!creative) {
-                String got;
-                int type = target.type;
-                if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
-                else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
-                else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
-                else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, Blocks.CARBON, 2); Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
-                else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
-                else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
-                else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
-                else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×2 · 兽肉 ×1"; }
-                else if (type == Mob.PIG) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-                else if (type == Mob.DOG) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
-                else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
-                else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-                else { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
-                toast("狩猎「" + target.name() + "」 · 获得 " + got);
-            } else {
-                toast("「" + target.name() + "」化作一缕墨烟");
-            }
+    }
+
+    /** Handles kill rewards, MC-style mob drops (sheep wool etc.) and death toast for one mob. */
+    private void onMobSlain(Mob target) {
+        if (target == null || !target.alive) return;
+        target.alive = false;
+        if (!creative) {
+            String got;
+            int type = target.type;
+            if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
+            else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
+            else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
+            else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, Blocks.CARBON, 2); Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
+            else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
+            else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
+            else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
+            else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); Crafting.give(hotbar, counts, Blocks.WHITE_WOOL, 2); got = "兽皮 ×2 · 兽肉 ×1 · 白羊毛 ×2"; }
+            else if (type == Mob.PIG) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+            else if (type == Mob.DOG) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
+            else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
+            else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+            else { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
+            toast("狩猎「" + target.name() + "」 · 获得 " + got);
+        } else {
+            toast("「" + target.name() + "」化作一缕墨烟");
         }
-        return true;
     }
 
     /** Weapon swing: ink-slash particles along the forward arc plus a hand-drawn HUD ink stroke. */

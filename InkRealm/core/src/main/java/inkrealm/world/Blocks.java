@@ -56,6 +56,19 @@ public final class Blocks {
     // ---- 1.9.0 bedrock, new blossom trees & bed (16-bit ids from 256; tiles 199..207)
     public static final int BEDROCK = 256, PEACH_LOG = 257, PEACH_LEAVES = 258,
             WILLOW_LOG = 259, WILLOW_LEAVES = 260, CHERRY_LOG = 261, CHERRY_LEAVES = 262, BED = 263;
+    // ---- 1.9.2 Minecraft-style expansion blocks (ids 264..285, reusing atlas tiles 11..190)
+    public static final int GLASS_BLOCK = 264, BOOKSHELF = 265, CRAFTING_TABLE = 266, HAY_BALE = 267, MOSSY_BRICKS = 268,
+            WHITE_WOOL = 269, RED_WOOL = 270, BLUE_WOOL = 271, YELLOW_WOOL = 272, PUMPKIN = 273, MELON = 274,
+            PACKED_ICE = 275, OBSIDIAN = 276, GLOWSTONE = 277, BRICK_BLOCK = 278, DARK_PLANKS = 279,
+            BAMBOO_PLANK_BLOCK = 280, STONE_SLAB_BLOCK = 281, SOUL_LANTERN = 282, WHITE_WALL_BLOCK = 283,
+            MOSAIC_WINDOW = 284, CARVED_STONE = 285;
+    // ---- 1.9.2 Minecraft-style expansion items (ids 430..459)
+    public static final int STICK = 430, APPLE = 431, GOLDEN_APPLE = 432, ENCHANTED_APPLE = 433, BREAD = 434,
+            COOKED_BEEF = 435, COOKED_PORK = 436, BAKED_POTATO = 437, PUMPKIN_PIE = 438, CAKE_ITEM = 439,
+            BOW = 440, ARROW = 441, CARROT = 442, MELON_SLICE = 443, IRON_NUGGET = 444, GOLD_NUGGET = 445,
+            CHARCOAL = 446, BUCKET = 447, BOWL = 448, SHEARS = 449, FLINT = 450, NAME_TAG = 451,
+            EMERALD_HELMET = 452, EMERALD_CHEST = 453, EMERALD_LEGS = 454, EMERALD_BOOTS = 455,
+            TUNGSTEN_HELMET = 456, TUNGSTEN_CHEST = 457, TUNGSTEN_LEGS = 458, TUNGSTEN_BOOTS = 459;
     /** Harvest tool classes for the "工具等级 ≥ 方块等级才掉落" rule. */
     public static final int HARVEST_ANY = 0, HARVEST_PICK = 1;
     private static final int[] MIN_TIER = new int[MAX_BLOCKS];
@@ -242,6 +255,7 @@ public final class Blocks {
         reg(CHERRY_LEAVES, "cherry_leaves", "樱花", 204, 204, 204, 0f, 0.25f, true, false, true);
         reg(BED, "bed", "床", 205, 206, 206, 0f, 0.4f, true, false, true);
         initExpansion();
+        initMinecraftExpansion();
         initHarvestRules();
         initTrees();
     }
@@ -307,6 +321,63 @@ public final class Blocks {
             else if ("P".equals(ty)) regItem(iid + i, key, name, tile, ItemDef.TOOL_PICK, Math.min(7, ex), 4.2f + ex * 0.3f, ex, -1, 0, 0);
             else regItem(iid + i, key, name, tile, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
         }
+    }
+
+    /** 1.9.2: 像 MC 一样继续扩充建材、羊毛、食物、弓箭、工具材料与绿宝石/钨金盔甲。 */
+    private static void initMinecraftExpansion() {
+        reg(GLASS_BLOCK, "glass_block", "琉璃玻璃", 28, 28, 28, 0.02f, 0.35f, true, false, true);
+        reg(BOOKSHELF, "bookshelf", "书架", 25, 5, 25, 0f, 0.6f, true, false, true);
+        reg(CRAFTING_TABLE, "crafting_table", "工作台", 46, 14, 14, 0f, 0.7f, true, false, true);
+        reg(HAY_BALE, "hay_bale", "干草块", 190, 190, 190, 0f, 0.4f, true, false, true);
+        reg(MOSSY_BRICKS, "mossy_bricks", "苔藓石砖", 18, 18, 18, 0f, 1.0f, true, false, true);
+        reg(WHITE_WOOL, "white_wool", "白羊毛", 28, 28, 28, 0f, 0.35f, true, false, true);
+        reg(RED_WOOL, "red_wool", "红羊毛", 21, 21, 21, 0f, 0.35f, true, false, true);
+        reg(BLUE_WOOL, "blue_wool", "青羊毛", 27, 27, 27, 0f, 0.35f, true, false, true);
+        reg(YELLOW_WOOL, "yellow_wool", "黄羊毛", 20, 20, 20, 0f, 0.35f, true, false, true);
+        reg(PUMPKIN, "pumpkin", "南瓜", 190, 190, 190, 0f, 0.4f, true, false, true);
+        reg(MELON, "melon", "西瓜", 187, 187, 187, 0f, 0.4f, true, false, true);
+        reg(PACKED_ICE, "packed_ice", "浮冰", 124, 124, 124, 0.04f, 0.55f, true, false, true);
+        reg(OBSIDIAN, "obsidian", "玄曜石", 22, 22, 22, 0.05f, 3.6f, true, false, true);
+        reg(GLOWSTONE, "glowstone", "萤石灯", 26, 26, 26, 1.0f, 0.4f, true, false, true);
+        reg(BRICK_BLOCK, "brick_block", "红砖块", 19, 19, 19, 0f, 0.9f, true, false, true);
+        reg(DARK_PLANKS, "dark_planks", "深色木板", 29, 29, 29, 0f, 0.6f, true, false, true);
+        reg(BAMBOO_PLANK_BLOCK, "bamboo_planks", "竹木板", 25, 25, 25, 0f, 0.55f, true, false, true);
+        reg(STONE_SLAB_BLOCK, "stone_slab_block", "石台阶", 15, 15, 15, 0f, 0.8f, true, false, true);
+        reg(SOUL_LANTERN, "soul_lantern", "青灯", 28, 28, 28, 1.0f, 0.45f, true, false, true);
+        reg(WHITE_WALL_BLOCK, "white_wall", "素白墙", 17, 17, 17, 0f, 0.6f, true, false, true);
+        reg(MOSAIC_WINDOW, "mosaic_window", "冰裂纹窗", 21, 21, 21, 0f, 0.5f, true, false, true);
+        reg(CARVED_STONE, "carved_stone", "雕纹青石", 15, 15, 15, 0f, 1.0f, true, false, true);
+
+        regItem(STICK, "stick", "木棍", 14, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(APPLE, "apple", "苹果", 187, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 4);
+        regItem(GOLDEN_APPLE, "golden_apple", "金苹果", 187, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 24);
+        regItem(ENCHANTED_APPLE, "enchanted_apple", "附魔金苹果", 188, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 40);
+        regItem(BREAD, "bread", "面包", 190, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 8);
+        regItem(COOKED_BEEF, "cooked_beef", "熟牛肉", 90, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 14);
+        regItem(COOKED_PORK, "cooked_pork", "熟猪肉", 90, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 14);
+        regItem(BAKED_POTATO, "baked_potato", "烤马铃薯", 190, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 9);
+        regItem(PUMPKIN_PIE, "pumpkin_pie", "南瓜派", 187, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 14);
+        regItem(CAKE_ITEM, "cake_item", "蛋糕", 188, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 18);
+        regItem(BOW, "bow", "猎弓", 77, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(ARROW, "arrow", "箭矢", 76, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(CARROT, "carrot", "胡萝卜", 187, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 4);
+        regItem(MELON_SLICE, "melon_slice", "西瓜片", 187, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 4);
+        regItem(IRON_NUGGET, "iron_nugget", "铁粒", 128, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(GOLD_NUGGET, "gold_nugget", "金粒", 87, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(CHARCOAL, "charcoal", "木炭", 91, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(BUCKET, "bucket", "木桶", 46, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(BOWL, "bowl", "木碗", 23, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(SHEARS, "shears", "剪刀", 76, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(FLINT, "flint", "燧石", 15, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(NAME_TAG, "name_tag", "命名牌", 32, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(EMERALD_HELMET, "emerald_helmet", "绿宝石头盔", 191, ItemDef.ARMOR, 0, 0f, 0f, 0, 3, 0);
+        regItem(EMERALD_CHEST, "emerald_chest", "绿宝石胸甲", 192, ItemDef.ARMOR, 0, 0f, 0f, 1, 8, 0);
+        regItem(EMERALD_LEGS, "emerald_legs", "绿宝石护腿", 193, ItemDef.ARMOR, 0, 0f, 0f, 2, 6, 0);
+        regItem(EMERALD_BOOTS, "emerald_boots", "绿宝石靴子", 194, ItemDef.ARMOR, 0, 0f, 0f, 3, 3, 0);
+        regItem(TUNGSTEN_HELMET, "tungsten_helmet", "钨金头盔", 191, ItemDef.ARMOR, 0, 0f, 0f, 0, 4, 0);
+        regItem(TUNGSTEN_CHEST, "tungsten_chest", "钨金胸甲", 192, ItemDef.ARMOR, 0, 0f, 0f, 1, 9, 0);
+        regItem(TUNGSTEN_LEGS, "tungsten_legs", "钨金护腿", 193, ItemDef.ARMOR, 0, 0f, 0f, 2, 7, 0);
+        regItem(TUNGSTEN_BOOTS, "tungsten_boots", "钨金靴子", 194, ItemDef.ARMOR, 0, 0f, 0f, 3, 4, 0);
     }
 
     /** 1.9.0: 每个方块都登记一个最低工具等级；达不到等级时能敲碎但不掉落。 */

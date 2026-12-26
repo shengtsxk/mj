@@ -10,6 +10,11 @@ REL="$ROOT/_dev/release/InkRealm"
 CACHE_HOME="${INKREALM_CACHE:-$ROOT/_dev/release}"
 rm -rf "$REL"
 mkdir -p "$REL/lib" "$REL/mods" "$REL/content" "$REL/config" "$REL/logs" "$REL/saves" "$REL/server-data" "$REL/tools" "$REL/android"
+# 1.9.2: 高清主题素材包随电脑端一起发行，桌面整包与解压目录均达到 1GB+
+if [ -d "$ROOT/_dev/release/hd-pack" ]; then
+  mkdir -p "$REL/hd-pack"
+  cp -f "$ROOT/_dev/release/hd-pack/"* "$REL/hd-pack/"
+fi
 
 cp -f desktop/target/InkRealm.jar "$REL/InkRealm.jar"
 cp -f desktop/target/lib/*.jar "$REL/lib/"
@@ -26,6 +31,7 @@ cp -f launcher/src/main/resources/ui/launcher_bg.jpg "$REL/launcher_bg.jpg"
 python3 _dev/scripts/build-mods.py "$REL/mods" > /dev/null
 
 cat > "$REL/content/tips.txt" <<'EOF'
+1.9.2 大扩张：剑挥舞扇形横扫最多 6 个目标（主目标全额伤害、周围目标 68% 伤害并击退）；新增 22 种 MC 风方块（工作台/书架/羊毛/南瓜/西瓜/浮冰/玄曜石/萤石灯/青灯等）、30 种物品（木棍/苹果/金苹果/附魔金苹果/面包/熟肉/烤马铃薯/南瓜派/蛋糕/胡萝卜/西瓜片/木炭/燧石/猎弓/箭矢/绿宝石与钨金盔甲等）与 50+ 配方；羊掉落白羊毛；APK 内置 37 张 2048²/4K 写实高清素材（约 550MB），安装包突破 500MB。
 1.9.1 山河中枢：每次启动自动检查更新并增量热更新；新增账号管理（改密码/注销/切换/自动登录）与好友面板（在线好友/在线旅人/加删好友）；游戏内按 O 或右上角「友」打开好友面板。
 1.9.0 灵境大改：区块高度上限 128 格，地底约 300 格基岩封底；七种世界类型与十一种气候群系按概率交错随机生成（青绿山水 / 墨竹幽林 / 寒江雪岭 / 云梦群岛 / 沧浪大洋 / 大漠孤烟 / 江南水乡 / 云上高原 / 苍茫山脉 / 阡陌平原 / 栖霞盆地），新增桃树、柳树、樱花树。
 1.9.0 工具等级：每个方块都有最低镐级（木镐→石镐→墨铁镐→钻石镐），拿等级不够的工具只能把方块敲碎、不会掉落；达到等级才会掉落矿石/方块并弹出提示。
@@ -37,10 +43,10 @@ cat > "$REL/content/tips.txt" <<'EOF'
 1.8.0 回顾：远程联机大厅 · 主服务器 8790 端口刷新房间列表，手机与电脑共用。
 EOF
 cat > "$REL/content/news.json" <<'EOF'
-{"title":"1.9.1 山河中枢 · 自动更新与好友面板","text":"每次启动自动检查更新；新增账号管理与好友面板：启动器右上角可加删好友、查看在线旅人，游戏内按 O 或右上角「友」打开房间好友面板。山河中枢实时统计与防重名继续生效。"}
+{"title":"1.9.2 剑舞山河 · 500MB 大扩容","text":"剑挥舞范围伤害、22 种新方块、30 种新物品与 50+ 配方上线；37 张 2048²/4K 高清主题素材随包附带，APK 突破 500MB、桌面整包 1GB+；修复安卓手指落点选取偏移。"}
 EOF
 cat > "$REL/content/motd.txt" <<EOF
-墨境 $VERSION • 山河中枢：每次启动自动检查更新 · 账号管理 · 好友面板 · 按 O 或右上角「友」开好友面板
+墨境 $VERSION • 剑舞山河：剑挥范围伤害 · 22 新方块 30 新物品 50+ 配方 · 500MB+ 安装包 · 每次启动自动检查更新
 EOF
 printf '%s\n' "$VERSION" > "$REL/VERSION"
 
