@@ -54,7 +54,8 @@ public class InkRenderer implements Disposable {
     /** 平滑后的玩家露天系数：进山洞/房屋后雨雪屏幕叠加淡出，走出后淡入。 */
     private float skyExposureSm = 1f;
     private final ShaderProgram worldShader, waterShader, spriteShader, skyShader, postShader;
-    private final Mesh fsQuad, unitCube;
+    private final Mesh fsQuad;
+    /** 1.9.7: cubeUnit (below) is the CPU template for the per-frame figure batch mesh (figureMesh). */
     private final ShapeRenderer shapeRenderer;
     private final Particles particles = new Particles();
 
@@ -79,6 +80,13 @@ public class InkRenderer implements Disposable {
     private final Vector3 envFar = new Vector3();
     private final Array<Chunk> visible = new Array<Chunk>();
     private final Array<Chunk> waterChunks = new Array<Chunk>();
+    // 1.9.7 Android 性能：生物/村民/远程玩家/自身/箭矢所有方块部件合并为一个动态网格，每帧只画 1 次。
+    // 之前每个部件（每条腿、每根角、每只眼睛）都单独 setUniformMatrix + draw，血月 42 只怪时每帧 >1000 次 draw call。
+    private final float[] cubeUnit = new float[36 * 9];
+    private float[] figureVerts = new float[36 * 9 * 256];
+    private int figureN = 0;
+    private Mesh figureMesh;
+    private int figureMeshCap = 0;
     /** 1.9.6: allocation-free 64-bucket counting sort scratch for back-to-front water rendering. */
     private final int[] waterBucket = new int[64];
     private Chunk[] waterScratch = new Chunk[64];
@@ -132,7 +140,7 @@ public class InkRenderer implements Disposable {
         fsQuad.setVertices(new float[]{ -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 });
 
         // unit textured cube used for remote players (paper tile tinted via u_tint)
-        float[] cube = new float[6 * 6 * 9];
+        float[] cube = cubeUnit;
         int n = 0;
         int paperTile = 32;
         float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
@@ -152,11 +160,6 @@ public class InkRenderer implements Disposable {
                 cube[n++] = s; cube[n++] = s; cube[n++] = s; cube[n++] = 0f;
             }
         }
-        unitCube = new Mesh(false, 36, 0,
-                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
-                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
-                new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
-        unitCube.setVertices(cube);
         shapeRenderer = new ShapeRenderer();
     }
 
@@ -524,7 +527,7 @@ public class InkRenderer implements Disposable {
         for (Chunk c : world.chunks.values()) {
             // Keep drawing the last uploaded mesh while an edited chunk is being rebuilt off-thread.
             // Skipping stale chunks here made the whole chunk vanish for a few frames on every block place/break (screen flash).
-            if (c.opaqueMesh == null && c.waterMesh == null) continue;
+            if (c.opaqueMesh == null && c.waterMesh == null && c.deepMesh == null) continue;
             float mx = c.cx * 16f + 8f, mz = c.cz * 16f + 8f;
             if (!cam.frustum.boundsInFrustum(mx, (Chunk.MIN_Y + Chunk.MAX_Y) * 0.5f, mz, 10.5f, (Chunk.MAX_Y - Chunk.MIN_Y) * 0.5f + 4f, 10.5f)) continue;
             visible.add(c);
@@ -549,16 +552,19 @@ public class InkRenderer implements Disposable {
         refreshLights(world, cam.position, opt.deltaSeconds);
         updatePlayerLight(cam.position, cam, opt);
         setLightUniforms(worldShader);
+        // 1.9.7: 地下（y < 0）洞穴几何在进入地下/低露天度时按需流式构建；地表视角不构建也不绘制这 ~80% 的面片。
+        boolean drawDeep = cam.position.y < 20f || opt.skyExposure < 0.4f;
+        world.setWantDeep(drawDeep);
         for (int i = 0; i < visible.size; i++) {
             Chunk c = visible.get(i);
             if (c.opaqueMesh != null) c.opaqueMesh.render(worldShader, GL20.GL_TRIANGLES);
+            if (drawDeep && c.deepMesh != null) c.deepMesh.render(worldShader, GL20.GL_TRIANGLES);
         }
         worldShader.end();
 
         // ---- remote wanderers
-        if (opt.remotes != null && opt.remotes.size > 0) renderRemotes(cam, opt, env, gl);
-        if (opt.thirdPerson && opt.selfModel != null) renderSelf(cam, opt, env, gl);
-        if (opt.mobs != null && opt.mobs.size > 0) renderMobs(cam, opt, env, gl);
+        // 1.9.7: all box-built figures (remotes / self / mobs / arrows) appended to one dynamic mesh -> 1 draw call
+        renderFigures(cam, opt, env, gl);
 
         // ---- ink water (sorted back to front)
         if (waterChunks.size > 0) {
@@ -802,30 +808,13 @@ public class InkRenderer implements Disposable {
         gl.glEnable(GL20.GL_DEPTH_TEST);
     }
 
-    private void renderRemotes(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
-        gl.glEnable(GL20.GL_DEPTH_TEST);
-        gl.glEnable(GL20.GL_CULL_FACE);
-        gl.glCullFace(GL20.GL_BACK);
-        atlas.bind(0);
-        worldShader.begin();
-        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
-        worldShader.setUniformf("u_wave", 0f);
-        worldShader.setUniformf("u_time", opt.timeSeconds);
-        worldShader.setUniformf("u_fogDensity", env.fogDensity);
-        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
-        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
-        worldShader.setUniformf("u_alpha", 1f);
-        worldShader.setUniformf("u_emissive", 0f);
-        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
-        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
-        worldShader.setUniformf("u_wet", env.wet * 0.6f);
-        worldShader.setUniformf("u_lnum", 0f);
-        worldShader.setUniformi("u_tex", 0);
+    private void appendRemotes(PerspectiveCamera cam, RenderOptions opt) {
         for (int i = 0; i < opt.remotes.size; i++) {
             RemotePlayer rp = opt.remotes.get(i);
             if (!rp.initialized) continue;
             float remDx = rp.x - cam.position.x, remDz = rp.z - cam.position.z;
             if (remDx * remDx + remDz * remDz > 96f * 96f) continue;
+            if (!cam.frustum.sphereInFrustum(rp.x, rp.y + 1.0f, rp.z, 1.6f)) continue;
             float walk = rp.moving ? (float) Math.sin(rp.walkPhase) * 0.62f : 0f;
             float breathe = (float) Math.sin(opt.timeSeconds * 1.7f + i * 1.3f) * 0.012f;
             float[] rob = rp.robe;
@@ -852,30 +841,10 @@ public class InkRenderer implements Disposable {
             // ribbon accent
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.50f, 0.16f, 0f, 0f, 0.16f, 0.10f, 0.06f, rgb(Math.min(1f, rr + 0.15f), Math.min(1f, rg + 0.12f), Math.min(1f, rb + 0.10f)));
         }
-        worldShader.end();
     }
 
     /** Draws the player's own selected/uploaded character model (F5 third-person). */
-    private void renderSelf(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
-        gl.glEnable(GL20.GL_DEPTH_TEST);
-        gl.glEnable(GL20.GL_CULL_FACE);
-        gl.glCullFace(GL20.GL_BACK);
-        gl.glDisable(GL20.GL_BLEND);
-        atlas.bind(0);
-        worldShader.begin();
-        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
-        worldShader.setUniformf("u_wave", 0f);
-        worldShader.setUniformf("u_time", opt.timeSeconds);
-        worldShader.setUniformf("u_fogDensity", 0f);
-        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
-        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
-        worldShader.setUniformf("u_alpha", 1f);
-        worldShader.setUniformf("u_emissive", 0f);
-        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
-        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
-        worldShader.setUniformf("u_wet", env.wet * 0.6f);
-        worldShader.setUniformf("u_lnum", 0f);
-        worldShader.setUniformi("u_tex", 0);
+    private void appendSelf(PerspectiveCamera cam, RenderOptions opt) {
         CharacterModel m = opt.selfModel;
         float walk = (float) Math.sin(opt.selfWalk) * 0.62f;
         float breathe = (float) Math.sin(opt.timeSeconds * 1.7f) * 0.012f;
@@ -885,11 +854,8 @@ public class InkRenderer implements Disposable {
             partMatrix.set(cam.combined).translate(opt.selfX, opt.selfY + breathe, opt.selfZ).rotate(Vector3.Y, opt.selfYaw - 180f)
                     .translate(p.px, p.py, p.pz).rotate(Vector3.X, (float) Math.toDegrees(rotX))
                     .translate(p.ox, p.oy, p.oz).scale(p.sx, p.sy, p.sz);
-            worldShader.setUniformMatrix("u_projView", partMatrix);
-            worldShader.setUniformf("u_tint", p.r, p.g, p.b);
-            unitCube.render(worldShader, GL20.GL_TRIANGLES);
+            appendCube(partMatrix, p.r, p.g, p.b);
         }
-        worldShader.end();
     }
 
     private void drawPart(PerspectiveCamera cam, RemotePlayer rp, float wx, float wy, float wz, float yaw,
@@ -907,13 +873,84 @@ public class InkRenderer implements Disposable {
         partMatrix.set(cam.combined).translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, yaw - 180f)
                 .translate(lx, ly, lz).rotate(Vector3.X, (float) Math.toDegrees(rotX)).translate(0f, offsetY, 0f)
                 .scale(sx, sy, sz);
-        worldShader.setUniformMatrix("u_projView", partMatrix);
-        // Box-built figures (mobs, remote wanderers) live in scaled local space, so the shader's
-        // world-space fog distance would wrongly evaluate to full fog and turn them into flat
-        // fog-colored silhouettes. They are close-range figures: keep them crisp and fog-free.
+        // 1.9.7: bake the transformed box (world position + face shade × part tint) into the shared figure buffer.
+        appendCube(partMatrix, col[0], col[1], col[2]);
+    }
+
+    /** Appends one transformed 36-vertex box to the frame's figure batch. Vertex colors = cube face shade × tint. */
+    private void appendCube(Matrix4 m, float cr, float cg, float cb) {
+        int need = figureN + 36 * 9;
+        if (need > figureVerts.length) {
+            int cap = figureVerts.length;
+            while (cap < need) cap = cap + (cap >> 1);
+            figureVerts = java.util.Arrays.copyOf(figureVerts, cap);
+        }
+        final float[] out = figureVerts;
+        final float[] src = cubeUnit;
+        final float[] mv = m.val;
+        final float m00 = mv[Matrix4.M00], m01 = mv[Matrix4.M01], m02 = mv[Matrix4.M02], m03 = mv[Matrix4.M03];
+        final float m10 = mv[Matrix4.M10], m11 = mv[Matrix4.M11], m12 = mv[Matrix4.M12], m13 = mv[Matrix4.M13];
+        final float m20 = mv[Matrix4.M20], m21 = mv[Matrix4.M21], m22 = mv[Matrix4.M22], m23 = mv[Matrix4.M23];
+        int n = figureN;
+        for (int i = 0; i < 36 * 9; i += 9) {
+            float x = src[i], y = src[i + 1], z = src[i + 2];
+            out[n++] = m00 * x + m01 * y + m02 * z + m03;
+            out[n++] = m10 * x + m11 * y + m12 * z + m13;
+            out[n++] = m20 * x + m21 * y + m22 * z + m23;
+            out[n++] = src[i + 3];
+            out[n++] = src[i + 4];
+            float sh = src[i + 5];
+            out[n++] = sh * cr;
+            out[n++] = sh * cg;
+            out[n++] = sh * cb;
+            out[n++] = 0f;
+        }
+        figureN = n;
+    }
+
+    private void renderFigures(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
+        boolean hasRemotes = opt.remotes != null && opt.remotes.size > 0;
+        boolean hasSelf = opt.thirdPerson && opt.selfModel != null;
+        boolean hasMobs = opt.mobs != null && opt.mobs.size > 0;
+        if (!hasRemotes && !hasSelf && !hasMobs) return;
+        figureN = 0;
+        if (hasRemotes) appendRemotes(cam, opt);
+        if (hasSelf) appendSelf(cam, opt);
+        if (hasMobs) appendMobs(cam, opt);
+        if (figureN == 0) return;
+        int vertexCount = figureN / 9;
+        if (figureMesh == null || figureMeshCap < vertexCount) {
+            int cap = Math.max(4096, Integer.highestOneBit(Math.max(1, vertexCount - 1)) << 1);
+            if (figureMesh != null) figureMesh.dispose();
+            figureMesh = new Mesh(false, cap, 0,
+                    new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                    new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
+                    new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+            figureMeshCap = cap;
+        }
+        figureMesh.setVertices(figureVerts, 0, figureN);
+        gl.glEnable(GL20.GL_DEPTH_TEST);
+        gl.glEnable(GL20.GL_CULL_FACE);
+        gl.glCullFace(GL20.GL_BACK);
+        gl.glDisable(GL20.GL_BLEND);
+        atlas.bind(0);
+        worldShader.begin();
+        worldShader.setUniformMatrix("u_projView", cam.combined);
+        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        worldShader.setUniformf("u_wave", 0f);
+        worldShader.setUniformf("u_time", opt.timeSeconds);
         worldShader.setUniformf("u_fogDensity", 0f);
-        worldShader.setUniformf("u_tint", col[0], col[1], col[2]);
-        unitCube.render(worldShader, GL20.GL_TRIANGLES);
+        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
+        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
+        worldShader.setUniformf("u_alpha", 1f);
+        worldShader.setUniformf("u_emissive", 0f);
+        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
+        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
+        worldShader.setUniformf("u_wet", 0f);
+        worldShader.setUniformf("u_lnum", 0f);
+        worldShader.setUniformi("u_tex", 0);
+        figureMesh.render(worldShader, GL20.GL_TRIANGLES);
+        worldShader.end();
     }
 
     /**
@@ -935,32 +972,15 @@ public class InkRenderer implements Disposable {
     }
 
     /** Renders deer, boars and ink-wolves with simple ink-wash box silhouettes, mirrored to their yaw. */
-    private void renderMobs(PerspectiveCamera cam, RenderOptions opt, Env env, GL20 gl) {
-        gl.glEnable(GL20.GL_DEPTH_TEST);
-        gl.glEnable(GL20.GL_CULL_FACE);
-        gl.glCullFace(GL20.GL_BACK);
-        gl.glDisable(GL20.GL_BLEND);
-        atlas.bind(0);
-        worldShader.begin();
-        worldShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
-        worldShader.setUniformf("u_wave", 0f);
-        worldShader.setUniformf("u_time", opt.timeSeconds);
-        worldShader.setUniformf("u_fogDensity", env.fogDensity);
-        worldShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
-        worldShader.setUniformf("u_light", env.light.x, env.light.y, env.light.z);
-        worldShader.setUniformf("u_alpha", 1f);
-        worldShader.setUniformf("u_emissive", 0f);
-        worldShader.setUniformf("u_tint", 1f, 1f, 1f);
-        worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
-        worldShader.setUniformf("u_wet", 0f);
-        worldShader.setUniformf("u_lnum", 0f);
-        worldShader.setUniformi("u_tex", 0);
+    private void appendMobs(PerspectiveCamera cam, RenderOptions opt) {
         float mobCull = Math.max(48f, opt.entityDistance);
         for (int i = 0; i < opt.mobs.size; i++) {
             Mob m = opt.mobs.get(i);
             if (!m.alive) continue;
             float mobDx = m.x - cam.position.x, mobDz = m.z - cam.position.z;
             if (mobDx * mobDx + mobDz * mobDz > mobCull * mobCull) continue;
+            // 1.9.7: batched figure CPU transform only for mobs actually inside the view frustum (skip behind-camera ones).
+            if (!cam.frustum.sphereInFrustum(m.x, m.y + 1.1f, m.z, 2.6f)) continue;
             float walk = (float) Math.sin(m.walkPhase) * 0.6f;
             float bob = (float) Math.sin(opt.timeSeconds * 2.1f + i * 1.7f) * 0.015f;
             float hurt = Math.min(1f, m.hurtFlash * 3.2f);
@@ -1038,13 +1058,13 @@ public class InkRenderer implements Disposable {
             for (int i = 0; i < opt.arrows.size; i++) {
                 float[] a = opt.arrows.get(i);
                 if (a == null || a.length < 6) continue;
+                if (!cam.frustum.sphereInFrustum(a[0], a[1], a[2], 0.9f)) continue;
                 float ayaw = (float) Math.toDegrees(Math.atan2(-a[3], -a[5])) + 180f;
                 drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, 0.02f, 0f, 0f, 0.055f, 0.055f, 0.88f, woodC);
                 drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, -0.46f, 0f, 0f, 0.11f, 0.11f, 0.18f, ironC);
                 drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, 0.40f, 0f, 0f, 0.15f, 0.05f, 0.20f, fletchC);
             }
         }
-        worldShader.end();
     }
 
     private void mb(PerspectiveCamera cam, float wx, float wy, float wz, float yaw, float x, float y, float z, float sx, float sy, float sz, float[] c) {
@@ -1603,7 +1623,8 @@ public class InkRenderer implements Disposable {
     @Override public void dispose() {
         disposeFbo();
         worldShader.dispose(); waterShader.dispose(); spriteShader.dispose(); skyShader.dispose(); postShader.dispose();
-        fsQuad.dispose(); unitCube.dispose();
+        fsQuad.dispose();
+        if (figureMesh != null) { figureMesh.dispose(); figureMesh = null; figureMeshCap = 0; }
         if (handMesh != null) { handMesh.dispose(); handMesh = null; }
         if (moonTex != null) { moonTex.dispose(); moonTex = null; }
         shapeRenderer.dispose();

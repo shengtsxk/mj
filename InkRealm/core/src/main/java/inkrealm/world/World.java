@@ -34,7 +34,11 @@ public class World implements Disposable {
 
     private final ExecutorService genPool;
     private final ExecutorService meshPool;
+    /** 1.9.7: true while the camera is underground; deep (< y 0) cave meshes are built/uploaded only then. */
+    private volatile boolean wantDeep = false;
     private final ConcurrentLinkedQueue<Long> newlyGenerated = new ConcurrentLinkedQueue<Long>();
+    /** 1.9.7: recycled snapshot buffers (18*428*18 shorts each) so remeshing does not allocate 277KB per job. */
+    private final ConcurrentLinkedQueue<short[]> snapPool = new ConcurrentLinkedQueue<short[]>();
     private final ConcurrentLinkedQueue<ChunkMesher.MeshData> meshResults = new ConcurrentLinkedQueue<ChunkMesher.MeshData>();
     private final ConcurrentHashMap<Long, Boolean> genPending = new ConcurrentHashMap<Long, Boolean>();
     private final AtomicInteger genJobs = new AtomicInteger();
@@ -162,7 +166,8 @@ public class World implements Disposable {
             c.version++;
             c.meshDirty = true;
         }
-        if (isLightBlock(oldId) || isLightBlock(id)) c.rebuildLightIndex();
+        boolean oldLight = isLightBlock(oldId), newLight = isLightBlock(id);
+        if (oldLight || newLight) c.updateLightIndex(lx, y, lz, newLight ? id : 0);
         if (circuitBlockCount >= 0) {
             boolean oc = isCircuitBlockId(oldId), nc = isCircuitBlockId(id);
             if (oc != nc) circuitBlockCount = Math.max(0, circuitBlockCount + (nc ? 1 : -1));
@@ -184,6 +189,18 @@ public class World implements Disposable {
 
     public void setTimeFromServer(float t) {
         if (!Float.isNaN(t)) { timeOfDay = ((t % 1f) + 1f) % 1f; dayCount = (int) (t); }
+    }
+
+    /** Called by the renderer each frame; dropping to surface releases deep cave meshes to free mobile GPU memory. */
+    public void setWantDeep(boolean want) {
+        if (wantDeep == want) return;
+        wantDeep = want;
+        if (!want) {
+            for (Chunk c : chunks.values()) {
+                if (c.deepMesh != null) { c.deepMesh.dispose(); c.deepMesh = null; }
+                c.deepVersion = -1;
+            }
+        }
     }
 
     private void markDirty(int cx, int cz) {
@@ -236,17 +253,25 @@ public class World implements Disposable {
         return true;
     }
 
-    private short[] snapshot(int cx, int cz) {
-        short[] snap = new short[18 * Chunk.SY * 18];
+    private short[] snapshot(int cx, int cz, boolean withDeep) {
+        short[] snap = snapPool.poll();
+        if (snap == null) snap = new short[18 * Chunk.SY * 18];
+        // 1.9.7: surface-only remeshes skip all layers below y=0 (300 of 428 layers) -> snapshot copy drops ~70%.
+        // All 18x18 columns are overwritten (neighborhoodReady guarantees the 3x3 sources exist); no global zero-fill needed.
+        final int yiStart = withDeep ? 0 : -Chunk.MIN_Y;
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
                 int wx = (cx << 4) + dx, wz = (cz << 4) + dz;
                 Chunk src = chunks.get(key(wx >> 4, wz >> 4));
-                if (src == null) continue;
+                if (src == null) {
+                    for (int yi = yiStart; yi < Chunk.SY; yi++) snap[(yi * 18 + (dz + 1)) * 18 + (dx + 1)] = 0;
+                    continue;
+                }
                 int lx = wx & 15, lz = wz & 15;
                 synchronized (src) {
-                    for (int y = 0; y < Chunk.SY; y++) {
-                        snap[(y * 18 + (dz + 1)) * 18 + (dx + 1)] = src.blocks[Chunk.index(lx, y + Chunk.MIN_Y, lz)];
+                    final short[] b = src.blocks;
+                    for (int yi = yiStart; yi < Chunk.SY; yi++) {
+                        snap[(yi * 18 + (dz + 1)) * 18 + (dx + 1)] = b[(yi * 16 + lz) * 16 + lx];
                     }
                 }
             }
@@ -260,26 +285,31 @@ public class World implements Disposable {
         if (!neighborhoodReady(cx, cz)) return;
         final int version;
         synchronized (c) {
-            if (!c.meshDirty && c.uploadedVersion == c.version && (c.opaqueMesh != null || c.waterMesh != null)) return;
+            boolean needDeep = wantDeep && c.deepVersion != c.version;
+            if (!c.meshDirty && c.uploadedVersion == c.version && !needDeep) return;
             c.meshing = true;
             version = c.version;
         }
-        final short[] snap = snapshot(cx, cz);
+        final boolean withDeep = wantDeep;
+        final short[] snap = snapshot(cx, cz, withDeep);
         meshJobs.incrementAndGet();
         try {
             meshPool.submit(new Runnable() {
                 @Override public void run() {
                     try {
-                        ChunkMesher.MeshData data = ChunkMesher.build(snap, cx, cz, version);
+                        ChunkMesher.MeshData data = ChunkMesher.build(snap, cx, cz, version, withDeep);
                         meshResults.add(data);
                     } catch (Throwable t) {
                         System.err.println("[InkRealm] mesh build failed: " + t);
                         c.meshing = false;
+                    } finally {
+                        if (snapPool.size() < 4) snapPool.offer(snap);
                     }
                 }
             });
         } catch (Exception e) {
             c.meshing = false; meshJobs.decrementAndGet();
+            if (snapPool.size() < 4) snapPool.offer(snap);
         }
     }
 
@@ -323,11 +353,15 @@ public class World implements Disposable {
             if (c == null) continue;
             c.meshing = false;
             if (md.version != c.version) { c.meshDirty = true; continue; }
-            Mesh oldO = c.opaqueMesh, oldW = c.waterMesh;
+            Mesh oldO = c.opaqueMesh, oldW = c.waterMesh, oldD = c.deepMesh;
             c.opaqueMesh = makeMesh(md.opaque);
             c.waterMesh = makeMesh(md.water);
+            boolean keepDeep = md.builtDeep && wantDeep;
+            c.deepMesh = keepDeep ? makeMesh(md.deep) : null;
+            c.deepVersion = keepDeep ? md.version : -1;
             if (oldO != null) oldO.dispose();
             if (oldW != null) oldW.dispose();
+            if (oldD != null) oldD.dispose();
             c.uploadedVersion = md.version;
             c.meshDirty = false;
             uploadedThisFrame++;
@@ -351,7 +385,8 @@ public class World implements Disposable {
                 if (meshJobs.get() >= meshCap) break;
                 int cx = pcx + o[0], cz = pcz + o[1];
                 Chunk c = getChunk(cx, cz);
-                if (c != null && !c.meshing && (!c.meshDirty && c.uploadedVersion == c.version)) continue;
+                if (c == null || c.meshing) continue;
+                if (!c.meshDirty && c.uploadedVersion == c.version && !(wantDeep && c.deepVersion != c.version)) continue;
                 scheduleMesh(cx, cz);
             }
         }
@@ -378,6 +413,8 @@ public class World implements Disposable {
         // safe on main thread
         if (c.opaqueMesh != null) { c.opaqueMesh.dispose(); c.opaqueMesh = null; }
         if (c.waterMesh != null) { c.waterMesh.dispose(); c.waterMesh = null; }
+        if (c.deepMesh != null) { c.deepMesh.dispose(); c.deepMesh = null; }
+        c.deepVersion = -1;
         c.uploadedVersion = -1;
     }
 
@@ -393,7 +430,7 @@ public class World implements Disposable {
 
     public boolean centerReady(int centerCx, int centerCz) {
         Chunk c = getChunk(centerCx, centerCz);
-        return c != null && c.generated && c.uploadedVersion == c.version && c.opaqueMesh != null;
+        return c != null && c.generated && c.uploadedVersion == c.version && (c.opaqueMesh != null || c.deepMesh != null);
     }
 
     public BlockHit raycast(Vector3 origin, Vector3 dir, float maxDist) {

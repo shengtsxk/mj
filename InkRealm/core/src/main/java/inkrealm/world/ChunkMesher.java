@@ -8,6 +8,12 @@ public final class ChunkMesher {
     private static final int SNAP = 18;
     /** 1.9.2 Android: lighter 3D prop/crop geometry (still real cuboids, just fewer hidden/duplicate parts). */
     public static volatile boolean liteProps = false;
+    /**
+     * 1.9.7: below this world Y is deep cave/mining geometry. Surface terrain tops sit at y=27..99, so everything
+     * below y=0 (~80% of a chunk's vertices) is only visible once the player digs into / falls into a cave.
+     * Surface builds skip those layers completely; underground builds split them into a separate deep mesh.
+     */
+    public static final float DEEP_CUTOFF = 0f;
     private static final float[][] CROP_STEMS = {{0.46f, 0.46f}, {0.52f, 0.50f}, {0.43f, 0.56f}};
 
     // Face order: +X, -X, +Y, -Y, +Z, -Z
@@ -31,15 +37,18 @@ public final class ChunkMesher {
 
     public static final class MeshData {
         public final int cx, cz, version;
-        public final float[] opaque, water;
-        public MeshData(int cx, int cz, int version, float[] opaque, float[] water) {
-            this.cx = cx; this.cz = cz; this.version = version; this.opaque = opaque; this.water = water;
+        public final float[] opaque, water, deep;
+        /** True when this build included the underground layers (deep may still be null if the chunk has no caves). */
+        public final boolean builtDeep;
+        public MeshData(int cx, int cz, int version, float[] opaque, float[] water, float[] deep, boolean builtDeep) {
+            this.cx = cx; this.cz = cz; this.version = version; this.opaque = opaque; this.water = water; this.deep = deep; this.builtDeep = builtDeep;
         }
     }
 
     private static final class Builder {
-        float[] a = new float[4096 * 9];
+        float[] a;
         int n = 0; // floats used
+        Builder(int capFloats) { a = new float[capFloats]; }
         void ensure(int more) {
             if (n + more > a.length) a = Arrays.copyOf(a, Math.max(a.length * 2, n + more));
         }
@@ -51,6 +60,11 @@ public final class ChunkMesher {
         }
         float[] trim() { return n == 0 ? null : Arrays.copyOf(a, n); }
     }
+
+    // 1.9.7 Android: reuse mesh-thread scratch buffers across chunk builds. Previously every chunk allocated
+    // a 4096-vertex Builder and doubled/copied it ~6 times up to ~2x final size -> ~10MB of garbage per remesh.
+    private static final ThreadLocal<Builder> OP_SCRATCH = ThreadLocal.withInitial(() -> new Builder(24576 * 9));
+    private static final ThreadLocal<Builder> WA_SCRATCH = ThreadLocal.withInitial(() -> new Builder(2048 * 9));
 
     private ChunkMesher() {}
 
@@ -66,8 +80,16 @@ public final class ChunkMesher {
 
     /** snap must be 18 x SY x 18 (16-bit ids), ordered (yi * 18 + (z+1)) * 18 + (x+1). */
     public static MeshData build(short[] snap, int cx, int cz, int version) {
-        Builder op = new Builder();
-        Builder wa = new Builder();
+        return build(snap, cx, cz, version, true);
+    }
+
+    /**
+     * 1.9.7: withDeep=false builds only y >= DEEP_CUTOFF (surface/above-ground view). It skips ~80% of solid
+     * layers, making background remeshing much faster and keeping the huge underground vertex data off mobile RAM.
+     */
+    public static MeshData build(short[] snap, int cx, int cz, int version, boolean withDeep) {
+        Builder op = OP_SCRATCH.get(); op.n = 0;
+        Builder wa = WA_SCRATCH.get(); wa.n = 0;
         final float worldOx = cx * Chunk.SX, worldOz = cz * Chunk.SZ;
         final float txt = 1f / Blocks.ATLAS_COLS;
         final float tvt = 1f / Blocks.ATLAS_ROWS;
@@ -75,6 +97,7 @@ public final class ChunkMesher {
 
         for (int yi = 0; yi < Chunk.SY; yi++) {
             final int y = yi + Chunk.MIN_Y;
+            if (!withDeep && y < DEEP_CUTOFF) continue;
             for (int z = 0; z < Chunk.SZ; z++) {
                 for (int x = 0; x < Chunk.SX; x++) {
                     int id = snapAt(snap, x, yi, z);
@@ -235,7 +258,30 @@ public final class ChunkMesher {
                 }
             }
         }
-        return new MeshData(cx, cz, version, op.trim(), wa.trim());
+        float[] opa = op.trim();
+        float[] deep = null;
+        if (withDeep && opa != null) {
+            int totalV = opa.length / 9;
+            int dV = 0;
+            for (int i = 1; i < opa.length; i += 9) if (opa[i] < DEEP_CUTOFF) dV++;
+            if (dV == totalV) { deep = opa; opa = null; }
+            else if (dV > 0) {
+                float[] surf = new float[(totalV - dV) * 9];
+                deep = new float[dV * 9];
+                int si = 0, di = 0;
+                for (int i = 0; i < opa.length; i += 9) {
+                    if (opa[i + 1] < DEEP_CUTOFF) {
+                        for (int k = 0; k < 9; k++) deep[di + k] = opa[i + k];
+                        di += 9;
+                    } else {
+                        for (int k = 0; k < 9; k++) surf[si + k] = opa[i + k];
+                        si += 9;
+                    }
+                }
+                opa = surf;
+            }
+        }
+        return new MeshData(cx, cz, version, opa, wa.trim(), deep, withDeep);
     }
 
     private static int uxFor(int f) { return UX[f]; }

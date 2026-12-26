@@ -24,6 +24,10 @@ public class Chunk {
 
     // GL resources, touched only on the render thread.
     public Mesh opaqueMesh, waterMesh;
+    /** 1.9.7: y < ChunkMesher.DEEP_CUTOFF 的地下洞穴/矿层网格；地表视角不构建/不上传，仅进入地下时流式补齐。 */
+    public Mesh deepMesh;
+    /** Version for which the deep mesh was built; -1 = not built / already released. */
+    public int deepVersion = -1;
     public boolean meshing = false;
     public boolean meshQueued = false;
     public int uploadedVersion = -1;
@@ -62,6 +66,28 @@ public class Chunk {
         lights = out;
     }
 
+    /**
+     * 1.9.7: 方块编辑时增量更新单格光源索引（放置/破坏火把不再扫描整块 16×428×16 = 109,568 格）。
+     * newId &lt;= 0 表示该格不再发光；整体替换数组保证渲染线程读取一致。
+     */
+    public void updateLightIndex(int lx, int y, int lz, int newId) {
+        long tag = ((long) (y - MIN_Y) << 24) | ((long) lz << 20) | ((long) lx << 16);
+        long[] old = lights;
+        int n = old.length;
+        int keep = 0;
+        for (int i = 0; i < n; i++) if ((old[i] & ~0xFFFFL) != tag) keep++;
+        if (keep == 0 && newId <= 0) { lights = NO_LIGHTS; return; }
+        int outN = keep + (newId > 0 ? 1 : 0);
+        long[] out = new long[outN];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            long e = old[i];
+            if ((e & ~0xFFFFL) != tag) out[m++] = e;
+        }
+        if (newId > 0) out[m++] = tag | (newId & 0xFFFFL);
+        lights = out;
+    }
+
     public Chunk(int cx, int cz) { this.cx = cx; this.cz = cz; }
 
     /** Index into the chunk array for an absolute world y. */
@@ -80,6 +106,7 @@ public class Chunk {
     public void dispose() {
         if (opaqueMesh != null) { opaqueMesh.dispose(); opaqueMesh = null; }
         if (waterMesh != null) { waterMesh.dispose(); waterMesh = null; }
+        if (deepMesh != null) { deepMesh.dispose(); deepMesh = null; }
         uploadedVersion = -1;
     }
 }
