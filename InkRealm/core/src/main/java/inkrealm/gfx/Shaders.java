@@ -24,15 +24,21 @@ public final class Shaders {
             "varying vec3 v_wpos;\n" +
             "void main() {\n" +
             "  vec3 p = a_position;\n" +
-            "  float w = sin(p.x * 0.65 + u_time * 1.5 + p.z * 0.5) * 0.55 + sin(p.z * 1.1 - u_time * 1.15 + p.x * 0.2) * 0.25 + 0.7;\n" +
-            "  p.y += u_wave * w * 0.042;\n" +
+            "  // 1.10.4: waves only exist on the water pass (u_wave=1); opaque terrain & figure batches bind\n" +
+            "  // this shader with u_wave=0, so a uniform branch skips 2 sin() + muls for every terrain vertex.\n" +
+            "  if (u_wave > 0.0) {\n" +
+            "    float w = sin(p.x * 0.65 + u_time * 1.5 + p.z * 0.5) * 0.55 + sin(p.z * 1.1 - u_time * 1.15 + p.x * 0.2) * 0.25 + 0.7;\n" +
+            "    p.y += u_wave * w * 0.042;\n" +
+            "  }\n" +
             "  gl_Position = u_projView * vec4(p, 1.0);\n" +
             "  v_uv = a_texCoord0;\n" +
             "  v_color = a_color;\n" +
             "  v_wpos = p;\n" +
-            "  float d = length(p - u_camPos);\n" +
-            "  float f = d * u_fogDensity;\n" +
-            "  v_fog = clamp(1.0 - exp(-f * f), 0.0, 1.0);\n" +
+            "  // 1.10.4: squared-distance fog: (length(v)*density)^2 == dot(v,v)*density^2; skips a per-vertex\n" +
+            "  // sqrt on millions of terrain vertices per frame and is numerically identical to float precision.\n" +
+            "  vec3 vd = p - u_camPos;\n" +
+            "  float f2 = dot(vd, vd) * (u_fogDensity * u_fogDensity);\n" +
+            "  v_fog = clamp(1.0 - exp(-f2), 0.0, 1.0);\n" +
             "}\n";
 
     public static final String WORLD_FRAG = PRECISION +
