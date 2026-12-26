@@ -41,7 +41,17 @@ public final class ChunkMesher {
     private static final int[] FACE_OFF = new int[6];
     private static final int[][] AO_D1 = new int[6][4], AO_D2 = new int[6][4], AO_DC = new int[6][4];
     private static final float[][] CDX = new float[6][4], CDY = new float[6][4], CDZ = new float[6][4];
+    /** 1.10.8: precomputed atlas UV per tile index (col * 1/8 + inset etc.); removes 2 integer divisions per face. */
+    private static final int TILE_UV_MAX = 1024;
+    private static final float[] TILE_U0 = new float[TILE_UV_MAX], TILE_U1 = new float[TILE_UV_MAX];
+    private static final float[] TILE_VT = new float[TILE_UV_MAX], TILE_VB = new float[TILE_UV_MAX];
     static {
+        final float txt0 = 1f / Blocks.ATLAS_COLS, tvt0 = 1f / Blocks.ATLAS_ROWS, ins0 = 0.0012f;
+        for (int t = 0; t < TILE_UV_MAX; t++) {
+            int col = t % Blocks.ATLAS_COLS, row = (t / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
+            TILE_U0[t] = col * txt0 + ins0; TILE_U1[t] = (col + 1) * txt0 - ins0;
+            TILE_VT[t] = row * tvt0 + ins0; TILE_VB[t] = (row + 1) * tvt0 - ins0;
+        }
         for (int f = 0; f < 6; f++) {
             FACE_OFF[f] = NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP;
             for (int vi = 0; vi < 4; vi++) {
@@ -276,10 +286,9 @@ public final class ChunkMesher {
                         int nb = innerY ? (snap[nIdx] & 0xFFFF)
                                 : snapAt(snap, x + NX[f], yi + NY[f], z + NZ[f]);
                         if (opq[nb]) continue;
-                        int tile = def.tileForFace(f);
-                        int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
-                        float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
-                        float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
+                        int tile = def.faceTiles[f];
+                        float u0 = TILE_U0[tile], u1 = TILE_U1[tile];
+                        float vt = TILE_VT[tile], vb = TILE_VB[tile];
                         float shade = SHADE[f];
                         float em = def.luminance;
                         boolean flat = em >= 0.5f;
@@ -289,18 +298,31 @@ public final class ChunkMesher {
                         // the 12 AO lookups per face went through non-inlined occl()->snapAt() with a y bounds
                         // check and index multiplies. Output is bit-identical to 1.10.4.
                         if (!flat && innerY) {
+                            // 1.10.8: side-1 only depends on the U corner (2 unique values for the 4 corners),
+                            // side-2 only on V (2 unique): 8 table reads per face instead of 12 (bit-identical).
                             int[] d1a = AO_D1[f], d2a = AO_D2[f], dca = AO_DC[f];
-                            for (int vi = 0; vi < 4; vi++) {
-                                boolean s1 = opq[snap[nIdx + d1a[vi]] & 0xFFFF];
-                                boolean s2 = opq[snap[nIdx + d2a[vi]] & 0xFFFF];
-                                boolean c = opq[snap[nIdx + dca[vi]] & 0xFFFF];
-                                int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
-                                int pi = 4 + vi * 3;
-                                ftmp[pi] = x + cdx[vi] + worldOx;
-                                ftmp[pi + 1] = y + cdy[vi];
-                                ftmp[pi + 2] = z + cdz[vi] + worldOz;
-                                ftmp[vi] = shade * vary * AO[lvl];
-                            }
+                            boolean su0 = opq[snap[nIdx + d1a[0]] & 0xFFFF];
+                            boolean su1 = opq[snap[nIdx + d1a[1]] & 0xFFFF];
+                            boolean sv0 = opq[snap[nIdx + d2a[0]] & 0xFFFF];
+                            boolean sv1 = opq[snap[nIdx + d2a[2]] & 0xFFFF];
+                            boolean c;
+                            int lvl;
+                            c = opq[snap[nIdx + dca[0]] & 0xFFFF];
+                            lvl = (su0 && sv0) ? 0 : 3 - ((su0 ? 1 : 0) + (sv0 ? 1 : 0) + (c ? 1 : 0));
+                            ftmp[4] = x + cdx[0] + worldOx; ftmp[5] = y + cdy[0]; ftmp[6] = z + cdz[0] + worldOz;
+                            ftmp[0] = shade * vary * AO[lvl];
+                            c = opq[snap[nIdx + dca[1]] & 0xFFFF];
+                            lvl = (su1 && sv0) ? 0 : 3 - ((su1 ? 1 : 0) + (sv0 ? 1 : 0) + (c ? 1 : 0));
+                            ftmp[7] = x + cdx[1] + worldOx; ftmp[8] = y + cdy[1]; ftmp[9] = z + cdz[1] + worldOz;
+                            ftmp[1] = shade * vary * AO[lvl];
+                            c = opq[snap[nIdx + dca[2]] & 0xFFFF];
+                            lvl = (su1 && sv1) ? 0 : 3 - ((su1 ? 1 : 0) + (sv1 ? 1 : 0) + (c ? 1 : 0));
+                            ftmp[10] = x + cdx[2] + worldOx; ftmp[11] = y + cdy[2]; ftmp[12] = z + cdz[2] + worldOz;
+                            ftmp[2] = shade * vary * AO[lvl];
+                            c = opq[snap[nIdx + dca[3]] & 0xFFFF];
+                            lvl = (su0 && sv1) ? 0 : 3 - ((su0 ? 1 : 0) + (sv1 ? 1 : 0) + (c ? 1 : 0));
+                            ftmp[13] = x + cdx[3] + worldOx; ftmp[14] = y + cdy[3]; ftmp[15] = z + cdz[3] + worldOz;
+                            ftmp[3] = shade * vary * AO[lvl];
                         } else {
                             int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
                             for (int vi = 0; vi < 4; vi++) {
@@ -325,16 +347,26 @@ public final class ChunkMesher {
                         if (op.n + FLOATS_PER_VERTEX * 6 > op.a.length) op.ensure(FLOATS_PER_VERTEX * 6);
                         float[] oa = op.a;
                         int on = op.n;
-                        for (int q = 0; q < 6; q++) {
-                            int vi = QUAD[q];
-                            int pi = 4 + vi * 3;
-                            float sc = ftmp[vi];
-                            float uu = (vi == 1 || vi == 2) ? u1 : u0;
-                            float vv = vi >= 2 ? vt : vb;
-                            oa[on++] = ftmp[pi]; oa[on++] = ftmp[pi + 1]; oa[on++] = ftmp[pi + 2];
-                            oa[on++] = uu; oa[on++] = vv;
-                            oa[on++] = sc; oa[on++] = sc; oa[on++] = sc; oa[on++] = em;
-                        }
+                        // 1.10.8: unrolled 6-vertex emission (quad corners 0,1,2,2,3,0) - no QUAD[] indirection,
+                        // no uu/vv ternaries, single-pass sequential float writes.
+                        float sc;
+                        sc = ftmp[0];
+                        oa[on] = ftmp[4]; oa[on + 1] = ftmp[5]; oa[on + 2] = ftmp[6]; oa[on + 3] = u0; oa[on + 4] = vb;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
+                        sc = ftmp[1];
+                        oa[on] = ftmp[7]; oa[on + 1] = ftmp[8]; oa[on + 2] = ftmp[9]; oa[on + 3] = u1; oa[on + 4] = vb;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
+                        sc = ftmp[2];
+                        oa[on] = ftmp[10]; oa[on + 1] = ftmp[11]; oa[on + 2] = ftmp[12]; oa[on + 3] = u1; oa[on + 4] = vt;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
+                        oa[on] = ftmp[10]; oa[on + 1] = ftmp[11]; oa[on + 2] = ftmp[12]; oa[on + 3] = u1; oa[on + 4] = vt;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
+                        sc = ftmp[3];
+                        oa[on] = ftmp[13]; oa[on + 1] = ftmp[14]; oa[on + 2] = ftmp[15]; oa[on + 3] = u0; oa[on + 4] = vt;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
+                        sc = ftmp[0];
+                        oa[on] = ftmp[4]; oa[on + 1] = ftmp[5]; oa[on + 2] = ftmp[6]; oa[on + 3] = u0; oa[on + 4] = vb;
+                        oa[on + 5] = sc; oa[on + 6] = sc; oa[on + 7] = sc; oa[on + 8] = em; on += 9;
                         op.n = on;
                     }
                 }
