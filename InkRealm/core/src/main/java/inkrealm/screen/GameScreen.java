@@ -2785,11 +2785,11 @@ public class GameScreen extends InkScreen {
         if (!creative) {
             if (tempState != 0) {
                 tempTick += delta;
-                // 1.9.1: 寒冷/酷暑扣血大幅放缓（原 1.3 秒 -2.4 → 现 3.0 秒 -1.1），给旅人充足应对时间
+                // 1.9.1: 寒冷每 3 秒扣 1 点血，酷暑 2.6 秒扣 1.4 点血
                 float interval = tempState == -1 ? 3.0f : 2.6f;
                 if (tempTick >= interval) {
                     tempTick = 0f;
-                    damagePlayer(tempState == -1 ? 1.1f : 1.4f);
+                    damagePlayer(tempState == -1 ? 1.0f : 1.4f);
                     if (tempWarnTimer <= 0f) { tempWarnTimer = 9f; toast((tempState == -1 ? "寒意渐重 · " : "暑气蒸腾 · ") + weatherHint); }
                 }
             } else {
