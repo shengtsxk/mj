@@ -76,6 +76,7 @@ public class InkRenderer implements Disposable {
     private final Vector3 fgFar = new Vector3(), fgPrev = new Vector3(), fgCur = new Vector3();
     private final Vector4 clipTmp = new Vector4();
     private final Vector3 sunView = new Vector3();
+    private final Vector3 envFar = new Vector3();
     private final Array<Chunk> visible = new Array<Chunk>();
     private final Array<Chunk> waterChunks = new Array<Chunk>();
 
@@ -325,8 +326,8 @@ public class InkRenderer implements Disposable {
         sunView.set(v[Matrix4.M00] * sx + v[Matrix4.M01] * sy2 + v[Matrix4.M02] * sz,
                 v[Matrix4.M10] * sx + v[Matrix4.M11] * sy2 + v[Matrix4.M12] * sz,
                 v[Matrix4.M20] * sx + v[Matrix4.M21] * sy2 + v[Matrix4.M22] * sz).nor();
-        Vector3 farPoint = new Vector3(cam.position).add(env.sunDir.x * 500f, env.sunDir.y * 500f, env.sunDir.z * 500f);
-        clipTmp.set(farPoint.x, farPoint.y, farPoint.z, 1f);
+        envFar.set(cam.position).mulAdd(env.sunDir, 500f);
+        clipTmp.set(envFar.x, envFar.y, envFar.z, 1f);
         float[] pm = cam.combined.val;
         float cw = pm[Matrix4.M03] * clipTmp.x + pm[Matrix4.M13] * clipTmp.y + pm[Matrix4.M23] * clipTmp.z + pm[Matrix4.M33] * clipTmp.w;
         float cxp = pm[Matrix4.M00] * clipTmp.x + pm[Matrix4.M10] * clipTmp.y + pm[Matrix4.M20] * clipTmp.z + pm[Matrix4.M30] * clipTmp.w;
@@ -339,6 +340,9 @@ public class InkRenderer implements Disposable {
         }
     }
 
+    private final float[] lightBestD = new float[MAX_LIGHTS];
+    private final int[] lightBestX = new int[MAX_LIGHTS], lightBestY = new int[MAX_LIGHTS], lightBestZ = new int[MAX_LIGHTS], lightBestId = new int[MAX_LIGHTS];
+
     private void refreshLights(World world, Vector3 camPos, float dt) {
         lightAccum += Math.min(0.12f, Math.max(0f, dt));
         float interval = mobileGpu ? 0.55f : 0.22f;
@@ -347,48 +351,40 @@ public class InkRenderer implements Disposable {
         if (lightAccum < interval && !moved) return;
         lightAccum = 0f;
         lightLastX = camPos.x; lightLastY = camPos.y; lightLastZ = camPos.z;
-        // 1.9.4: keep 1 slot for the player's moving light (held torch/lamp), use the rest for placed lights.
-        // Desktop scans a wide area (up to 64 blocks) so lamps do not suddenly pop on only when approached;
-        // mobile keeps a smaller budget for stable phone frame rate.
+        // 1.9.5: read only each chunk's sparse light index (torch/lantern/glowstone cells) instead of scanning
+        // millions of voxels per refresh. Keeps the same 9-slot desktop / 3-slot mobile light budget.
         int cap = mobileGpu ? 3 : MAX_LIGHTS - 1;
         int lr = mobileGpu ? 2 : 5;
         float maxDist = mobileGpu ? 34f : 72f;
-        float[] bestD = new float[cap]; int[] bestX = new int[cap], bestY = new int[cap], bestZ = new int[cap], bestId = new int[cap];
+        float[] bestD = lightBestD; int[] bestX = lightBestX, bestY = lightBestY, bestZ = lightBestZ, bestId = lightBestId;
         int count = 0;
         for (int i = 0; i < cap; i++) bestD[i] = Float.MAX_VALUE;
         int ccx = ((int) Math.floor(camPos.x)) >> 4, ccz = ((int) Math.floor(camPos.z)) >> 4;
-        int y0 = Math.max(Chunk.MIN_Y + 1, (int) Math.floor(camPos.y) - (mobileGpu ? 14 : 28)), y1 = Math.min(Chunk.MAX_Y - 1, (int) Math.floor(camPos.y) + (mobileGpu ? 14 : 28));
-        int cxp = (int) Math.floor(camPos.x), czp = (int) Math.floor(camPos.z);
         float maxDist2 = maxDist * maxDist;
         for (int dcx = -lr; dcx <= lr; dcx++) {
             for (int dcz = -lr; dcz <= lr; dcz++) {
                 Chunk c = world.getChunk(ccx + dcx, ccz + dcz);
                 if (c == null || !c.generated) continue;
+                long[] lights = c.lights;
+                if (lights == null || lights.length == 0) continue;
                 int bx = c.cx << 4, bz = c.cz << 4;
-                for (int lz = 0; lz < 16; lz++) {
-                    int wz = bz + lz;
-                    for (int lx = 0; lx < 16; lx++) {
-                        int wx = bx + lx;
-                        int ddx = wx - cxp, ddz = wz - czp;
-                        if (ddx * ddx + ddz * ddz > maxDist2) continue;
-                        for (int y = y0; y <= y1; y++) {
-                            int id = c.get(lx, y, lz);
-                            if (id == 0) continue;
-                            BlockDef def = Blocks.def(id);
-                            if (def == null || def.luminance <= 0.5f) continue;
-                            float ex = wx + 0.5f - camPos.x, ey = y + 0.5f - camPos.y, ez = wz + 0.5f - camPos.z;
-                            float d2 = ex * ex + ey * ey + ez * ez;
-                            if (d2 > maxDist2) continue;
-                            if (count < cap || d2 < bestD[cap - 1]) {
-                                int slot = Math.min(cap - 1, count);
-                                while (slot > 0 && d2 < bestD[slot - 1]) {
-                                    bestD[slot] = bestD[slot - 1]; bestX[slot] = bestX[slot - 1]; bestY[slot] = bestY[slot - 1]; bestZ[slot] = bestZ[slot - 1]; bestId[slot] = bestId[slot - 1];
-                                    slot--;
-                                }
-                                bestD[slot] = d2; bestX[slot] = wx; bestY[slot] = y; bestZ[slot] = wz; bestId[slot] = id;
-                                if (count < cap) count++;
-                            }
+                for (int li = 0; li < lights.length; li++) {
+                    long e = lights[li];
+                    int id = (int) (e & 0xFFFFL);
+                    int wx = bx + (int) ((e >> 16) & 15L);
+                    int wz = bz + (int) ((e >> 20) & 15L);
+                    int wy = Chunk.MIN_Y + (int) (e >> 24);
+                    float ex = wx + 0.5f - camPos.x, ey = wy + 0.5f - camPos.y, ez = wz + 0.5f - camPos.z;
+                    float d2 = ex * ex + ey * ey + ez * ez;
+                    if (d2 > maxDist2) continue;
+                    if (count < cap || d2 < bestD[cap - 1]) {
+                        int slot = Math.min(cap - 1, count);
+                        while (slot > 0 && d2 < bestD[slot - 1]) {
+                            bestD[slot] = bestD[slot - 1]; bestX[slot] = bestX[slot - 1]; bestY[slot] = bestY[slot - 1]; bestZ[slot] = bestZ[slot - 1]; bestId[slot] = bestId[slot - 1];
+                            slot--;
                         }
+                        bestD[slot] = d2; bestX[slot] = wx; bestY[slot] = wy; bestZ[slot] = wz; bestId[slot] = id;
+                        if (count < cap) count++;
                     }
                 }
             }
@@ -556,11 +552,21 @@ public class InkRenderer implements Disposable {
 
         // ---- ink water (sorted back to front)
         if (waterChunks.size > 0) {
-            waterChunks.sort((a, b) -> {
-                float da = (a.cx * 16f + 8f - cam.position.x) * (a.cx * 16f + 8f - cam.position.x) + (a.cz * 16f + 8f - cam.position.z) * (a.cz * 16f + 8f - cam.position.z);
-                float db = (b.cx * 16f + 8f - cam.position.x) * (b.cx * 16f + 8f - cam.position.x) + (b.cz * 16f + 8f - cam.position.z) * (b.cz * 16f + 8f - cam.position.z);
-                return Float.compare(db, da);
-            });
+            // 1.9.5: allocation-free back-to-front insertion sort (avoids TimSort temp buffers every frame on Android)
+            for (int wi = 1; wi < waterChunks.size; wi++) {
+                Chunk wc = waterChunks.get(wi);
+                float wdx = wc.cx * 16f + 8f - cam.position.x, wdz = wc.cz * 16f + 8f - cam.position.z;
+                float wd = wdx * wdx + wdz * wdz;
+                int wj = wi - 1;
+                while (wj >= 0) {
+                    Chunk prev = waterChunks.get(wj);
+                    float pdx = prev.cx * 16f + 8f - cam.position.x, pdz = prev.cz * 16f + 8f - cam.position.z;
+                    if (pdx * pdx + pdz * pdz >= wd) break;
+                    waterChunks.set(wj + 1, prev);
+                    wj--;
+                }
+                waterChunks.set(wj + 1, wc);
+            }
             gl.glEnable(GL20.GL_BLEND);
             gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             gl.glDepthMask(false);
@@ -813,19 +819,19 @@ public class InkRenderer implements Disposable {
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, -0.14f, 0.78f, 0f, walk, -0.39f, 0.24f, 0.78f, 0.26f, pants);
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0.14f, 0.78f, 0f, -walk, -0.39f, 0.24f, 0.78f, 0.26f, pants);
             // robe / torso
-            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.12f, 0f, 0f, 0f, 0.52f, 0.74f, 0.30f, new float[]{rr * 0.94f, rg * 0.94f, rb * 0.94f});
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.12f, 0f, 0f, 0f, 0.52f, 0.74f, 0.30f, rgb(rr * 0.94f, rg * 0.94f, rb * 0.94f));
             // inner collar
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.42f, 0.035f, 0f, 0f, 0.30f, 0.14f, 0.28f, skin);
             // arms
-            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, -0.37f, 1.40f, 0f, -walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, new float[]{rr * 0.82f, rg * 0.82f, rb * 0.82f});
-            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0.37f, 1.40f, 0f, walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, new float[]{rr * 0.82f, rg * 0.82f, rb * 0.82f});
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, -0.37f, 1.40f, 0f, -walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, rgb(rr * 0.82f, rg * 0.82f, rb * 0.82f));
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0.37f, 1.40f, 0f, walk * 0.8f, -0.32f, 0.20f, 0.66f, 0.24f, rgb(rr * 0.82f, rg * 0.82f, rb * 0.82f));
             // head
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.66f, 0f, 0f, 0f, 0.42f, 0.44f, 0.42f, skin);
             // bamboo hat brim + crown
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.89f, 0f, 0f, 0f, 0.82f, 0.075f, 0.82f, hat);
             drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.96f, 0f, 0f, 0f, 0.40f, 0.16f, 0.40f, darkHat);
             // ribbon accent
-            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.50f, 0.16f, 0f, 0f, 0.16f, 0.10f, 0.06f, new float[]{Math.min(1f, rr + 0.15f), Math.min(1f, rg + 0.12f), Math.min(1f, rb + 0.10f)});
+            drawPart(cam, rp, rp.x, rp.y + breathe, rp.z, rp.yaw, 0f, 1.50f, 0.16f, 0f, 0f, 0.16f, 0.10f, 0.06f, rgb(Math.min(1f, rr + 0.15f), Math.min(1f, rg + 0.12f), Math.min(1f, rb + 0.10f)));
         }
         worldShader.end();
     }
@@ -891,9 +897,22 @@ public class InkRenderer implements Disposable {
         unitCube.render(worldShader, GL20.GL_TRIANGLES);
     }
 
+    /**
+     * 1.9.5 Android 性能：生物/远程玩家渲染所有颜色不再每帧 new float[]，改用 256 槽环形临时池。
+     * drawPartRaw 只同步读取 r/g/b 三个分量，环形槽远多于单个模型使用的颜色数，零 GC 压力。
+     */
+    private static final float[][] COLOR_RING = new float[256][3];
+    private static int colorRingIdx = 0;
+    private static float[] rgb(float r, float g, float b) {
+        colorRingIdx = (colorRingIdx + 1) & 255;
+        float[] c = COLOR_RING[colorRingIdx];
+        c[0] = r; c[1] = g; c[2] = b;
+        return c;
+    }
+
     private static float[] hurtTint(float[] c, float hurt) {
         if (hurt <= 0f) return c;
-        return new float[]{c[0] + (1f - c[0]) * hurt * 0.65f, c[1] * (1f - hurt * 0.45f), c[2] * (1f - hurt * 0.45f)};
+        return rgb(c[0] + (1f - c[0]) * hurt * 0.65f, c[1] * (1f - hurt * 0.45f), c[2] * (1f - hurt * 0.45f));
     }
 
     /** Renders deer, boars and ink-wolves with simple ink-wash box silhouettes, mirrored to their yaw. */
@@ -930,9 +949,9 @@ public class InkRenderer implements Disposable {
             // animals now face their walking direction (no more walking backwards).
             float wx = m.x, wy = m.y + bob, wz = m.z, yaw = m.yaw + 180f;
             if (m.type == Mob.DEER) {
-                float[] coat = hurtTint(new float[]{0.64f, 0.49f, 0.33f}, hurt);
-                float[] belly = hurtTint(new float[]{0.90f, 0.85f, 0.74f}, hurt);
-                float[] dark = hurtTint(new float[]{0.38f, 0.28f, 0.19f}, hurt);
+                float[] coat = hurtTint(rgb(0.64f, 0.49f, 0.33f), hurt);
+                float[] belly = hurtTint(rgb(0.90f, 0.85f, 0.74f), hurt);
+                float[] dark = hurtTint(rgb(0.38f, 0.28f, 0.19f), hurt);
                 // legs
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.62f, -0.28f, walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.62f, -0.28f, -walk, -0.31f, 0.11f, 0.62f, 0.11f, dark);
@@ -955,10 +974,10 @@ public class InkRenderer implements Disposable {
                 // tail
                 drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.92f, 0.48f, 0.5f, 0f, 0.10f, 0.10f, 0.16f, belly);
             } else if (m.type == Mob.BOAR) {
-                float[] coat = hurtTint(new float[]{0.50f, 0.37f, 0.28f}, hurt);
-                float[] dark = hurtTint(new float[]{0.33f, 0.24f, 0.18f}, hurt);
-                float[] tusk = new float[]{0.94f, 0.90f, 0.80f};
-                float[] snout = hurtTint(new float[]{0.62f, 0.44f, 0.40f}, hurt);
+                float[] coat = hurtTint(rgb(0.50f, 0.37f, 0.28f), hurt);
+                float[] dark = hurtTint(rgb(0.33f, 0.24f, 0.18f), hurt);
+                float[] tusk = rgb(0.94f, 0.90f, 0.80f);
+                float[] snout = hurtTint(rgb(0.62f, 0.44f, 0.40f), hurt);
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.18f, 0.42f, -0.26f, walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0.18f, 0.42f, -0.26f, -walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.18f, 0.42f, 0.26f, -walk, -0.21f, 0.14f, 0.42f, 0.14f, dark);
@@ -972,10 +991,10 @@ public class InkRenderer implements Disposable {
                 drawPartRaw(cam, wx, wy, wz, yaw, 0.22f, 0.86f, -0.44f, 0f, 0f, 0.08f, 0.14f, 0.08f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.70f, 0.48f, 0f, 0f, 0.06f, 0.20f, 0.06f, dark);
             } else if (m.type == Mob.WOLF) {
-                float[] coat = hurtTint(new float[]{0.50f, 0.53f, 0.60f}, hurt);
-                float[] belly = hurtTint(new float[]{0.68f, 0.69f, 0.70f}, hurt);
-                float[] dark = hurtTint(new float[]{0.22f, 0.23f, 0.26f}, hurt);
-                float[] eye = m.aggro ? new float[]{1.0f, 0.72f, 0.28f} : new float[]{0.90f, 0.86f, 0.56f};
+                float[] coat = hurtTint(rgb(0.50f, 0.53f, 0.60f), hurt);
+                float[] belly = hurtTint(rgb(0.68f, 0.69f, 0.70f), hurt);
+                float[] dark = hurtTint(rgb(0.22f, 0.23f, 0.26f), hurt);
+                float[] eye = m.aggro ? rgb(1.0f, 0.72f, 0.28f) : rgb(0.90f, 0.86f, 0.56f);
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.56f, -0.28f, walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0.15f, 0.56f, -0.28f, -walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.15f, 0.56f, 0.28f, -walk, -0.28f, 0.12f, 0.56f, 0.12f, dark);
@@ -1021,9 +1040,9 @@ public class InkRenderer implements Disposable {
     private void renderExtraMob(PerspectiveCamera cam, Mob m, float wx, float wy, float wz, float yaw, float walk, float hurt, float t) {
         mobScale = m.baby ? 0.62f : 1f;
         if (m.type == Mob.HORSE) {
-            float[] coat = hurtTint(new float[]{0.47f, 0.31f, 0.19f}, hurt);
-            float[] dark = hurtTint(new float[]{0.16f, 0.12f, 0.09f}, hurt);
-            float[] pale = hurtTint(new float[]{0.72f, 0.57f, 0.42f}, hurt);
+            float[] coat = hurtTint(rgb(0.47f, 0.31f, 0.19f), hurt);
+            float[] dark = hurtTint(rgb(0.16f, 0.12f, 0.09f), hurt);
+            float[] pale = hurtTint(rgb(0.72f, 0.57f, 0.42f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.24f, 0.98f, -0.54f, walk, 0.96f, 0.17f, 0.19f, dark);
             ml(cam, wx, wy, wz, yaw, 0.24f, 0.98f, -0.54f, -walk, 0.96f, 0.17f, 0.19f, dark);
             ml(cam, wx, wy, wz, yaw, -0.24f, 0.98f, 0.54f, -walk, 0.96f, 0.17f, 0.19f, dark);
@@ -1038,9 +1057,9 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 2.28f, -0.56f, 0.11f, 0.78f, 0.26f, dark);
             drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.52f, 0.84f, 0.32f + (float) Math.sin(t * 4.2f) * 0.14f, 0f, 0.11f, 0.72f, 0.14f, dark);
         } else if (m.type == Mob.SHEEP) {
-            float[] wool = hurtTint(new float[]{0.94f, 0.92f, 0.86f}, hurt);
-            float[] dark = hurtTint(new float[]{0.21f, 0.20f, 0.19f}, hurt);
-            float[] cream = hurtTint(new float[]{0.84f, 0.80f, 0.72f}, hurt);
+            float[] wool = hurtTint(rgb(0.94f, 0.92f, 0.86f), hurt);
+            float[] dark = hurtTint(rgb(0.21f, 0.20f, 0.19f), hurt);
+            float[] cream = hurtTint(rgb(0.84f, 0.80f, 0.72f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.20f, 0.48f, -0.36f, walk, 0.46f, 0.13f, 0.15f, dark);
             ml(cam, wx, wy, wz, yaw, 0.20f, 0.48f, -0.36f, -walk, 0.46f, 0.13f, 0.15f, dark);
             ml(cam, wx, wy, wz, yaw, -0.20f, 0.48f, 0.36f, -walk, 0.46f, 0.13f, 0.15f, dark);
@@ -1054,9 +1073,9 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, -0.20f, 0.94f, -0.64f, 0.10f, 0.12f, 0.10f, dark);
             mb(cam, wx, wy, wz, yaw, 0.20f, 0.94f, -0.64f, 0.10f, 0.12f, 0.10f, dark);
         } else if (m.type == Mob.PIG) {
-            float[] coat = hurtTint(new float[]{0.93f, 0.62f, 0.62f}, hurt);
-            float[] snout = hurtTint(new float[]{0.98f, 0.74f, 0.74f}, hurt);
-            float[] hoof = hurtTint(new float[]{0.40f, 0.27f, 0.25f}, hurt);
+            float[] coat = hurtTint(rgb(0.93f, 0.62f, 0.62f), hurt);
+            float[] snout = hurtTint(rgb(0.98f, 0.74f, 0.74f), hurt);
+            float[] hoof = hurtTint(rgb(0.40f, 0.27f, 0.25f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.20f, 0.40f, -0.34f, walk, 0.38f, 0.14f, 0.15f, hoof);
             ml(cam, wx, wy, wz, yaw, 0.20f, 0.40f, -0.34f, -walk, 0.38f, 0.14f, 0.15f, hoof);
             ml(cam, wx, wy, wz, yaw, -0.20f, 0.40f, 0.34f, -walk, 0.38f, 0.14f, 0.15f, hoof);
@@ -1069,10 +1088,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.58f, 0.07f, 0.10f, 0.14f, snout);
             mb(cam, wx, wy, wz, yaw, 0f, 0.90f, 0.64f, 0.09f, 0.12f, 0.06f, coat);
         } else if (m.type == Mob.COW) {
-            float[] coat = hurtTint(new float[]{0.37f, 0.26f, 0.19f}, hurt);
-            float[] white = hurtTint(new float[]{0.92f, 0.88f, 0.80f}, hurt);
-            float[] pink = hurtTint(new float[]{0.90f, 0.63f, 0.62f}, hurt);
-            float[] horn = hurtTint(new float[]{0.86f, 0.80f, 0.62f}, hurt);
+            float[] coat = hurtTint(rgb(0.37f, 0.26f, 0.19f), hurt);
+            float[] white = hurtTint(rgb(0.92f, 0.88f, 0.80f), hurt);
+            float[] pink = hurtTint(rgb(0.90f, 0.63f, 0.62f), hurt);
+            float[] horn = hurtTint(rgb(0.86f, 0.80f, 0.62f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.24f, 0.76f, -0.48f, walk, 0.74f, 0.17f, 0.19f, coat);
             ml(cam, wx, wy, wz, yaw, 0.24f, 0.76f, -0.48f, -walk, 0.74f, 0.17f, 0.19f, coat);
             ml(cam, wx, wy, wz, yaw, -0.24f, 0.76f, 0.48f, -walk, 0.74f, 0.17f, 0.19f, coat);
@@ -1090,9 +1109,9 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 0.76f, 0.66f, 0.12f, 0.18f, 0.12f, white);
             mb(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.06f, 0.30f, 0.14f, 0.28f, pink);
         } else if (m.type == Mob.DOG) {
-            float[] coat = hurtTint(new float[]{0.70f, 0.51f, 0.31f}, hurt);
-            float[] cream = hurtTint(new float[]{0.92f, 0.85f, 0.72f}, hurt);
-            float[] dark = hurtTint(new float[]{0.23f, 0.18f, 0.14f}, hurt);
+            float[] coat = hurtTint(rgb(0.70f, 0.51f, 0.31f), hurt);
+            float[] cream = hurtTint(rgb(0.92f, 0.85f, 0.72f), hurt);
+            float[] dark = hurtTint(rgb(0.23f, 0.18f, 0.14f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.16f, 0.52f, -0.28f, walk, 0.50f, 0.11f, 0.13f, coat);
             ml(cam, wx, wy, wz, yaw, 0.16f, 0.52f, -0.28f, -walk, 0.50f, 0.11f, 0.13f, coat);
             ml(cam, wx, wy, wz, yaw, -0.16f, 0.52f, 0.28f, -walk, 0.50f, 0.11f, 0.13f, coat);
@@ -1106,10 +1125,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0.20f, 1.02f, -0.43f, 0.10f, 0.24f, 0.10f, dark);
             drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.94f, 0.46f, 0.75f + (float) Math.sin(t * 8.5f) * 0.28f, 0f, 0.10f, 0.44f, 0.10f, coat);
         } else if (m.type == Mob.CHICKEN) {
-            float[] white = hurtTint(new float[]{0.96f, 0.94f, 0.89f}, hurt);
-            float[] cream = hurtTint(new float[]{0.86f, 0.84f, 0.78f}, hurt);
-            float[] red = hurtTint(new float[]{0.80f, 0.20f, 0.16f}, hurt);
-            float[] yel = hurtTint(new float[]{0.94f, 0.72f, 0.24f}, hurt);
+            float[] white = hurtTint(rgb(0.96f, 0.94f, 0.89f), hurt);
+            float[] cream = hurtTint(rgb(0.86f, 0.84f, 0.78f), hurt);
+            float[] red = hurtTint(rgb(0.80f, 0.20f, 0.16f), hurt);
+            float[] yel = hurtTint(rgb(0.94f, 0.72f, 0.24f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.12f, 0.34f, 0.02f, walk * 0.5f, 0.34f, 0.05f, 0.05f, yel);
             ml(cam, wx, wy, wz, yaw, 0.12f, 0.34f, 0.02f, -walk * 0.5f, 0.34f, 0.05f, 0.05f, yel);
             mb(cam, wx, wy, wz, yaw, 0f, 0.54f, 0f, 0.38f, 0.36f, 0.54f, white);
@@ -1121,10 +1140,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0.22f, 0.56f, 0.02f, 0.06f, 0.24f, 0.34f, cream);
             mb(cam, wx, wy, wz, yaw, 0f, 0.72f, 0.32f, 0.14f, 0.28f, 0.14f, cream);
         } else if (m.type == Mob.DUCK) {
-            float[] white = hurtTint(new float[]{0.97f, 0.96f, 0.91f}, hurt);
-            float[] cream = hurtTint(new float[]{0.86f, 0.84f, 0.78f}, hurt);
-            float[] orange = hurtTint(new float[]{0.95f, 0.58f, 0.18f}, hurt);
-            float[] dark = hurtTint(new float[]{0.20f, 0.20f, 0.22f}, hurt);
+            float[] white = hurtTint(rgb(0.97f, 0.96f, 0.91f), hurt);
+            float[] cream = hurtTint(rgb(0.86f, 0.84f, 0.78f), hurt);
+            float[] orange = hurtTint(rgb(0.95f, 0.58f, 0.18f), hurt);
+            float[] dark = hurtTint(rgb(0.20f, 0.20f, 0.22f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.11f, 0.28f, 0.02f, walk * 0.5f, 0.28f, 0.05f, 0.05f, orange);
             ml(cam, wx, wy, wz, yaw, 0.11f, 0.28f, 0.02f, -walk * 0.5f, 0.28f, 0.05f, 0.05f, orange);
             mb(cam, wx, wy, wz, yaw, 0f, 0.48f, 0f, 0.40f, 0.32f, 0.62f, white);
@@ -1136,10 +1155,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, -0.07f, 0.82f, -0.40f, 0.04f, 0.05f, 0.04f, dark);
             mb(cam, wx, wy, wz, yaw, 0.07f, 0.82f, -0.40f, 0.04f, 0.05f, 0.04f, dark);
         } else if (m.type == Mob.SWALLOW) {
-            float[] blue = hurtTint(new float[]{0.11f, 0.15f, 0.29f}, hurt);
-            float[] white = hurtTint(new float[]{0.93f, 0.91f, 0.86f}, hurt);
-            float[] rust = hurtTint(new float[]{0.72f, 0.29f, 0.17f}, hurt);
-            float[] dark = hurtTint(new float[]{0.05f, 0.06f, 0.09f}, hurt);
+            float[] blue = hurtTint(rgb(0.11f, 0.15f, 0.29f), hurt);
+            float[] white = hurtTint(rgb(0.93f, 0.91f, 0.86f), hurt);
+            float[] rust = hurtTint(rgb(0.72f, 0.29f, 0.17f), hurt);
+            float[] dark = hurtTint(rgb(0.05f, 0.06f, 0.09f), hurt);
             float flap = (float) Math.sin(t * 14f) * 0.16f;
             mb(cam, wx, wy, wz, yaw, 0f, 0f, 0f, 0.22f, 0.18f, 0.42f, blue);
             mb(cam, wx, wy, wz, yaw, 0f, -0.06f, 0.02f, 0.19f, 0.08f, 0.32f, white);
@@ -1151,10 +1170,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, -0.10f, 0.02f, 0.38f, 0.07f, 0.04f, 0.46f, blue);
             mb(cam, wx, wy, wz, yaw, 0.10f, 0.02f, 0.38f, 0.07f, 0.04f, 0.46f, blue);
         } else if (m.type == Mob.GOOSE) {
-            float[] white = hurtTint(new float[]{0.94f, 0.93f, 0.89f}, hurt);
-            float[] grey = hurtTint(new float[]{0.64f, 0.67f, 0.70f}, hurt);
-            float[] orange = hurtTint(new float[]{0.95f, 0.60f, 0.20f}, hurt);
-            float[] dark = hurtTint(new float[]{0.12f, 0.12f, 0.14f}, hurt);
+            float[] white = hurtTint(rgb(0.94f, 0.93f, 0.89f), hurt);
+            float[] grey = hurtTint(rgb(0.64f, 0.67f, 0.70f), hurt);
+            float[] orange = hurtTint(rgb(0.95f, 0.60f, 0.20f), hurt);
+            float[] dark = hurtTint(rgb(0.12f, 0.12f, 0.14f), hurt);
             ml(cam, wx, wy, wz, yaw, -0.13f, 0.42f, 0.04f, walk * 0.4f, 0.42f, 0.06f, 0.06f, orange);
             ml(cam, wx, wy, wz, yaw, 0.13f, 0.42f, 0.04f, -walk * 0.4f, 0.42f, 0.06f, 0.06f, orange);
             mb(cam, wx, wy, wz, yaw, 0f, 0.72f, 0f, 0.46f, 0.40f, 0.84f, white);
@@ -1169,10 +1188,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 1.52f, -0.50f, 0.16f, 0.08f, 0.16f, dark);
         } else if (m.type == Mob.INK_GHOUL) {
             // 墨傀：浓墨凝成的瘦长人形，肩生墨角，双眼泛青光，下摆滴墨
-            float[] ink = hurtTint(new float[]{0.08f, 0.09f, 0.13f}, hurt);
-            float[] robe = hurtTint(new float[]{0.14f, 0.16f, 0.23f}, hurt);
-            float[] edge = hurtTint(new float[]{0.30f, 0.36f, 0.47f}, hurt);
-            float[] glow = new float[]{0.50f, 0.95f, 1.0f};
+            float[] ink = hurtTint(rgb(0.08f, 0.09f, 0.13f), hurt);
+            float[] robe = hurtTint(rgb(0.14f, 0.16f, 0.23f), hurt);
+            float[] edge = hurtTint(rgb(0.30f, 0.36f, 0.47f), hurt);
+            float[] glow = rgb(0.50f, 0.95f, 1.0f);
             float sway = (float) Math.sin(t * 2.2f) * 0.08f;
             ml(cam, wx, wy, wz, yaw, -0.17f, 0.92f, 0f, walk * 0.9f, 0.92f, 0.16f, 0.19f, ink);
             ml(cam, wx, wy, wz, yaw, 0.17f, 0.92f, 0f, -walk * 0.9f, 0.92f, 0.16f, 0.19f, ink);
@@ -1192,10 +1211,10 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 2.28f, 0.06f, 0.42f, 0.10f, 0.40f, edge);
         } else if (m.type == Mob.BONE_FIEND) {
             // 白骨妖：森白骨架上覆残甲，眼窝燃着赤火，肋骨根根外露
-            float[] bone = hurtTint(new float[]{0.90f, 0.88f, 0.80f}, hurt);
-            float[] ash = hurtTint(new float[]{0.58f, 0.56f, 0.52f}, hurt);
-            float[] dark = hurtTint(new float[]{0.13f, 0.12f, 0.14f}, hurt);
-            float[] ember = new float[]{1.0f, 0.36f, 0.18f};
+            float[] bone = hurtTint(rgb(0.90f, 0.88f, 0.80f), hurt);
+            float[] ash = hurtTint(rgb(0.58f, 0.56f, 0.52f), hurt);
+            float[] dark = hurtTint(rgb(0.13f, 0.12f, 0.14f), hurt);
+            float[] ember = rgb(1.0f, 0.36f, 0.18f);
             ml(cam, wx, wy, wz, yaw, -0.14f, 0.98f, 0f, walk, 0.98f, 0.10f, 0.12f, bone);
             ml(cam, wx, wy, wz, yaw, 0.14f, 0.98f, 0f, -walk, 0.98f, 0.10f, 0.12f, bone);
             mb(cam, wx, wy, wz, yaw, 0f, 1.02f, 0f, 0.42f, 0.14f, 0.24f, ash);
@@ -1221,12 +1240,12 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0.16f, 2.22f, 0.04f, 0.07f, 0.26f, 0.07f, bone);
         } else if (m.type == Mob.STONE_APE) {
             // 山魈：披苔巨猿，双臂粗壮垂地，赤鼻白须，怒目而视
-            float[] stone = hurtTint(new float[]{0.40f, 0.38f, 0.35f}, hurt);
-            float[] dark = hurtTint(new float[]{0.24f, 0.22f, 0.20f}, hurt);
-            float[] moss = hurtTint(new float[]{0.26f, 0.42f, 0.22f}, hurt);
-            float[] flesh = hurtTint(new float[]{0.72f, 0.60f, 0.50f}, hurt);
-            float[] nose = hurtTint(new float[]{0.82f, 0.24f, 0.17f}, hurt);
-            float[] eye = new float[]{1.0f, 0.82f, 0.30f};
+            float[] stone = hurtTint(rgb(0.40f, 0.38f, 0.35f), hurt);
+            float[] dark = hurtTint(rgb(0.24f, 0.22f, 0.20f), hurt);
+            float[] moss = hurtTint(rgb(0.26f, 0.42f, 0.22f), hurt);
+            float[] flesh = hurtTint(rgb(0.72f, 0.60f, 0.50f), hurt);
+            float[] nose = hurtTint(rgb(0.82f, 0.24f, 0.17f), hurt);
+            float[] eye = rgb(1.0f, 0.82f, 0.30f);
             ml(cam, wx, wy, wz, yaw, -0.26f, 0.86f, 0f, walk * 0.7f, 0.86f, 0.26f, 0.28f, dark);
             ml(cam, wx, wy, wz, yaw, 0.26f, 0.86f, 0f, -walk * 0.7f, 0.86f, 0.26f, 0.28f, dark);
             mb(cam, wx, wy, wz, yaw, 0f, 1.28f, 0f, 0.86f, 0.94f, 0.62f, stone);
@@ -1244,15 +1263,15 @@ public class InkRenderer implements Disposable {
             mb(cam, wx, wy, wz, yaw, 0f, 1.92f, -0.60f, 0.16f, 0.18f, 0.08f, nose);
             mb(cam, wx, wy, wz, yaw, -0.20f, 2.04f, -0.36f, 0.10f, 0.07f, 0.06f, eye);
             mb(cam, wx, wy, wz, yaw, 0.20f, 2.04f, -0.36f, 0.10f, 0.07f, 0.06f, eye);
-            mb(cam, wx, wy, wz, yaw, 0f, 1.76f, -0.44f, 0.34f, 0.12f, 0.12f, new float[]{0.88f, 0.86f, 0.80f}); // 白须
+            mb(cam, wx, wy, wz, yaw, 0f, 1.76f, -0.44f, 0.34f, 0.12f, 0.12f, rgb(0.88f, 0.86f, 0.80f)); // 白须
             mb(cam, wx, wy, wz, yaw, -0.50f, 1.86f, 0.02f, 0.16f, 0.12f, 0.16f, moss);
         } else if (m.type == Mob.CRIMSON_FIEND) {
             // 赤魇：赤红小魔，双角如焰，悬浮跳跃，爪间拖着暗红火尾
-            float[] red = hurtTint(new float[]{0.50f, 0.11f, 0.13f}, hurt);
-            float[] deep = hurtTint(new float[]{0.28f, 0.06f, 0.08f}, hurt);
-            float[] horn = hurtTint(new float[]{0.93f, 0.82f, 0.62f}, hurt);
-            float[] eye = new float[]{1.0f, 0.78f, 0.22f};
-            float[] fire = new float[]{0.95f, 0.42f, 0.16f};
+            float[] red = hurtTint(rgb(0.50f, 0.11f, 0.13f), hurt);
+            float[] deep = hurtTint(rgb(0.28f, 0.06f, 0.08f), hurt);
+            float[] horn = hurtTint(rgb(0.93f, 0.82f, 0.62f), hurt);
+            float[] eye = rgb(1.0f, 0.78f, 0.22f);
+            float[] fire = rgb(0.95f, 0.42f, 0.16f);
             float hoverY = 0.22f + 0.10f * (float) Math.sin(t * 5.2f);
             float armS = (float) Math.sin(t * 6f) * 0.35f;
             mb(cam, wx, wy + hoverY, wz, yaw, 0f, 0.95f, 0f, 0.56f, 0.70f, 0.44f, red);
@@ -1273,10 +1292,10 @@ public class InkRenderer implements Disposable {
             drawPartRaw(cam, wx, wy + hoverY, wz, yaw, 0f, 0.70f, 0.34f, 0.55f + (float) Math.sin(t * 7f) * 0.25f, 0.08f, 0.12f, 0.52f, 0.12f, deep);
             drawPartRaw(cam, wx, wy + hoverY, wz, yaw, 0f, 0.66f, 0.62f, 0.55f + (float) Math.sin(t * 7f + 1f) * 0.35f, 0.10f, 0.20f, 0.26f, 0.18f, fire);
         } else if (m.type == Mob.VILLAGER || m.type == Mob.MERCHANT || m.type == Mob.WORKER) {
-            float[] robe, sash, hat, skin = hurtTint(new float[]{0.95f, 0.78f, 0.62f}, hurt), hair = hurtTint(new float[]{0.10f, 0.10f, 0.12f}, hurt);
-            if (m.type == Mob.MERCHANT) { robe = hurtTint(new float[]{0.60f, 0.20f, 0.16f}, hurt); sash = hurtTint(new float[]{0.94f, 0.77f, 0.34f}, hurt); hat = hurtTint(new float[]{0.11f, 0.11f, 0.13f}, hurt); }
-            else if (m.type == Mob.WORKER) { robe = hurtTint(new float[]{0.45f, 0.35f, 0.23f}, hurt); sash = hurtTint(new float[]{0.86f, 0.82f, 0.68f}, hurt); hat = hurtTint(new float[]{0.75f, 0.62f, 0.36f}, hurt); }
-            else { robe = hurtTint(new float[]{0.24f, 0.42f, 0.48f}, hurt); sash = hurtTint(new float[]{0.86f, 0.82f, 0.68f}, hurt); hat = hair; }
+            float[] robe, sash, hat, skin = hurtTint(rgb(0.95f, 0.78f, 0.62f), hurt), hair = hurtTint(rgb(0.10f, 0.10f, 0.12f), hurt);
+            if (m.type == Mob.MERCHANT) { robe = hurtTint(rgb(0.60f, 0.20f, 0.16f), hurt); sash = hurtTint(rgb(0.94f, 0.77f, 0.34f), hurt); hat = hurtTint(rgb(0.11f, 0.11f, 0.13f), hurt); }
+            else if (m.type == Mob.WORKER) { robe = hurtTint(rgb(0.45f, 0.35f, 0.23f), hurt); sash = hurtTint(rgb(0.86f, 0.82f, 0.68f), hurt); hat = hurtTint(rgb(0.75f, 0.62f, 0.36f), hurt); }
+            else { robe = hurtTint(rgb(0.24f, 0.42f, 0.48f), hurt); sash = hurtTint(rgb(0.86f, 0.82f, 0.68f), hurt); hat = hair; }
             float armSwing = m.hired ? (float) Math.sin(t * 6f) * 0.4f : walk * 0.35f;
             ml(cam, wx, wy, wz, yaw, -0.14f, 0.78f, 0f, walk, 0.78f, 0.20f, 0.24f, robe);
             ml(cam, wx, wy, wz, yaw, 0.14f, 0.78f, 0f, -walk, 0.78f, 0.20f, 0.24f, robe);
@@ -1295,13 +1314,13 @@ public class InkRenderer implements Disposable {
             } else if (m.type == Mob.MERCHANT) {
                 mb(cam, wx, wy, wz, yaw, 0f, 2.00f, 0f, 0.50f, 0.08f, 0.48f, hat);
                 mb(cam, wx, wy, wz, yaw, 0f, 2.10f, 0f, 0.30f, 0.16f, 0.30f, hat);
-                mb(cam, wx, wy, wz, yaw, 0f, 2.06f, -0.14f, 0.08f, 0.08f, 0.04f, new float[]{0.94f, 0.77f, 0.34f});
+                mb(cam, wx, wy, wz, yaw, 0f, 2.06f, -0.14f, 0.08f, 0.08f, 0.04f, rgb(0.94f, 0.77f, 0.34f));
             } else {
                 mb(cam, wx, wy, wz, yaw, 0f, 2.00f, 0.04f, 0.40f, 0.10f, 0.38f, hat);
                 mb(cam, wx, wy, wz, yaw, 0f, 2.10f, 0.11f, 0.18f, 0.14f, 0.18f, hat);
             }
             if (m.type == Mob.WORKER && m.hired) {
-                mb(cam, wx, wy, wz, yaw, 0.18f, 1.34f, -0.17f, 0.10f, 0.10f, 0.04f, new float[]{0.96f, 0.82f, 0.36f});
+                mb(cam, wx, wy, wz, yaw, 0.18f, 1.34f, -0.17f, 0.10f, 0.10f, 0.04f, rgb(0.96f, 0.82f, 0.36f));
             }
         }
         mobScale = 1f;

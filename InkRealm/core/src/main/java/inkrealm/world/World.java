@@ -91,8 +91,29 @@ public class World implements Disposable {
         offsets = list.toArray(new int[0][]);
     }
 
-    public Chunk getChunk(int cx, int cz) { return chunks.get(key(cx, cz)); }
-    public Chunk getChunkAt(int x, int z) { return chunks.get(key(x >> 4, z >> 4)); }
+    /**
+     * 1.9.5 性能：主线程高频方块访问的 64 槽直接映射区块缓存，避免 ConcurrentHashMap<Long,...> 每次查询都装箱 Long。
+     * 只缓存非空区块；区块卸载时清空缓存，保证不会持有过期区块。生成线程新发布的区块会自动在下次未命中时装入。
+     */
+    private static final int CHUNK_CACHE_MASK = 63;
+    private final long[] chunkCacheKeys = new long[CHUNK_CACHE_MASK + 1];
+    private final Chunk[] chunkCacheVals = new Chunk[CHUNK_CACHE_MASK + 1];
+
+    public Chunk getChunk(int cx, int cz) {
+        int slot = ((cx * 73856093) ^ (cz * 19349663)) & CHUNK_CACHE_MASK;
+        long k = key(cx, cz);
+        Chunk c = chunkCacheVals[slot];
+        if (c != null && chunkCacheKeys[slot] == k) return c;
+        c = chunks.get(k);
+        if (c != null) { chunkCacheKeys[slot] = k; chunkCacheVals[slot] = c; }
+        return c;
+    }
+
+    public void clearChunkCache() {
+        for (int i = 0; i < chunkCacheVals.length; i++) chunkCacheVals[i] = null;
+    }
+
+    public Chunk getChunkAt(int x, int z) { return getChunk(x >> 4, z >> 4); }
 
     public int getBlock(int x, int y, int z) {
         if (y < Chunk.MIN_Y || y >= Chunk.MAX_Y) return 0;
@@ -105,17 +126,44 @@ public class World implements Disposable {
     public boolean isWaterAt(int x, int y, int z) { return Blocks.isLiquid(getBlock(x, y, z)); }
 
     /** Main-thread block edit; records the change for saves/network. */
+    /** 1.9.5 性能：记录已编辑区域内的电路方块数量，没有电路时完全跳过每 0.2 秒一次的电路求解。 */
+    private int circuitBlockCount = -1;
+
+    public static boolean isCircuitBlockId(int id) {
+        return id == Blocks.COPPER_WIRE || id == Blocks.CIRCUIT_BOARD || id == Blocks.MICROCHIP || id == Blocks.BLADE_SWITCH
+                || id == Blocks.BLADE_SWITCH_ON || id == Blocks.SIGNAL_LAMP || id == Blocks.SIGNAL_LAMP_ON || id == Blocks.PRESSURE_PLATE
+                || id == Blocks.BATTERY || id == Blocks.SOLAR_PANEL || id == Blocks.WATER_WHEEL || id == Blocks.HAND_CRANK
+                || id == Blocks.PISTON || id == Blocks.EMITTER || id == Blocks.DELAY_BLOCK || id == Blocks.INFRARED || id == Blocks.THRESHOLD
+                || id == Blocks.ELECTRIC_MOTOR;
+    }
+
+    public boolean hasCircuitBlocks() {
+        if (circuitBlockCount < 0) {
+            int n = 0;
+            for (Integer v : edits.values()) if (v != null && isCircuitBlockId(v.intValue())) n++;
+            circuitBlockCount = n;
+        }
+        return circuitBlockCount > 0;
+    }
+
     public boolean setBlock(int x, int y, int z, int id, boolean record) {
         if (y < Chunk.MIN_Y || y >= Chunk.MAX_Y) return false;
         if (record) edits.put(posKey(x, y, z), id);
         Chunk c = getChunkAt(x, z);
         if (c == null) return false;
         int lx = x & 15, lz = z & 15;
+        int oldId;
         synchronized (c) {
-            if (c.get(lx, y, lz) == id) return false;
+            oldId = c.get(lx, y, lz);
+            if (oldId == id) return false;
             c.set(lx, y, lz, id);
             c.version++;
             c.meshDirty = true;
+        }
+        if (isLightBlock(oldId) || isLightBlock(id)) c.rebuildLightIndex();
+        if (circuitBlockCount >= 0) {
+            boolean oc = isCircuitBlockId(oldId), nc = isCircuitBlockId(id);
+            if (oc != nc) circuitBlockCount = Math.max(0, circuitBlockCount + (nc ? 1 : -1));
         }
         if (lx == 0) markDirty(c.cx - 1, c.cz);
         if (lx == 15) markDirty(c.cx + 1, c.cz);
@@ -125,6 +173,12 @@ public class World implements Disposable {
     }
 
     public void applyEdit(int x, int y, int z, int id) { setBlock(x, y, z, id, true); }
+
+    private static boolean isLightBlock(int id) {
+        if (id <= 0) return false;
+        BlockDef d = Blocks.def(id);
+        return d != null && d.luminance > 0.5f;
+    }
 
     public void setTimeFromServer(float t) {
         if (!Float.isNaN(t)) { timeOfDay = ((t % 1f) + 1f) % 1f; dayCount = (int) (t); }
@@ -154,6 +208,7 @@ public class World implements Disposable {
                                 if (py >= Chunk.MIN_Y && py < Chunk.MAX_Y) c.set(px & 15, py, pz & 15, e.getValue());
                             }
                         }
+                        c.rebuildLightIndex();
                         c.version = 1;
                         c.meshDirty = true;
                         chunks.put(k, c);
@@ -300,14 +355,18 @@ public class World implements Disposable {
         if (pcx != lastCx || pcz != lastCz) {
             lastCx = pcx; lastCz = pcz;
             int limit = radius + 3;
+            boolean cleared = false;
             for (java.util.Map.Entry<Long, Chunk> e : chunks.entrySet()) {
                 Chunk c = e.getValue();
                 if (Math.abs(c.cx - pcx) > limit || Math.abs(c.cz - pcz) > limit) {
                     chunks.remove(e.getKey(), c);
+                    cleared = true;
                     disposeChunkMesh(c);
                 }
             }
+            if (cleared) clearChunkCache();
         }
+        if (disposed) clearChunkCache();
     }
 
     private void disposeChunkMesh(Chunk c) {
@@ -437,6 +496,7 @@ public class World implements Disposable {
      */
     public void recomputeCircuit(final float px, final float py, final float pz, float delta) {
         if (disposed) return;
+        if (!hasCircuitBlocks()) return;
         if (delta <= 0f || delta > 1f) delta = 0.2f;
         final java.util.HashMap<Long, Integer> sig = new java.util.HashMap<Long, Integer>();
         final java.util.PriorityQueue<long[]> pq = new java.util.PriorityQueue<long[]>(64, new java.util.Comparator<long[]>() {
@@ -721,6 +781,7 @@ public class World implements Disposable {
             for (Chunk c : chunks.values()) disposeChunkMesh(c);
         }
         chunks.clear();
+        clearChunkCache();
         meshResults.clear();
         newlyGenerated.clear();
     }

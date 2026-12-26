@@ -1,22 +1,15 @@
 {
-  "version": "1.9.4",
-  "build": 202,
-  "title": "1.9.4 匠艺新生 · 立体手持 / 挖掘交互 / 弓与箭矢",
+  "version": "1.9.5",
+  "build": 203,
+  "title": "1.9.5 流畅山河 · 零分配渲染 / 光源索引 / 智能绕障",
   "releasedAt": "2026-12-26",
   "notes": [
-    "生物行走全面修复：修正模型朝向 180° 反置，所有生物不再倒着走；移动时按转向速度平滑转头，站立时也会缓缓看向附近的玩家",
-    "武器等级伤害差异化：木/石/铁/金/银/钻石/绿宝石/钨金及青铜/玄铁/寒铁/陨铁武器各有独立伤害，斧攻速较慢、剑最快，工具本身也有对应伤害",
-    "剑横扫目标取消上限：前方扇形范围内的所有生物都会被横扫（伤害 68% 并击退），剑伤害越高横扫半径越大",
-    "火把真 3D 立体化升级（世界放置与手持均加粗为石座/木柄/铁箍/火盆/多瓣火焰）；新增移动光源，手持火把/灯笼行走时周围始终被照亮",
-    "光照重做：不再靠近才突然变亮，光源亮度与半径大幅提升、平滑过渡，多光源均匀参与着色（桌面最多 9 个、手机 3 个）",
-    "按 Minecraft Java 版新增挖掘机制：方块有硬度与工具速度，按住左键/长按屏幕持续挖掘并显示进度条，不同工具速度不同、等级不足不掉落；新增挖掘、拾取、挥剑、射箭等音效",
-    "新增弓与箭矢：电脑右键按住蓄力、松开射箭，手机选中弓后点击/长按发射；箭矢受重力下坠、可命中并击退生物、撞上方块碎裂",
-    "安卓触屏交互：手指点哪里就选中哪里，轻点放置、长按持续破坏；落点没有方块时不再跳回准星目标，同时支持触屏瞄准射箭",
-    "操作：电脑端默认关闭 Y 轴反转（手机保持默认开启），可在设置中单独调整",
-    "新增自定义资源包与光影包：用户目录/InkRealm/packs/{resourcepacks,shaderpacks}，首次运行自动生成「青翠草木」资源包与「水墨柔光」「冷月清辉」光影包，设置里实时切换",
-    "好友与聊天优化：好友面板定时自动刷新、在线优先排序并显示在线人数；好友与私信支持一键「私信 / 回复」，新增 /r 快捷回复、聊天时间戳与自动换行",
-    "安卓自动更新改走国内镜像（gh-proxy.com / ghproxy.net 依次回退），解决国内下载慢或失败的问题；安卓端继续收紧光源扫描与渲染开销",
-    "启动即播放古筝/琵琶/扬琴/钢琴国风背景音乐（含高潮段），并补充挖掘、拾取、点击、开关、射箭等完整音效",
+    "光源系统性能重做：每个区块维护稀疏光源索引，照明只读取火把/灯笼/萤石等发光方块，不再反复扫描数百万格；电脑与手机同时受益，灯具多也不会掉帧",
+    "零分配渲染优化：生物、村民、远程玩家渲染不再每帧 new 颜色数组；HUD 准星、快捷栏、血条、体温等所有 new Color 改用复用颜色池，大幅降低安卓 GC 卡顿",
+    "区块查询加速：主线程加入 64 槽区块缓存，避免每次查询区块都创建 Long 对象；水体排序去除每帧临时数组分配",
+    "AI 绕障增强：生物撞到树木/墙角时会沿空闲一侧滑行绕开，不再原地卡住；配合此前的平滑自动转头，跟随与游荡更自然",
+    "电路性能：没有任何电路方块时完全跳过每 0.2 秒的电路求解与实体数组分配，普通存档更省电更流畅",
+    "修复切换资源包时基准图集 Pixmap 未释放导致的内存泄漏",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -25,64 +18,64 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "b22f38d5afb3c92c96ec1a61a7e57680459984000bc8903925eafaf664243bee",
-      "size": 476807,
+      "sha256": "f6d84cc782a4248035a1514efa3cedae886e197dd20121c826fd723a68ce19f7",
+      "size": 476808,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "3bfc4a962ffb797bf21dafdbb4fc46b1818b3cda9e9052abf145af8372bb472e",
+      "sha256": "40d503997bf0943fd24ac3410166c855994538936e48c4ac6f85271c9d70bd70",
       "size": 8195001,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "eff469c115346489b3275726e5cbb8471fef4df86c933a99743d33b0e6e63d93",
+      "sha256": "751d1a6e2d673174c75cd54d2d73ec950af687ecd115a72325c32dc01db17801",
       "size": 32978,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.9.4.jar",
-      "url": "files/lib/inkrealm-core-1.9.4.jar",
-      "sha256": "1ae7e252d3331b3cd92d5bb325f59d95b32c87ea4604230c6340e452272a6344",
-      "size": 13498149,
+      "path": "lib/inkrealm-core-1.9.5.jar",
+      "url": "files/lib/inkrealm-core-1.9.5.jar",
+      "sha256": "cad04c2e3cfd1d725d65ed6ce43399c35577d95f08e91787ac3337910a725848",
+      "size": 13499916,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "c9f2aa882d27e52c2fd6ebfbe9d0e26b4e9d4e76cf0b1eff2bf58ecc20314ebf",
+      "sha256": "e99348a3871a14d36a094015fab2c5c6ee95511a4c240f6707f55e4929194e4a",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "6d4a8ff99ebeb4e3e42be4f9eee2f9ec98c2aebb9b68518ae535f12ab7339873",
+      "sha256": "ba04ab512462abaffffbe0fd0892bf190f9a8f4e0e14e9a85b415c80d5630b59",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "4e0a59fc9ecc4b2ea7915e9936f685e62c3f5c624ac5e5dcb06ed38fd85a1984",
-      "size": 2603,
+      "sha256": "8d87e832b8aad1b49dbe13908bf9fcbd7eeafa9c885e392821f06531d99dfa03",
+      "size": 3058,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "aa96d6afb33c493d8c5ca42f97543e4015241ec6a8d4986f42ea10a04915e9fe",
-      "size": 145,
+      "sha256": "ea5fa14a190808b5ef4835844c9ea7802bc8c64e16fac8d02051fe7f23d21afa",
+      "size": 138,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "126587b99ca7a688d182abdd664992e66a12255cc69dc54a7e5d2c1fcfad798e",
-      "size": 268,
+      "sha256": "767dc9c686b80906bdf46a57da751beaa5eaccfaca265211a26ad573aced488c",
+      "size": 237,
       "hot": true
     }
   ]

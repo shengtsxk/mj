@@ -29,6 +29,39 @@ public class Chunk {
     public int uploadedVersion = -1;
     public boolean meshDirty = true;
 
+    /**
+     * 1.9.5 性能：区块内发光方块（火把/灯笼/萤石等）的稀疏索引，渲染时只遍历这些条目而不再扫描整块 16×428×16。
+     * 每条 long = (yRel << 24) | (lz << 20) | (lx << 16) | blockId；整体替换保证渲染线程读取一致。
+     */
+    public static final long[] NO_LIGHTS = new long[0];
+    public volatile long[] lights = NO_LIGHTS;
+
+    /** 重建本区块的发光方块索引（在区块生成完成或方块编辑后调用）。 */
+    public void rebuildLightIndex() {
+        int n = 0;
+        long[] tmp = new long[24];
+        final short[] b = blocks;
+        for (int yRel = 0; yRel < SY; yRel++) {
+            int base = yRel * 256;
+            for (int c = 0; c < 256; c++) {
+                int id = b[base + c] & 0xFFFF;
+                if (id == 0) continue;
+                BlockDef def = Blocks.def(id);
+                if (def == null || def.luminance <= 0.5f) continue;
+                if (n == tmp.length) {
+                    long[] bigger = new long[tmp.length * 2];
+                    System.arraycopy(tmp, 0, bigger, 0, n);
+                    tmp = bigger;
+                }
+                tmp[n++] = ((long) yRel << 24) | ((long) (c >> 4) << 20) | ((long) (c & 15) << 16) | (id & 0xFFFFL);
+            }
+        }
+        if (n == 0) { lights = NO_LIGHTS; return; }
+        long[] out = new long[n];
+        System.arraycopy(tmp, 0, out, 0, n);
+        lights = out;
+    }
+
     public Chunk(int cx, int cz) { this.cx = cx; this.cz = cz; }
 
     /** Index into the chunk array for an absolute world y. */

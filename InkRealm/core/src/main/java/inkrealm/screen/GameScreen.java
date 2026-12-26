@@ -119,6 +119,16 @@ public class GameScreen extends InkScreen {
     // 1.9.0 平滑视角：触屏/鼠标转动先写入目标角度，镜头按帧指数追随，消除移动时的抖动
     private float viewYaw = 0f, viewPitch = 0f; private boolean viewInit = false;
     private final Vector3 hudProj = new Vector3();
+    // 1.9.5 Android 性能：HUD 每帧上百次颜色临时对象全部改用 1024 槽环形 Color 池，消除每帧 ~60 次 Color 分配。
+    private static final Color[] HUD_COL_RING = new Color[2048];
+    static { for (int i = 0; i < HUD_COL_RING.length; i++) HUD_COL_RING[i] = new Color(); }
+    private int hudColIdx = 0;
+    private Color col(float r, float g, float b, float a) {
+        Color c = HUD_COL_RING[hudColIdx];
+        hudColIdx = (hudColIdx + 1) & 2047;
+        c.set(r, g, b, a);
+        return c;
+    }
 
     // ---- network / social / voice
     private final Map<String, RemotePlayer> remotes = new HashMap<String, RemotePlayer>();
@@ -1408,7 +1418,6 @@ public class GameScreen extends InkScreen {
         touchAimActive = mobile && (touch.breaking || touch.aimTap || touch.placing);
         if (touchAimActive) {
             hit = rayFromStage(touch.aimX, touch.aimY, reach);
-            if (hit != null) tapDirX = tapDirX; // direction already stored by rayFromStage
         }
         breakCD -= delta; placeCD -= delta; playerAttackCD -= delta;
         if (hurtFlash > 0f) hurtFlash -= delta;
@@ -2250,6 +2259,7 @@ public class GameScreen extends InkScreen {
         // ---------- HUD & overlays drawn with the stage batch
         Batch b = stage.getBatch();
         float W = viewport.getWorldWidth(), H = viewport.getWorldHeight();
+        hudColIdx = 0;
         b.begin();
         b.setProjectionMatrix(stage.getCamera().combined);
 
@@ -2290,7 +2300,7 @@ public class GameScreen extends InkScreen {
         drawVoiceIndicator(b, W, H);
         drawToasts(b, W, H);
         if (saveShowTimer > 0f && overlay == 0) {
-            drawPill(b, "墨迹已干 · 进度已自动落款", W / 2f, 104f, new Color(0.30f, 0.44f, 0.39f, 0.80f));
+            drawPill(b, "墨迹已干 · 进度已自动落款", W / 2f, 104f, col(0.30f, 0.44f, 0.39f, 0.80f));
         }
         b.setColor(1f, 1f, 1f, 1f);
         b.end();
@@ -2324,25 +2334,25 @@ public class GameScreen extends InkScreen {
 
     private void drawVitals(Batch b, float W, float H) {
         float bw = 440f, bh = 58f, bx = W / 2f - bw / 2f, by = TouchControls.HOTBAR_Y + 68f;
-        InkUI.fillRound(b, 12f, bx, by, bw, bh, new Color(0.05f, 0.065f, 0.07f, 0.64f), 1f);
+        InkUI.fillRound(b, 12f, bx, by, bw, bh, col(0.05f, 0.065f, 0.07f, 0.64f), 1f);
         // --- health row (upper)
         float ratio = MathUtils.clamp(playerHp / 100f, 0f, 1f);
-        Color hpCol = ratio > 0.5f ? new Color(0.66f, 0.82f, 0.62f, 0.95f) : (ratio > 0.25f ? new Color(0.93f, 0.74f, 0.36f, 0.95f) : new Color(0.88f, 0.34f, 0.28f, 0.95f));
+        Color hpCol = ratio > 0.5f ? col(0.66f, 0.82f, 0.62f, 0.95f) : (ratio > 0.25f ? col(0.93f, 0.74f, 0.36f, 0.95f) : col(0.88f, 0.34f, 0.28f, 0.95f));
         InkUI.fillRound(b, 7f, bx + 6f, by + 32f, (bw - 12f) * ratio, 20f, hpCol, 1f);
         String txt = "生命 " + (int) Math.ceil(playerHp) + " / 100    护甲 " + armorTotal();
         boolean shield = false;
         for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
         if (shield) txt += " · 持盾";
-        InkUI.drawText(b, Assets.body(15), txt, bx + bw / 2f, by + 42f, new Color(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
+        InkUI.drawText(b, Assets.body(15), txt, bx + bw / 2f, by + 42f, col(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
         // --- body-temperature row (lower)
         float tr = MathUtils.clamp(bodyWarmth / 100f, 0f, 1f);
         Color tc;
-        if (bodyWarmth < 18f) tc = new Color(0.44f, 0.66f, 0.96f, 0.96f);
-        else if (bodyWarmth < 34f) tc = new Color(0.50f, 0.78f, 0.90f, 0.92f);
-        else if (bodyWarmth > 82f) tc = new Color(0.96f, 0.40f, 0.24f, 0.96f);
-        else if (bodyWarmth > 66f) tc = new Color(0.96f, 0.68f, 0.32f, 0.92f);
-        else tc = new Color(0.58f, 0.80f, 0.64f, 0.92f);
-        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, bw - 20f, 12f, new Color(0.12f, 0.15f, 0.17f, 0.80f), 1f);
+        if (bodyWarmth < 18f) tc = col(0.44f, 0.66f, 0.96f, 0.96f);
+        else if (bodyWarmth < 34f) tc = col(0.50f, 0.78f, 0.90f, 0.92f);
+        else if (bodyWarmth > 82f) tc = col(0.96f, 0.40f, 0.24f, 0.96f);
+        else if (bodyWarmth > 66f) tc = col(0.96f, 0.68f, 0.32f, 0.92f);
+        else tc = col(0.58f, 0.80f, 0.64f, 0.92f);
+        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, bw - 20f, 12f, col(0.12f, 0.15f, 0.17f, 0.80f), 1f);
         InkUI.fillRound(b, 5f, bx + 10f, by + 9f, Math.max(4f, (bw - 20f) * tr), 12f, tc, 1f);
         // markers for comfort zone
         b.setColor(0.95f, 0.92f, 0.82f, 0.40f);
@@ -2351,8 +2361,8 @@ public class GameScreen extends InkScreen {
         b.setColor(1f, 1f, 1f, 1f);
         String tlabel = String.format(java.util.Locale.US, "体温 %.1f°C · %s", tempBodyC, weatherHint);
         float tw = InkUI.textWidth(Assets.body(13), tlabel);
-        InkUI.fillRound(b, 7f, bx + bw / 2f - tw / 2f - 9f, by + 6.5f, tw + 18f, 16f, new Color(0.04f, 0.05f, 0.055f, 0.90f), 1f);
-        InkUI.drawText(b, Assets.body(13), tlabel, bx + bw / 2f, by + 15f, new Color(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
+        InkUI.fillRound(b, 7f, bx + bw / 2f - tw / 2f - 9f, by + 6.5f, tw + 18f, 16f, col(0.04f, 0.05f, 0.055f, 0.90f), 1f);
+        InkUI.drawText(b, Assets.body(13), tlabel, bx + bw / 2f, by + 15f, col(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
     }
 
     /** Ink-brush slash arc drawn across the screen while a weapon swing is in flight. */
@@ -2406,6 +2416,7 @@ public class GameScreen extends InkScreen {
         circuitAccum += delta;
         if (circuitTimer <= 0f) {
             circuitTimer = 0.2f;
+            if (!world.hasCircuitBlocks()) { circuitAccum = 0f; return; }
             float solveDelta = delta <= 0f ? 0.2f : Math.max(0.05f, Math.min(0.5f, circuitAccum));
             circuitAccum = 0f;
             java.util.ArrayList<float[]> ents = new java.util.ArrayList<float[]>();
@@ -2730,19 +2741,19 @@ public class GameScreen extends InkScreen {
         int blkL = inkrealm.world.Light.block(world, tx, ty, tz);
         int lv = Math.max(skyL, blkL);
         float w = 292f, h = 204f, x = W - w - 18f, y = H * 0.34f;
-        InkUI.fillRound(b, 14f, x, y, w, h, new Color(0.045f, 0.06f, 0.065f, 0.76f), 1f);
-        InkUI.fillRound(b, 4f, x + 14f, y + h - 38f, 6f, 22f, new Color(0.91f, 0.80f, 0.56f, 0.95f), 1f);
-        InkUI.drawText(b, Assets.t24, "光 照 强 度", x + 28f, y + h - 27f, new Color(0.97f, 0.94f, 0.87f, 0.97f), 1f, Align.left);
-        InkUI.drawText(b, Assets.body(14), (looking ? "注视方块  " : "立足之处  ") + tx + ", " + ty + ", " + tz, x + 16f, y + h - 62f, new Color(0.78f, 0.82f, 0.80f, 0.92f), 1f, Align.left);
-        InkUI.drawText(b, Assets.body(16), "天空光   " + skyL + " / 15", x + 16f, y + h - 92f, new Color(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
-        InkUI.drawText(b, Assets.body(16), "方块光   " + blkL + " / 15", x + 16f, y + h - 118f, new Color(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
+        InkUI.fillRound(b, 14f, x, y, w, h, col(0.045f, 0.06f, 0.065f, 0.76f), 1f);
+        InkUI.fillRound(b, 4f, x + 14f, y + h - 38f, 6f, 22f, col(0.91f, 0.80f, 0.56f, 0.95f), 1f);
+        InkUI.drawText(b, Assets.t24, "光 照 强 度", x + 28f, y + h - 27f, col(0.97f, 0.94f, 0.87f, 0.97f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(14), (looking ? "注视方块  " : "立足之处  ") + tx + ", " + ty + ", " + tz, x + 16f, y + h - 62f, col(0.78f, 0.82f, 0.80f, 0.92f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(16), "天空光   " + skyL + " / 15", x + 16f, y + h - 92f, col(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(16), "方块光   " + blkL + " / 15", x + 16f, y + h - 118f, col(0.95f, 0.88f, 0.62f, 0.96f), 1f, Align.left);
         InkUI.drawText(b, Assets.body(16), "综合光   " + lv + " / 15  " + (lv >= 6 ? "· 作物可生长" : "· 作物停滞"), x + 16f, y + h - 144f,
-                lv >= 6 ? new Color(0.74f, 0.92f, 0.72f, 0.98f) : new Color(0.96f, 0.66f, 0.56f, 0.98f), 1f, Align.left);
+                lv >= 6 ? col(0.74f, 0.92f, 0.72f, 0.98f) : col(0.96f, 0.66f, 0.56f, 0.98f), 1f, Align.left);
         float bx = x + 16f, by = y + 40f, bw = w - 32f, bh = 10f;
-        InkUI.fillRound(b, 4f, bx, by, bw, bh, new Color(1f, 1f, 1f, 0.14f), 1f);
-        InkUI.fillRound(b, 4f, bx, by, bw * MathUtils.clamp(lv / 15f, 0f, 1f), bh, new Color(0.94f, 0.82f, 0.52f, 0.95f), 1f);
-        InkUI.fillRound(b, 2f, bx + bw * 6f / 15f - 1f, by - 3f, 2f, bh + 6f, new Color(1f, 1f, 1f, 0.72f), 1f);
-        InkUI.drawText(b, Assets.body(12), "L 键关闭 · 白线为作物所需最低光照 6", x + 16f, y + 14f, new Color(0.72f, 0.76f, 0.74f, 0.82f), 1f, Align.left);
+        InkUI.fillRound(b, 4f, bx, by, bw, bh, col(1f, 1f, 1f, 0.14f), 1f);
+        InkUI.fillRound(b, 4f, bx, by, bw * MathUtils.clamp(lv / 15f, 0f, 1f), bh, col(0.94f, 0.82f, 0.52f, 0.95f), 1f);
+        InkUI.fillRound(b, 2f, bx + bw * 6f / 15f - 1f, by - 3f, 2f, bh + 6f, col(1f, 1f, 1f, 0.72f), 1f);
+        InkUI.drawText(b, Assets.body(12), "L 键关闭 · 白线为作物所需最低光照 6", x + 16f, y + 14f, col(0.72f, 0.76f, 0.74f, 0.82f), 1f, Align.left);
     }
 
     private void maybeSpawnMob(float delta) {
@@ -3161,9 +3172,22 @@ public class GameScreen extends InkScreen {
                     }
                 }
             }
-            m.tx = m.x; m.tz = m.z;
-            m.wanderTimer = 0.3f + (float) Math.random() * 0.8f;
-            return;
+            // 1.9.5 AI: 撞到树干/墙角时沿空闲的一侧滑行绕开，不再原地发呆（工人跟随与动物游荡更顺畅）
+            int cx = (int) Math.floor(m.x), cz = (int) Math.floor(m.z);
+            boolean xFree = !Blocks.isSolid(world.getBlock(fx, wallY, cz)) && !Blocks.isSolid(world.getBlock(fx, wallY + 1, cz));
+            boolean zFree = !Blocks.isSolid(world.getBlock(cx, wallY, fz)) && !Blocks.isSolid(world.getBlock(cx, wallY + 1, fz));
+            if (xFree && zFree) {
+                if (Math.abs(vx) >= Math.abs(vz)) nz = m.z; else nx = m.x;
+            } else if (xFree) {
+                nz = m.z;
+            } else if (zFree) {
+                nx = m.x;
+            } else {
+                m.tx = m.x; m.tz = m.z;
+                m.wanderTimer = 0.3f + (float) Math.random() * 0.8f;
+                return;
+            }
+            fx = (int) Math.floor(nx); fz = (int) Math.floor(nz);
         }
         // find the highest solid surface under the destination (up to 1.5 blocks above feet)
         int top = (int) Math.floor(m.y + 1.5f);
@@ -3189,7 +3213,7 @@ public class GameScreen extends InkScreen {
     private void drawCrosshair(Batch b, float W, float H) {
         float cx = W / 2f, cy = H / 2f;
         boolean onBlock = hit != null;
-        Color c = onBlock ? new Color(0.96f, 0.86f, 0.64f, 0.95f) : new Color(0.98f, 0.95f, 0.88f, 0.88f);
+        Color c = onBlock ? col(0.96f, 0.86f, 0.64f, 0.95f) : col(0.98f, 0.95f, 0.88f, 0.88f);
         float s = onBlock ? 6f : 5f, t = 2f;
         b.setColor(0.05f, 0.06f, 0.06f, 0.55f);
         b.draw(InkUI.whiteRegion, cx - s - 1f, cy - t / 2f - 1f, s * 2f + 2f, t + 2f);
@@ -3214,15 +3238,15 @@ public class GameScreen extends InkScreen {
         float slot = TouchControls.SLOT, gap = TouchControls.GAP, y0 = TouchControls.HOTBAR_Y;
         float hx = TouchControls.hotbarX(W);
         // selected slot indicator & name
-        InkUI.fillRound(b, 14f, hx - 10f, y0 - 8f, TouchControls.HOTBAR_TOTAL + 20f, slot + 24f, new Color(0.04f, 0.055f, 0.06f, 0.42f), 1f);
+        InkUI.fillRound(b, 14f, hx - 10f, y0 - 8f, TouchControls.HOTBAR_TOTAL + 20f, slot + 24f, col(0.04f, 0.055f, 0.06f, 0.42f), 1f);
         for (int i = 0; i < 9; i++) {
             boolean sel = i == selected;
             float sx = hx + i * (slot + gap);
             float sy = y0 + (sel ? 5f : 0f);
             if (sel) {
-                InkUI.fillRound(b, 12f, sx - 3f, sy - 3f, slot + 6f, slot + 6f, new Color(0.95f, 0.86f, 0.64f, 0.95f), 1f);
+                InkUI.fillRound(b, 12f, sx - 3f, sy - 3f, slot + 6f, slot + 6f, col(0.95f, 0.86f, 0.64f, 0.95f), 1f);
             }
-            InkUI.fillRound(b, 10f, sx, sy, slot, slot, new Color(0.065f, 0.085f, 0.09f, sel ? 0.78f : 0.56f), 1f);
+            InkUI.fillRound(b, 10f, sx, sy, slot, slot, col(0.065f, 0.085f, 0.09f, sel ? 0.78f : 0.56f), 1f);
             int id = hotbar[i];
             if (id != Blocks.AIR) {
                 BlockDef def = Blocks.def(id);
@@ -3233,10 +3257,10 @@ public class GameScreen extends InkScreen {
                     b.setColor(1f, 1f, 1f, 1f);
                 }
             }
-            InkUI.drawText(b, Assets.body(14), "" + (i + 1), sx + 7f, sy + slot - 11f, new Color(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(14), "" + (i + 1), sx + 7f, sy + slot - 11f, col(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
             if (!creative && id != Blocks.AIR) {
                 int c = counts[i];
-                InkUI.drawText(b, Assets.body(14), "" + Math.max(0, c), sx + slot - 7f, sy + 11f, c > 0 ? new Color(0.98f, 0.94f, 0.84f, 0.95f) : new Color(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
+                InkUI.drawText(b, Assets.body(14), "" + Math.max(0, c), sx + slot - 7f, sy + 11f, c > 0 ? col(0.98f, 0.94f, 0.84f, 0.95f) : col(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
             }
         }
         int selId = hotbar[selected];
@@ -3244,11 +3268,11 @@ public class GameScreen extends InkScreen {
         if (nameAlpha > 0f && selId != Blocks.AIR) {
             BlockDef d = Blocks.def(selId);
             String nm = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
-            drawPillAlpha(b, nm, W / 2f, y0 + slot + 34f, new Color(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
+            drawPillAlpha(b, nm, W / 2f, y0 + slot + 34f, col(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
         }
         // survival hint for hand when empty
         if (selId == Blocks.AIR) {
-            InkUI.drawText(b, Assets.body(14), "空手 · 按 E 打开方块图鉴", W / 2f, y0 + slot + 22f, new Color(0.94f, 0.90f, 0.82f, 0.75f), 1f, Align.center);
+            InkUI.drawText(b, Assets.body(14), "空手 · 按 E 打开方块图鉴", W / 2f, y0 + slot + 22f, col(0.94f, 0.90f, 0.82f, 0.75f), 1f, Align.center);
         }
     }
 
@@ -3278,14 +3302,14 @@ public class GameScreen extends InkScreen {
             if (m.aggro) alpha = Math.min(1f, alpha + 0.25f);
             float ratio = MathUtils.clamp(m.hp / Math.max(1f, m.maxHp), 0f, 1f);
             float bw = 86f, bh = 9f;
-            InkUI.fillRound(b, 6f, wx - bw / 2f - 2.5f, wy - 2.5f, bw + 5f, bh + 5f, new Color(0.035f, 0.05f, 0.055f, 0.72f), alpha);
-            Color hpCol = ratio > 0.6f ? new Color(0.62f, 0.84f, 0.60f, 1f)
-                    : (ratio > 0.3f ? new Color(0.93f, 0.73f, 0.38f, 1f) : new Color(0.90f, 0.38f, 0.31f, 1f));
+            InkUI.fillRound(b, 6f, wx - bw / 2f - 2.5f, wy - 2.5f, bw + 5f, bh + 5f, col(0.035f, 0.05f, 0.055f, 0.72f), alpha);
+            Color hpCol = ratio > 0.6f ? col(0.62f, 0.84f, 0.60f, 1f)
+                    : (ratio > 0.3f ? col(0.93f, 0.73f, 0.38f, 1f) : col(0.90f, 0.38f, 0.31f, 1f));
             if (ratio > 0.015f) InkUI.fillRound(b, 4f, wx - bw / 2f, wy, Math.max(4f, bw * ratio), bh, hpCol, alpha);
             String label = m.name() + "  " + (int) Math.ceil(m.hp) + "/" + (int) m.maxHp + (m.aggro ? "  · 攻击" : "");
             float tw = InkUI.textWidth(Assets.body(14), label);
-            InkUI.fillRound(b, 9f, wx - tw / 2f - 9f, wy + bh + 5f, tw + 18f, 22f, new Color(0.035f, 0.05f, 0.055f, 0.64f), alpha);
-            InkUI.drawText(b, Assets.body(14), label, wx, wy + bh + 16f, new Color(0.98f, 0.95f, 0.88f, 1f), alpha, Align.center);
+            InkUI.fillRound(b, 9f, wx - tw / 2f - 9f, wy + bh + 5f, tw + 18f, 22f, col(0.035f, 0.05f, 0.055f, 0.64f), alpha);
+            InkUI.drawText(b, Assets.body(14), label, wx, wy + bh + 16f, col(0.98f, 0.95f, 0.88f, 1f), alpha, Align.center);
         }
     }
 
@@ -3322,9 +3346,9 @@ public class GameScreen extends InkScreen {
                 + String.format(java.util.Locale.US, "  ·  %.1f 格", dist);
         float tw = InkUI.textWidth(Assets.body(16), label);
         float cx = W / 2f, cy = H - 72f;
-        InkUI.fillRound(b, 14f, cx - tw / 2f - 24f, cy - 17f, tw + 48f, 34f, new Color(0.045f, 0.06f, 0.065f, 0.56f), 1f);
-        InkUI.fillRound(b, 4f, cx - tw / 2f - 9f, cy - 4f, 8f, 8f, new Color(0.91f, 0.80f, 0.56f, 0.95f), 1f);
-        InkUI.drawText(b, Assets.body(16), label, cx + 4f, cy, new Color(0.97f, 0.94f, 0.87f, 0.95f), 1f, Align.center);
+        InkUI.fillRound(b, 14f, cx - tw / 2f - 24f, cy - 17f, tw + 48f, 34f, col(0.045f, 0.06f, 0.065f, 0.56f), 1f);
+        InkUI.fillRound(b, 4f, cx - tw / 2f - 9f, cy - 4f, 8f, 8f, col(0.91f, 0.80f, 0.56f, 0.95f), 1f);
+        InkUI.drawText(b, Assets.body(16), label, cx + 4f, cy, col(0.97f, 0.94f, 0.87f, 0.95f), 1f, Align.center);
 
         // ---- large / small signboards: show their carved text right under the block name
         if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
@@ -3337,9 +3361,9 @@ public class GameScreen extends InkScreen {
             float bw = Math.min(W - 80f, sw + 64f);
             float sy = cy - (big ? 76f : 58f);
             float bh = big ? 56f : 38f;
-            InkUI.fillRound(b, 14f, cx - bw / 2f, sy - bh / 2f, bw, bh, new Color(0.045f, 0.06f, 0.065f, hasText ? 0.80f : 0.54f), 1f);
-            InkUI.fillRound(b, 3f, cx - bw / 2f + 10f, sy - bh / 2f + 7f, bw - 20f, bh - 14f, new Color(0.93f, 0.88f, 0.74f, hasText ? 0.92f : 0.62f), 1f);
-            InkUI.drawText(b, f, shown, cx, sy, new Color(0.06f, 0.065f, 0.07f, hasText ? 0.96f : 0.62f), 1f, Align.center);
+            InkUI.fillRound(b, 14f, cx - bw / 2f, sy - bh / 2f, bw, bh, col(0.045f, 0.06f, 0.065f, hasText ? 0.80f : 0.54f), 1f);
+            InkUI.fillRound(b, 3f, cx - bw / 2f + 10f, sy - bh / 2f + 7f, bw - 20f, bh - 14f, col(0.93f, 0.88f, 0.74f, hasText ? 0.92f : 0.62f), 1f);
+            InkUI.drawText(b, f, shown, cx, sy, col(0.06f, 0.065f, 0.07f, hasText ? 0.96f : 0.62f), 1f, Align.center);
         }
     }
 
@@ -3376,9 +3400,9 @@ public class GameScreen extends InkScreen {
         String txt = smoothFps + " FPS";
         float tw = InkUI.textWidth(Assets.body(15), txt);
         float x = W - 16f - tw - 24f;
-        InkUI.fillRound(b, 9f, x, H - 44f, tw + 24f, 30f, new Color(0.05f, 0.065f, 0.07f, 0.46f), 1f);
-        Color c = smoothFps >= 50 ? new Color(0.82f, 0.93f, 0.82f, 0.95f)
-                : (smoothFps >= 28 ? new Color(0.98f, 0.88f, 0.60f, 0.98f) : new Color(0.98f, 0.56f, 0.46f, 1f));
+        InkUI.fillRound(b, 9f, x, H - 44f, tw + 24f, 30f, col(0.05f, 0.065f, 0.07f, 0.46f), 1f);
+        Color c = smoothFps >= 50 ? col(0.82f, 0.93f, 0.82f, 0.95f)
+                : (smoothFps >= 28 ? col(0.98f, 0.88f, 0.60f, 0.98f) : col(0.98f, 0.56f, 0.46f, 1f));
         InkUI.drawText(b, Assets.body(15), txt, x + 12f, H - 29f, c, 1f, Align.left);
     }
 
@@ -3387,14 +3411,14 @@ public class GameScreen extends InkScreen {
         float t = elapsed;
         if (!mobile) {
             String keys = "WASD 移动 · Shift 潜行 · Ctrl/R 疾跑 · 空格 跳/飞升 · E 背包 · 左键 挖/攻 · 右键 放/用 · T 聊天/指令 · F5 视角 · L 光照 · F1 调试 · Esc 菜单";
-            InkUI.drawText(b, Assets.body(13), keys, 18f, H - 60f, new Color(0.96f, 0.93f, 0.85f, 0.78f), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(13), keys, 18f, H - 60f, col(0.96f, 0.93f, 0.85f, 0.78f), 1f, Align.left);
         }
         if (t < 44f) {
             float a = MathUtils.clamp((44f - t) / 5f, 0f, 1f);
             float pw = Math.min(470f, W - 36f), ph = mobile ? 158f : 178f, px = 16f, py = H - 82f - ph;
-            InkUI.fillRound(b, 14f, px, py, pw, ph, new Color(0.045f, 0.06f, 0.065f, 0.80f * a), 1f);
-            InkUI.fillRound(b, 4f, px + 12f, py + ph - 30f, 6f, 18f, new Color(0.91f, 0.80f, 0.56f, 0.95f * a), 1f);
-            InkUI.drawText(b, Assets.t24, "新手教程 · 山河初行", px + 26f, py + ph - 24f, new Color(0.97f, 0.94f, 0.86f, a), 1f, Align.left);
+            InkUI.fillRound(b, 14f, px, py, pw, ph, col(0.045f, 0.06f, 0.065f, 0.80f * a), 1f);
+            InkUI.fillRound(b, 4f, px + 12f, py + ph - 30f, 6f, 18f, col(0.91f, 0.80f, 0.56f, 0.95f * a), 1f);
+            InkUI.drawText(b, Assets.t24, "新手教程 · 山河初行", px + 26f, py + ph - 24f, col(0.97f, 0.94f, 0.86f, a), 1f, Align.left);
             String[] tips;
             if (mobile) {
                 tips = new String[]{
@@ -3412,7 +3436,7 @@ public class GameScreen extends InkScreen {
                 };
             }
             for (int i = 0; i < tips.length; i++) {
-                InkUI.drawText(b, Assets.body(14), tips[i], px + 18f, py + ph - 58f - i * 27f, new Color(0.90f, 0.90f, 0.86f, 0.92f * a), 1f, Align.left);
+                InkUI.drawText(b, Assets.body(14), tips[i], px + 18f, py + ph - 58f - i * 27f, col(0.90f, 0.90f, 0.86f, 0.92f * a), 1f, Align.left);
             }
         }
     }
@@ -3424,8 +3448,8 @@ public class GameScreen extends InkScreen {
                 + "  ·  " + sky.moonName
                 + "  ·  " + (game.settings.rtMode == 2 ? "光追·极致" : (game.settings.rtMode == 1 ? "光追·标准" : "光追·关闭"));
         float tw = InkUI.textWidth(Assets.body(16), line);
-        InkUI.fillRound(b, 10f, 16f, H - 44f, tw + 26f, 30f, new Color(0.05f, 0.065f, 0.07f, 0.42f), 1f);
-        InkUI.drawText(b, Assets.body(16), line, 29f, H - 29f, new Color(0.95f, 0.92f, 0.85f, 0.92f), 1f, Align.left);
+        InkUI.fillRound(b, 10f, 16f, H - 44f, tw + 26f, 30f, col(0.05f, 0.065f, 0.07f, 0.42f), 1f);
+        InkUI.drawText(b, Assets.body(16), line, 29f, H - 29f, col(0.95f, 0.92f, 0.85f, 0.92f), 1f, Align.left);
     }
 
     private void drawDebug(Batch b, float W, float H) {
@@ -3448,13 +3472,13 @@ public class GameScreen extends InkScreen {
         float y = H - 62f, maxW = 0f;
         for (String l : lines) maxW = Math.max(maxW, InkUI.textWidth(Assets.body(14), l));
         float extraH = 30f;
-        InkUI.fillRound(b, 10f, 14f, y - lines.length * 23f - extraH, maxW + 26f, lines.length * 23f + extraH + 10f, new Color(0.04f, 0.055f, 0.06f, 0.58f), 1f);
+        InkUI.fillRound(b, 10f, 14f, y - lines.length * 23f - extraH, maxW + 26f, lines.length * 23f + extraH + 10f, col(0.04f, 0.055f, 0.06f, 0.58f), 1f);
         for (int i = 0; i < lines.length; i++) {
-            InkUI.drawText(b, Assets.body(14), lines[i], 27f, y - i * 23f, new Color(0.86f, 0.94f, 0.88f, 0.94f), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(14), lines[i], 27f, y - i * 23f, col(0.86f, 0.94f, 0.88f, 0.94f), 1f, Align.left);
         }
         // selected block id info
         int id = hotbar[selected];
-        InkUI.drawText(b, Assets.body(14), "手持 " + defName(id) + " (id " + id + ")", 27f, y - lines.length * 23f - 2f, new Color(0.94f, 0.86f, 0.66f, 0.9f), 1f, Align.left);
+        InkUI.drawText(b, Assets.body(14), "手持 " + defName(id) + " (id " + id + ")", 27f, y - lines.length * 23f - 2f, col(0.94f, 0.86f, 0.66f, 0.9f), 1f, Align.left);
     }
 
     private void drawChatLog(Batch b, float W, float H) {
@@ -3490,24 +3514,24 @@ public class GameScreen extends InkScreen {
             darkRect(b, 20f, y - 14f, boxW, 26f, (l.system ? 0.30f : 0.44f) * alpha);
             float x = 31f;
             if (!timeStr.isEmpty()) {
-                InkUI.drawText(b, Assets.body(14), timeStr, x, y - 1f, new Color(0.80f, 0.80f, 0.74f, 0.62f * alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(14), timeStr, x, y - 1f, col(0.80f, 0.80f, 0.74f, 0.62f * alpha), alpha, Align.left);
             }
             x += timeW;
             if (!l.system && l.from != null) {
                 float fw = InkUI.textWidth(Assets.body(19), l.from);
-                InkUI.drawText(b, Assets.body(19), l.from, x, y, l.from.startsWith("私信") ? new Color(0.98f, 0.72f, 0.56f, alpha) : new Color(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(19), l.from, x, y, l.from.startsWith("私信") ? col(0.98f, 0.72f, 0.56f, alpha) : col(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);
                 float tx = l.from.startsWith("私信") ? x + fw + 8f : x + fw + 12f;
-                InkUI.drawText(b, Assets.body(19), body, tx, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(19), body, tx, y, col(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
             } else {
-                InkUI.drawText(b, Assets.body(19), full, x, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(19), full, x, y, col(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
             }
             shown++;
         }
         if (chatOpen) {
             String tip = "Enter 发送 · Esc 取消 · /w 名字 私信 · /r 回复私信 · /help 指令 · O 好友";
-            InkUI.drawText(b, Assets.body(14), tip, 32f, 84f, new Color(0.90f, 0.88f, 0.80f, 0.70f), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(14), tip, 32f, 84f, col(0.90f, 0.88f, 0.80f, 0.70f), 1f, Align.left);
         } else if (chatVisibleTimer > 0f) {
-            InkUI.drawText(b, Assets.body(14), "Enter 聊天 · O 好友 · 按住 V 传音", 26f, baseY - 30f, new Color(0.94f, 0.91f, 0.84f, 0.45f * Math.min(1f, chatVisibleTimer)), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(14), "Enter 聊天 · O 好友 · 按住 V 传音", 26f, baseY - 30f, col(0.94f, 0.91f, 0.84f, 0.45f * Math.min(1f, chatVisibleTimer)), 1f, Align.left);
         }
     }
 
@@ -3517,17 +3541,17 @@ public class GameScreen extends InkScreen {
         if (voiceActive) {
             float p = 0.55f + 0.45f * (float) Math.sin(elapsed * 8f);
             String s = "● 正在传音…（松开 V 结束）";
-            drawPill(b, s, W / 2f, y, new Color(0.35f, 0.13f, 0.10f, 0.72f * p + 0.16f));
+            drawPill(b, s, W / 2f, y, col(0.35f, 0.13f, 0.10f, 0.72f * p + 0.16f));
         } else if (elapsed - lastVoiceTime < 1.4f) {
             float a = MathUtils.clamp((1.4f - (elapsed - lastVoiceTime)) / 0.4f, 0f, 1f);
-            drawPillAlpha(b, "♪ " + lastVoiceFrom + " 正在传音…", W / 2f, y, new Color(0.10f, 0.16f, 0.15f, 0.70f), a);
+            drawPillAlpha(b, "♪ " + lastVoiceFrom + " 正在传音…", W / 2f, y, col(0.10f, 0.16f, 0.15f, 0.70f), a);
         }
     }
 
     private void drawToasts(Batch b, float W, float H) {
         if (toastTimer > 0f && toastText != null && !toastText.isEmpty() && overlay == 0) {
             float a = MathUtils.clamp(toastTimer / 0.35f, 0f, 1f);
-            drawPillAlpha(b, toastText, W / 2f, 86f, new Color(0.06f, 0.075f, 0.08f, 0.72f), a);
+            drawPillAlpha(b, toastText, W / 2f, 86f, col(0.06f, 0.075f, 0.08f, 0.72f), a);
         }
     }
 
@@ -3542,8 +3566,8 @@ public class GameScreen extends InkScreen {
     private void drawPillAlpha(Batch b, String text, float cx, float cy, Color bg, float alpha) {
         float tw = InkUI.textWidth(Assets.body(19), text);
         float w = tw + 36f, h = 34f;
-        InkUI.fillRound(b, 17f, cx - w / 2f, cy - h / 2f, w, h, new Color(bg.r, bg.g, bg.b, bg.a * alpha), alpha);
-        InkUI.drawText(b, Assets.body(19), text, cx, cy, new Color(0.98f, 0.95f, 0.88f, alpha), alpha, Align.center);
+        InkUI.fillRound(b, 17f, cx - w / 2f, cy - h / 2f, w, h, col(bg.r, bg.g, bg.b, bg.a * alpha), alpha);
+        InkUI.drawText(b, Assets.body(19), text, cx, cy, col(0.98f, 0.95f, 0.88f, alpha), alpha, Align.center);
     }
 
     @Override public void dispose() {

@@ -144,8 +144,9 @@ public final class Packs {
     public static void applyResourcePack(Texture atlas, String name) {
         if (atlas == null) return;
         try {
-            // reset to procedurally generated base atlas first
-            atlas.draw(BlockTextures.buildAtlasPixmap(), 0, 0);
+            // reset to procedurally generated base atlas first (dispose the temporary pixmap!)
+            Pixmap base = BlockTextures.buildAtlasPixmap();
+            try { atlas.draw(base, 0, 0); } finally { base.dispose(); }
         } catch (Throwable ignored) {}
         if (name == null || name.isEmpty()) return;
         FileHandle root = root();
