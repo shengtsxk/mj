@@ -28,7 +28,7 @@ public class SettingsPanel extends StackHolder {
     private InkToggle particles, smoothCam, vsync, invertY, showFps, autoSave, autoLogin, frameGen;
     private java.util.List<Integer> upVals;
     private InkCycle quality, displayMode, resolution, upscaler, aaMode, rtMode, gpuRt, fps, uiScale, renderBackend,
-            textureQuality, shadowQuality, postQuality, motionBlur, particleDensity, windLevel;
+            textureQuality, shadowQuality, postQuality, motionBlur, particleDensity, windLevel, shaderPackCycle, resourcePackCycle;
     private Label backendNote;
     private static final int[] FPS_VALUES = {30, 60, 90, 120, 144, 0};
     private static final float[] UI_SCALES = {1.0f, 0.9f, 0.8f};
@@ -496,6 +496,39 @@ public class SettingsPanel extends StackHolder {
         });
         add(right, uiScale, 50);
 
+        // 1.9.4 自定义光影包 / 资源包（放在 用户目录/InkRealm/packs 下，首次运行自动生成示例）
+        final String[] spList = inkrealm.core.Packs.list(true);
+        String[] spDisp = new String[spList.length];
+        int spIdx = 0;
+        for (int i = 0; i < spList.length; i++) {
+            spDisp[i] = inkrealm.core.Packs.displayName(spList[i]);
+            if (spList[i].equals(s.shaderPack)) spIdx = i;
+        }
+        shaderPackCycle = cycle("光影包", spDisp, spIdx, new InkUI.IntListener() {
+            @Override public void changed(int i) {
+                s.shaderPack = (i >= 0 && i < spList.length) ? spList[i] : "";
+                Assets.applyPacks(s);
+                SettingsPanel.this.changed();
+            }
+        });
+        add(right, shaderPackCycle, 50);
+
+        final String[] rpList = inkrealm.core.Packs.list(false);
+        String[] rpDisp = new String[rpList.length];
+        int rpIdx = 0;
+        for (int i = 0; i < rpList.length; i++) {
+            rpDisp[i] = inkrealm.core.Packs.displayName(rpList[i]);
+            if (rpList[i].equals(s.resourcePack)) rpIdx = i;
+        }
+        resourcePackCycle = cycle("资源包", rpDisp, rpIdx, new InkUI.IntListener() {
+            @Override public void changed(int i) {
+                s.resourcePack = (i >= 0 && i < rpList.length) ? rpList[i] : "";
+                Assets.applyPacks(s);
+                SettingsPanel.this.changed();
+            }
+        });
+        add(right, resourcePackCycle, 50);
+
         vsync = toggle("垂直同步", s.vsync, new InkUI.BoolListener() {
             @Override public void changed(boolean v) {
                 s.vsync = v; SettingsPanel.this.changed();
@@ -564,6 +597,8 @@ public class SettingsPanel extends StackHolder {
         if (volVoice != null) volVoice.setValue(s.voiceVolume);
         if (vsync != null) vsync.setValue(s.vsync);
         if (invertY != null) invertY.setValue(s.invertY);
+        if (shaderPackCycle != null) { String[] l = inkrealm.core.Packs.list(true); for (int i = 0; i < l.length; i++) if (l[i].equals(s.shaderPack)) shaderPackCycle.setIndex(i); }
+        if (resourcePackCycle != null) { String[] l = inkrealm.core.Packs.list(false); for (int i = 0; i < l.length; i++) if (l[i].equals(s.resourcePack)) resourcePackCycle.setIndex(i); }
         if (showFps != null) showFps.setValue(s.showFps);
         if (autoSave != null) autoSave.setValue(s.autoSave);
         if (autoLogin != null) autoLogin.setValue(s.autoLogin);

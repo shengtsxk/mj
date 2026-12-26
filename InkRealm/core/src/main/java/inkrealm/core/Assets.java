@@ -76,6 +76,8 @@ public final class Assets implements Disposable {
         if (loaded) return;
         Blocks_init();
         atlas = BlockTextures.createAtlasTexture();
+        Packs.ensureExamples();
+        if (settings != null) Packs.apply(atlas, settings.shaderPack, settings.resourcePack);
         applyTextureQuality(settings != null ? settings.textureQuality : 2);
         String titlePath = "fonts/MaShanZheng-Regular.ttf";
         String bodyPath = "fonts/ZCOOLXiaoWei-Regular.ttf";
@@ -96,6 +98,12 @@ public final class Assets implements Disposable {
         audio = new AudioManager(settings);
         settings.applyAudio();
         loaded = true;
+    }
+
+    /** 1.9.4: re-applies selected resourcepack + shaderpack grade live (called from SettingsPanel). */
+    public static void applyPacks(GameSettings settings) {
+        if (settings == null || atlas == null) return;
+        try { Packs.apply(atlas, settings.shaderPack, settings.resourcePack); } catch (Throwable ignored) {}
     }
 
     /** Applies the "贴图质量" setting to the block atlas: nearest / bilinear / 4× / 16× anisotropic. */

@@ -60,6 +60,10 @@ public class RenderOptions {
     public float skyExposure = 1f;
     /** Real frame delta used to animate particles (smooth on every refresh rate). */
     public float deltaSeconds = 0.016f;
+    /** 1.9.4 自定义光影/资源包调色参数 */
+    public float packSat = 1f, packContrast = 1f, packBright = 1f, packWarmth = 0f, packVignette = 0f;
+    /** 1.9.4 飞行中的箭矢：每项 {x,y,z,vx,vy,vz} */
+    public Array<float[]> arrows = null;
     // ---- third-person player model (人物建模)
     public boolean thirdPerson = false;
     public float selfX = 0f, selfY = 0f, selfZ = 0f;

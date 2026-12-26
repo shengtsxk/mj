@@ -92,18 +92,18 @@ public final class ChunkMesher {
                     }
                     if (id == Blocks.TORCH) {
                         // 1.9.2: fully volumetric 3D torch — stone foot, timber shaft, iron bands, brazier cup and a 3D flame crown
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.39f, 0.61f, 0.00f, 0.10f, 0.39f, 0.61f, 3, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.08f, 0.60f, 0.43f, 0.57f, 5, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.40f, 0.60f, 0.20f, 0.28f, 0.40f, 0.60f, 128, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.38f, 0.62f, 0.56f, 0.68f, 0.38f, 0.62f, 128, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.65f, 0.66f, 0.82f, 0.35f, 0.65f, 12, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.32f, 0.68f, 0.80f, 0.98f, 0.32f, 0.68f, def.topTile, 1.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.96f, 1.10f, 0.42f, 0.58f, def.topTile, 1.0f);
-                        // four 3D flame petals around the crown (real volume on every axis, never billboard sheets)
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.27f, 0.34f, 0.82f, 0.95f, 0.43f, 0.57f, def.topTile, 1.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.66f, 0.73f, 0.82f, 0.95f, 0.43f, 0.57f, def.topTile, 1.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.82f, 0.95f, 0.27f, 0.34f, def.topTile, 1.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.82f, 0.95f, 0.66f, 0.73f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.33f, 0.67f, 0.00f, 0.12f, 0.33f, 0.67f, 3, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.41f, 0.59f, 0.08f, 0.60f, 0.41f, 0.59f, 5, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.36f, 0.64f, 0.18f, 0.29f, 0.36f, 0.64f, 128, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.65f, 0.55f, 0.69f, 0.35f, 0.65f, 128, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.30f, 0.70f, 0.66f, 0.84f, 0.30f, 0.70f, 12, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.26f, 0.74f, 0.80f, 1.00f, 0.26f, 0.74f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.38f, 0.62f, 0.98f, 1.16f, 0.38f, 0.62f, def.topTile, 1.0f);
+                        // four chunky 3D flame petals around the crown (real volume on every axis, never billboard sheets)
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.27f, 0.82f, 0.98f, 0.39f, 0.61f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.73f, 0.84f, 0.82f, 0.98f, 0.39f, 0.61f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.39f, 0.61f, 0.82f, 0.98f, 0.16f, 0.27f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.39f, 0.61f, 0.82f, 0.98f, 0.73f, 0.84f, def.topTile, 1.0f);
                         continue;
                     }
                     if (id == Blocks.BED) {

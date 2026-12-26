@@ -97,12 +97,14 @@ public class InkRenderer implements Disposable {
     private final Env env = new Env();
 
     // ---- nearby lantern point lights (updated a few times per second, uploaded as shader uniform arrays)
-    private static final int MAX_LIGHTS = 6;
+    private static final int MAX_LIGHTS = 10;
     private final float[] lightPos = new float[MAX_LIGHTS * 3];
     private final float[] lightCol = new float[MAX_LIGHTS * 3];
     private final float[] lightRad = new float[MAX_LIGHTS];
     private final int[] lightIds = new int[MAX_LIGHTS];
     private int lightCount = 0;
+    private int totalLights = 0;
+    private float playerLightFade = 0f;
     private float lightAccum = 1f;
     private float lightLastX = Float.NaN, lightLastY, lightLastZ;
 
@@ -339,19 +341,25 @@ public class InkRenderer implements Disposable {
 
     private void refreshLights(World world, Vector3 camPos, float dt) {
         lightAccum += Math.min(0.12f, Math.max(0f, dt));
-        float interval = mobileGpu ? 0.60f : 0.28f;
-        float moveStep = mobileGpu ? 4.0f : 2.5f;
+        float interval = mobileGpu ? 0.55f : 0.22f;
+        float moveStep = mobileGpu ? 4.0f : 2.0f;
         boolean moved = Float.isNaN(lightLastX) || Math.abs(camPos.x - lightLastX) > moveStep || Math.abs(camPos.y - lightLastY) > moveStep || Math.abs(camPos.z - lightLastZ) > moveStep;
         if (lightAccum < interval && !moved) return;
         lightAccum = 0f;
         lightLastX = camPos.x; lightLastY = camPos.y; lightLastZ = camPos.z;
-        float[] bestD = new float[MAX_LIGHTS]; int[] bestX = new int[MAX_LIGHTS], bestY = new int[MAX_LIGHTS], bestZ = new int[MAX_LIGHTS], bestId = new int[MAX_LIGHTS];
+        // 1.9.4: keep 1 slot for the player's moving light (held torch/lamp), use the rest for placed lights.
+        // Desktop scans a wide area (up to 64 blocks) so lamps do not suddenly pop on only when approached;
+        // mobile keeps a smaller budget for stable phone frame rate.
+        int cap = mobileGpu ? 3 : MAX_LIGHTS - 1;
+        int lr = mobileGpu ? 2 : 5;
+        float maxDist = mobileGpu ? 34f : 72f;
+        float[] bestD = new float[cap]; int[] bestX = new int[cap], bestY = new int[cap], bestZ = new int[cap], bestId = new int[cap];
         int count = 0;
-        for (int i = 0; i < MAX_LIGHTS; i++) bestD[i] = Float.MAX_VALUE;
+        for (int i = 0; i < cap; i++) bestD[i] = Float.MAX_VALUE;
         int ccx = ((int) Math.floor(camPos.x)) >> 4, ccz = ((int) Math.floor(camPos.z)) >> 4;
-        int y0 = Math.max(Chunk.MIN_Y + 1, (int) Math.floor(camPos.y) - 12), y1 = Math.min(Chunk.MAX_Y - 1, (int) Math.floor(camPos.y) + 12);
+        int y0 = Math.max(Chunk.MIN_Y + 1, (int) Math.floor(camPos.y) - (mobileGpu ? 14 : 28)), y1 = Math.min(Chunk.MAX_Y - 1, (int) Math.floor(camPos.y) + (mobileGpu ? 14 : 28));
         int cxp = (int) Math.floor(camPos.x), czp = (int) Math.floor(camPos.z);
-        int lr = mobileGpu ? 1 : 2;
+        float maxDist2 = maxDist * maxDist;
         for (int dcx = -lr; dcx <= lr; dcx++) {
             for (int dcz = -lr; dcz <= lr; dcz++) {
                 Chunk c = world.getChunk(ccx + dcx, ccz + dcz);
@@ -362,7 +370,7 @@ public class InkRenderer implements Disposable {
                     for (int lx = 0; lx < 16; lx++) {
                         int wx = bx + lx;
                         int ddx = wx - cxp, ddz = wz - czp;
-                        if (ddx * ddx + ddz * ddz > 24 * 24) continue;
+                        if (ddx * ddx + ddz * ddz > maxDist2) continue;
                         for (int y = y0; y <= y1; y++) {
                             int id = c.get(lx, y, lz);
                             if (id == 0) continue;
@@ -370,15 +378,15 @@ public class InkRenderer implements Disposable {
                             if (def == null || def.luminance <= 0.5f) continue;
                             float ex = wx + 0.5f - camPos.x, ey = y + 0.5f - camPos.y, ez = wz + 0.5f - camPos.z;
                             float d2 = ex * ex + ey * ey + ez * ez;
-                            if (d2 > 26f * 26f) continue;
-                            if (d2 < bestD[MAX_LIGHTS - 1]) {
-                                int slot = MAX_LIGHTS - 1;
+                            if (d2 > maxDist2) continue;
+                            if (count < cap || d2 < bestD[cap - 1]) {
+                                int slot = Math.min(cap - 1, count);
                                 while (slot > 0 && d2 < bestD[slot - 1]) {
                                     bestD[slot] = bestD[slot - 1]; bestX[slot] = bestX[slot - 1]; bestY[slot] = bestY[slot - 1]; bestZ[slot] = bestZ[slot - 1]; bestId[slot] = bestId[slot - 1];
                                     slot--;
                                 }
                                 bestD[slot] = d2; bestX[slot] = wx; bestY[slot] = y; bestZ[slot] = wz; bestId[slot] = id;
-                                if (count < MAX_LIGHTS) count++;
+                                if (count < cap) count++;
                             }
                         }
                     }
@@ -390,20 +398,45 @@ public class InkRenderer implements Disposable {
             BlockDef def = Blocks.def(bestId[i]);
             boolean cool = def != null && (def.name.contains("月") || def.key.toLowerCase().contains("moon") || def.key.toLowerCase().contains("bamboo"));
             float lum = def == null ? 1f : def.luminance;
-            float inten = (0.80f + lum * 0.62f) * (0.58f + 0.62f * env.night);
+            float inten = (0.92f + lum * 0.62f) * (0.72f + 0.38f * env.night);
             lightPos[i * 3] = bestX[i] + 0.5f; lightPos[i * 3 + 1] = bestY[i] + 0.5f; lightPos[i * 3 + 2] = bestZ[i] + 0.5f;
             if (cool) { lightCol[i * 3] = 0.66f * inten; lightCol[i * 3 + 1] = 0.82f * inten; lightCol[i * 3 + 2] = 1.02f * inten; }
-            else { lightCol[i * 3] = 1.00f * inten; lightCol[i * 3 + 1] = 0.60f * inten; lightCol[i * 3 + 2] = 0.28f * inten; }
-            lightRad[i] = 8.5f + lum * 4.5f;
+            else { lightCol[i * 3] = 1.00f * inten; lightCol[i * 3 + 1] = 0.64f * inten; lightCol[i * 3 + 2] = 0.32f * inten; }
+            lightRad[i] = (mobileGpu ? 11f : 12f) + lum * 4.5f;
         }
     }
 
+    /** 1.9.4 移动光源：手持火把、篝火、灯笼、萤石、矿灯等发光物品时，随身携带一圈不随距离突变的暖光。 */
+    private void updatePlayerLight(Vector3 camPos, PerspectiveCamera cam, RenderOptions opt) {
+        BlockDef hd = opt.handBlockId > 0 ? Blocks.def(opt.handBlockId) : null;
+        boolean emit = opt.drawHand && !opt.cinematic && hd != null && hd.luminance > 0.35f;
+        float dt = Math.min(0.1f, Math.max(0f, opt.deltaSeconds));
+        playerLightFade += ((emit ? 1f : 0f) - playerLightFade) * Math.min(1f, dt * 12f);
+        if (playerLightFade < 0.02f) { totalLights = lightCount; return; }
+        if (lightCount >= MAX_LIGHTS) { totalLights = lightCount; return; }
+        float lum = hd == null ? 1f : hd.luminance;
+        boolean cool = hd != null && (hd.name.contains("月") || hd.key.toLowerCase().contains("soul") || hd.key.toLowerCase().contains("moon"));
+        float flick = 0.93f + 0.07f * (float) Math.sin(opt.timeSeconds * 9.1f) * (float) Math.sin(opt.timeSeconds * 3.7f + 1.3f);
+        float inten = (0.78f + lum * 0.36f) * playerLightFade * flick;
+        int slot = lightCount;
+        tempLightPos.set(camPos).mulAdd(cam.direction, 0.45f);
+        tempLightPos.y -= 0.18f;
+        lightPos[slot * 3] = tempLightPos.x; lightPos[slot * 3 + 1] = tempLightPos.y; lightPos[slot * 3 + 2] = tempLightPos.z;
+        if (cool) { lightCol[slot * 3] = 0.62f * inten; lightCol[slot * 3 + 1] = 0.82f * inten; lightCol[slot * 3 + 2] = 1.05f * inten; }
+        else { lightCol[slot * 3] = 1.00f * inten; lightCol[slot * 3 + 1] = 0.68f * inten; lightCol[slot * 3 + 2] = 0.36f * inten; }
+        lightRad[slot] = 10.5f + lum * 2.8f;
+        totalLights = lightCount + 1;
+    }
+
+    private final Vector3 tempLightPos = new Vector3();
+
     private void setLightUniforms(ShaderProgram sh) {
-        sh.setUniformf("u_lnum", (float) lightCount);
-        if (lightCount > 0) {
-            sh.setUniform3fv("u_lpos", lightPos, 0, lightCount * 3);
-            sh.setUniform3fv("u_lcol", lightCol, 0, lightCount * 3);
-            sh.setUniform1fv("u_lrad", lightRad, 0, lightCount);
+        int n = Math.min(MAX_LIGHTS, totalLights);
+        sh.setUniformf("u_lnum", (float) n);
+        if (n > 0) {
+            sh.setUniform3fv("u_lpos", lightPos, 0, n * 3);
+            sh.setUniform3fv("u_lcol", lightCol, 0, n * 3);
+            sh.setUniform1fv("u_lrad", lightRad, 0, n);
         }
     }
 
@@ -508,6 +541,7 @@ public class InkRenderer implements Disposable {
         worldShader.setUniformf("u_wet", env.wet);
         worldShader.setUniformi("u_tex", 0);
         refreshLights(world, cam.position, opt.deltaSeconds);
+        updatePlayerLight(cam.position, cam, opt);
         setLightUniforms(worldShader);
         for (int i = 0; i < visible.size; i++) {
             Chunk c = visible.get(i);
@@ -606,12 +640,15 @@ public class InkRenderer implements Disposable {
                 float swing = (float) Math.sin(sw * Math.PI);
                 float bobX = MathUtils.sin(opt.handBob) * 0.012f;
                 float bobY = Math.abs(MathUtils.cos(opt.handBob)) * 0.014f;
+                boolean heldTorch = opt.handBlockId == Blocks.TORCH;
+                float hs = heldTorch ? 0.40f : 0.27f;
+                float hx = heldTorch ? 0.60f : 0.68f, hy = heldTorch ? -0.52f : -0.60f;
                 handMatrix.set(cam.projection)
-                        .translate(0.68f - 0.13f * swing + bobX, -0.60f - 0.12f * swing - bobY, -1.10f - 0.05f * swing)
+                        .translate(hx - 0.13f * swing + bobX, hy - 0.12f * swing - bobY, -1.10f - 0.05f * swing)
                         .rotate(Vector3.Y, -36f + 24f * swing)
                         .rotate(Vector3.X, 10f - 62f * swing)
                         .rotate(Vector3.Z, 8f * swing)
-                        .scale(0.27f, 0.27f, 0.27f);
+                        .scale(hs, hs, hs);
                 atlas.bind(0);
                 gl.glDisable(GL20.GL_CULL_FACE);
                 worldShader.begin();
@@ -731,6 +768,8 @@ public class InkRenderer implements Disposable {
         postShader.setUniformf("u_wet", env.wet);
         postShader.setUniformf("u_frameGen", fgOn);
         postShader.setUniformf("u_fgShift", fgX, fgY);
+        postShader.setUniformf("u_packGrade", opt.packSat, opt.packContrast, opt.packBright, opt.packWarmth);
+        postShader.setUniformf("u_packVignette", opt.packVignette);
         fsQuad.render(postShader, GL20.GL_TRIANGLES);
         postShader.end();
         gl.glActiveTexture(GL20.GL_TEXTURE0);
@@ -887,7 +926,9 @@ public class InkRenderer implements Disposable {
             float walk = (float) Math.sin(m.walkPhase) * 0.6f;
             float bob = (float) Math.sin(opt.timeSeconds * 2.1f + i * 1.7f) * 0.015f;
             float hurt = Math.min(1f, m.hurtFlash * 3.2f);
-            float wx = m.x, wy = m.y + bob, wz = m.z, yaw = m.yaw;
+            // 1.9.4 fix: mob models face local -Z while drawPartRaw subtracts 180°, so pass yaw+180 →
+            // animals now face their walking direction (no more walking backwards).
+            float wx = m.x, wy = m.y + bob, wz = m.z, yaw = m.yaw + 180f;
             if (m.type == Mob.DEER) {
                 float[] coat = hurtTint(new float[]{0.64f, 0.49f, 0.33f}, hurt);
                 float[] belly = hurtTint(new float[]{0.90f, 0.85f, 0.74f}, hurt);
@@ -951,6 +992,18 @@ public class InkRenderer implements Disposable {
                 drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.56f, 0.5f + (float) Math.sin(opt.timeSeconds * 6f + i) * 0.12f, 0f, 0.12f, 0.12f, 0.44f, coat);
             } else {
                 renderExtraMob(cam, m, wx, wy + m.hoverOffset(), wz, yaw, walk, hurt, opt.timeSeconds + i * 1.3f);
+            }
+        }
+        // 1.9.4: flying arrows — slender 3D shafts with iron heads and fletching
+        if (opt.arrows != null && opt.arrows.size > 0) {
+            float[] woodC = {0.56f, 0.38f, 0.20f}, ironC = {0.74f, 0.77f, 0.80f}, fletchC = {0.92f, 0.90f, 0.84f};
+            for (int i = 0; i < opt.arrows.size; i++) {
+                float[] a = opt.arrows.get(i);
+                if (a == null || a.length < 6) continue;
+                float ayaw = (float) Math.toDegrees(Math.atan2(-a[3], -a[5])) + 180f;
+                drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, 0.02f, 0f, 0f, 0.055f, 0.055f, 0.88f, woodC);
+                drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, -0.46f, 0f, 0f, 0.11f, 0.11f, 0.18f, ironC);
+                drawPartRaw(cam, a[0], a[1], a[2], ayaw, 0f, 0f, 0.40f, 0f, 0f, 0.15f, 0.05f, 0.20f, fletchC);
             }
         }
         worldShader.end();
@@ -1265,16 +1318,16 @@ public class InkRenderer implements Disposable {
             // 1.9.2: fully volumetric hand torch — no sheet: log pommel, shaft, two iron bands, brazier cup, 3D flame crown + 4 flame petals
             float[] tmp = new float[40 * 36 * 9];
             int ft = def.topTile;
-            n0 = appendHandBox(tmp, n0, -.14f, .14f, -.52f, -.36f, -.14f, .14f, 5, 0f);
-            n0 = appendHandBox(tmp, n0, -.085f, .085f, -.40f, .20f, -.085f, .085f, 12, 0f);
-            n0 = appendHandBox(tmp, n0, -.13f, .13f, -.40f, -.30f, -.13f, .13f, 128, 0f);
-            n0 = appendHandBox(tmp, n0, -.14f, .14f, .16f, .28f, -.14f, .14f, 128, 0f);
-            n0 = appendHandBox(tmp, n0, -.21f, .21f, .26f, .50f, -.21f, .21f, ft, 1f);
-            n0 = appendHandBox(tmp, n0, -.10f, .10f, .48f, .68f, -.10f, .10f, ft, 1f);
-            n0 = appendHandBox(tmp, n0, -.27f, -.17f, .30f, .46f, -.13f, .13f, ft, 1f);
-            n0 = appendHandBox(tmp, n0, .17f, .27f, .30f, .46f, -.13f, .13f, ft, 1f);
-            n0 = appendHandBox(tmp, n0, -.13f, .13f, .30f, .46f, -.27f, -.17f, ft, 1f);
-            n0 = appendHandBox(tmp, n0, -.13f, .13f, .30f, .46f, .17f, .27f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.19f, .19f, -.54f, -.38f, -.19f, .19f, 5, 0f);
+            n0 = appendHandBox(tmp, n0, -.125f, .125f, -.44f, .22f, -.125f, .125f, 12, 0f);
+            n0 = appendHandBox(tmp, n0, -.18f, .18f, -.42f, -.31f, -.18f, .18f, 128, 0f);
+            n0 = appendHandBox(tmp, n0, -.19f, .19f, .18f, .32f, -.19f, .19f, 128, 0f);
+            n0 = appendHandBox(tmp, n0, -.29f, .29f, .30f, .58f, -.29f, .29f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.17f, .17f, .56f, .82f, -.17f, .17f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.40f, -.25f, .34f, .58f, -.18f, .18f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, .25f, .40f, .34f, .58f, -.18f, .18f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.18f, .18f, .34f, .58f, -.40f, -.25f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.18f, .18f, .34f, .58f, .25f, .40f, ft, 1f);
             data = java.util.Arrays.copyOf(tmp, n0);
         } else if (!def.placeable) {
             // 1.9.2: real multi-cuboid 3D held items (swords, tools, armour, ingots, food, bows...) — thin paper slabs removed

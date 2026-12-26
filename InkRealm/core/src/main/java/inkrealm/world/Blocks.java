@@ -141,11 +141,11 @@ public final class Blocks {
         regItem(BEAST_HIDE, "beast_hide", "兽皮", 89, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
         regItem(BEAST_MEAT, "beast_meat", "兽肉", 90, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 22);
         // tools: tier 0 wood / 1 stone / 2 iron; tile = 64 + class*3 + tier
-        regTool(WOOD_PICK, STONE_PICK, IRON_PICK, "pick", "镐", ItemDef.TOOL_PICK, 64, 2.0f, 2.6f, 3.8f, 2f, 3f, 4f);
+        regTool(WOOD_PICK, STONE_PICK, IRON_PICK, "pick", "镐", ItemDef.TOOL_PICK, 64, 2.0f, 3.0f, 4.5f, 2f, 3f, 5f);
         regTool(WOOD_SWORD, STONE_SWORD, IRON_SWORD, "sword", "剑", ItemDef.TOOL_SWORD, 67, 1f, 1f, 1f, 4f, 6f, 9f);
-        regTool(WOOD_AXE, STONE_AXE, IRON_AXE, "axe", "斧", ItemDef.TOOL_AXE, 70, 2.6f, 3.8f, 5.2f, 3f, 4f, 6f);
+        regTool(WOOD_AXE, STONE_AXE, IRON_AXE, "axe", "斧", ItemDef.TOOL_AXE, 70, 2.6f, 3.8f, 5.2f, 5f, 7f, 9f);
         regTool(WOOD_HOE, STONE_HOE, IRON_HOE, "hoe", "锄", ItemDef.TOOL_HOE, 73, 1.8f, 2.6f, 3.6f, 1f, 2f, 3f);
-        regTool(WOOD_SHOVEL, STONE_SHOVEL, IRON_SHOVEL, "shovel", "铲", ItemDef.TOOL_SHOVEL, 76, 2.4f, 3.4f, 4.8f, 1f, 2f, 3f);
+        regTool(WOOD_SHOVEL, STONE_SHOVEL, IRON_SHOVEL, "shovel", "铲", ItemDef.TOOL_SHOVEL, 76, 2.4f, 3.4f, 4.8f, 2f, 3f, 4f);
         regItem(SHIELD, "shield", "松木盾牌", 83, ItemDef.SHIELD, 0, 0f, 1.5f, -1, 4, 0);
         regItem(IRON_HELMET, "iron_helmet", "墨铁头盔", 79, ItemDef.ARMOR, 0, 0f, 0f, 0, 2, 0);
         regItem(IRON_CHEST, "iron_chest", "墨铁胸甲", 80, ItemDef.ARMOR, 0, 0f, 0f, 1, 6, 0);
@@ -192,7 +192,13 @@ public final class Blocks {
         String[] matCn = {"黄金", "银", "钻石", "绿宝石", "钨金"};
         float[][] speeds = {{5.2f, 4.8f, 5.4f, 4.8f, 5.2f}, {5.0f, 4.8f, 5.2f, 4.6f, 5.0f},
                 {6.8f, 6.0f, 6.6f, 6.0f, 6.4f}, {6.6f, 6.2f, 6.4f, 6.0f, 6.2f}, {7.6f, 6.4f, 7.2f, 6.6f, 7.0f}};
-        float[][] damages = {{1f, 11f, 1f, 1f, 1f}, {1f, 12f, 1f, 1f, 1f}, {1f, 15f, 1f, 1f, 1f}, {1f, 15f, 1f, 1f, 1f}, {1f, 18f, 1f, 1f, 1f}};
+        // 1.9.4 每级武器伤害都不同：镐/剑/斧/锄/铲 分职业随材质阶梯成长（剑最高、斧次之，镐铲减半）
+        float[][] damages = {
+                {4f, 11f, 10f, 2f, 4f},
+                {5f, 12f, 11f, 2f, 4f},
+                {6f, 14f, 13f, 3f, 5f},
+                {7f, 16f, 15f, 3f, 6f},
+                {8f, 20f, 18f, 4f, 7f}};
         for (int m = 0; m < 5; m++) {
             for (int c = 0; c < 5; c++) {
                 regItem(idBase[m] + c, matKey[m] + "_" + tKeys[c], matCn[m] + tCn[c], tileBase[m] + c, tTypes[c], 3 + m,
@@ -299,10 +305,10 @@ public final class Blocks {
                 {"sweet_potato", "红薯", "190", "F", "6"}, {"cabbage", "白菜", "187", "F", "4"}, {"radish", "萝卜", "187", "F", "4"},
                 {"mushroom", "山菌", "187", "F", "5"}, {"bamboo_shoot", "竹笋", "187", "F", "5"}, {"lotus_root", "莲藕", "187", "F", "6"},
                 {"chestnut", "栗子", "188", "F", "6"}, {"walnut", "核桃", "188", "F", "6"}, {"red_date", "红枣", "190", "F", "5"},
-                {"goji", "枸杞", "189", "F", "4"}, {"honey_jar", "蜂蜜", "217", "F", "7"}, {"bronze_sword", "青铜剑", "69", "S", "7"},
-                {"bronze_pick", "青铜镐", "70", "P", "3"}, {"dark_iron_sword", "玄铁剑", "75", "S", "12"}, {"dark_iron_pick", "玄铁镐", "76", "P", "5"},
-                {"cold_iron_sword", "寒铁剑", "72", "S", "13"}, {"cold_iron_pick", "寒铁镐", "73", "P", "6"}, {"meteor_sword", "陨铁剑", "78", "S", "16"},
-                {"meteor_pick", "陨铁镐", "79", "P", "7"}, {"peach_wood_sword", "桃木剑", "67", "S", "5"}, {"jade_pendant", "玉佩", "88", "M", "0"},
+                {"goji", "枸杞", "189", "F", "4"}, {"honey_jar", "蜂蜜", "217", "F", "7"}, {"bronze_sword", "青铜剑", "69", "S", "8"},
+                {"bronze_pick", "青铜镐", "70", "P", "4"}, {"dark_iron_sword", "玄铁剑", "75", "S", "13"}, {"dark_iron_pick", "玄铁镐", "76", "P", "6"},
+                {"cold_iron_sword", "寒铁剑", "72", "S", "15"}, {"cold_iron_pick", "寒铁镐", "73", "P", "7"}, {"meteor_sword", "陨铁剑", "78", "S", "18"},
+                {"meteor_pick", "陨铁镐", "79", "P", "8"}, {"peach_wood_sword", "桃木剑", "67", "S", "5"}, {"jade_pendant", "玉佩", "88", "M", "0"},
                 {"talisman", "护身符", "32", "M", "0"}, {"sachet", "香囊", "158", "M", "0"}, {"compass", "罗盘", "27", "M", "0"},
                 {"spyglass", "望远镜", "79", "M", "0"}, {"tinderbox", "火折子", "96", "M", "0"}, {"miner_lamp", "矿灯", "98", "M", "0"},
                 {"fishing_rod", "鱼竿", "77", "M", "0"}, {"bamboo_flute", "竹笛", "25", "M", "0"}, {"war_drum", "战鼓", "155", "M", "0"},

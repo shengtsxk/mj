@@ -908,6 +908,15 @@ public final class BlockTextures {
     }
 
     public static Texture createAtlasTexture() {
+        Pixmap p = buildAtlasPixmap();
+        Texture tex = new Texture(p);
+        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        p.dispose();
+        return tex;
+    }
+
+    /** Builds the procedural base atlas pixmap (caller owns/disposes it). Used by resource-pack overlays. */
+    public static Pixmap buildAtlasPixmap() {
         Pixmap p = new Pixmap(SIZE_W, SIZE_H, Pixmap.Format.RGBA8888);
         p.setBlending(Pixmap.Blending.None);
         p.setColor(0xf2ecddff); p.fill();
@@ -1159,9 +1168,6 @@ public final class BlockTextures {
         if (dump != null) {
             try { com.badlogic.gdx.graphics.PixmapIO.writePNG(com.badlogic.gdx.Gdx.files.absolute(dump), p); } catch (Throwable ignored) {}
         }
-        Texture tex = new Texture(p);
-        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        p.dispose();
-        return tex;
+        return p;
     }
 }

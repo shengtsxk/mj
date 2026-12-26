@@ -89,11 +89,22 @@ public class GameScreen extends InkScreen {
     private String blockName = "", toastText = "";
     private boolean showDebug = false;
     private BlockHit hit;
+    // ---- 1.9.4 挖掘进度（按住持续挖，时长按 Minecraft 硬度/工具速度公式）、触屏瞄准方向与箭矢
+    private float mineProgress = 0f, mineSoundCD = 0f, bowCharge = 0f;
+    private int mineX = Integer.MIN_VALUE, mineY, mineZ;
+    private boolean touchAimActive = false;
+    private float tapDirX = 0f, tapDirY = 0f, tapDirZ = -1f;
+    private static final class ArrowShot {
+        float x, y, z, vx, vy, vz, life = 4.5f, power = 1f;
+        final float[] draw = new float[6];
+    }
+    private final Array<ArrowShot> arrowShots = new Array<ArrowShot>();
+    private final Array<float[]> arrowDraw = new Array<float[]>();
     // ---- 1.5.0 third-person character model (人物建模)
     private CharacterModel characterModel;
     private long modelStamp = -1L;
     private float modelCheckTimer = 0f;
-    private boolean leftDown = false, rightDown = false, prevTouchBreak = false, prevTouchPlace = false;
+    private boolean leftDown = false, rightDown = false, prevRightDown = false, prevTouchBreak = false, prevTouchPlace = false;
     private long lastJumpTap = 0L;
     private boolean sprintLatch = false;
     /** 1.9.1: 房主作弊开关（单机默认开启；联机仅房主可 /cheats on|off），以及无敌模式。 */
@@ -120,7 +131,8 @@ public class GameScreen extends InkScreen {
     private String pauseSub = "";
 
     // ---- chat
-    private static class ChatLine { String from, text; Color color; float t0; boolean system; }
+    private static class ChatLine { String from, text, time = ""; Color color; float t0; boolean system; }
+    private String lastDmFrom = "";
     private final Array<ChatLine> chatLines = new Array<ChatLine>();
     private boolean chatOpen = false;
     private TextField chatField;
@@ -423,6 +435,13 @@ public class GameScreen extends InkScreen {
         socialLayer = darkLayer();
         socialPanel = new SocialPanel(net, new Runnable() {
             @Override public void run() { setOverlay(0); }
+        }, new SocialPanel.Whisper() {
+            @Override public void whisper(final String name) {
+                setOverlay(0);
+                Gdx.app.postRunnable(new Runnable() {
+                    @Override public void run() { openChat("/w " + name + " "); }
+                });
+            }
         });
         socialLayer.add(socialPanel).width(SocialPanel.PW).height(SocialPanel.PH);
         socialLayer.addListener(new InputListener() {
@@ -705,6 +724,7 @@ public class GameScreen extends InkScreen {
         tmpDir.set(tmpRay.x - cam.position.x, tmpRay.y - cam.position.y, tmpRay.z - cam.position.z);
         if (tmpDir.len2() < 1e-8f) return null;
         tmpDir.nor();
+        tapDirX = tmpDir.x; tapDirY = tmpDir.y; tapDirZ = tmpDir.z;
         tmpBack.set(cam.position);
         return world.raycast(tmpBack, tmpDir, reach);
     }
@@ -883,7 +903,7 @@ public class GameScreen extends InkScreen {
             addSystem("【基础】/help 指令集 · /spawn 回出生点 · /cheats on|off 作弊开关(仅房主) · /gm creative|survival 切模式(别名 /gamemode)");
             addSystem("【世界】/time 0~1 或 day|noon|night · /weather clear|rain|thunder|snow|fog|auto · /season spring|summer|autumn|winter · /day <数字>");
             addSystem("【作弊】/give <物品key|名称> [数量] · /tp <x> <y> <z> · /god 无敌 · /fly 飞行 · /heal 回满 · /mob <生物> [距离] · /city 去古城 · /kit /kit17");
-            addSystem("【社交】/w 名字 消息 私信 · /friend 名字 加好友 · 联机时作弊开关仅房主可用，可随时切换游戏模式");
+            addSystem("【社交】/w 名字 消息 私信 · /r 消息 回复私信 · /friend 名字 加好友 · 联机时作弊开关仅房主可用，可随时切换游戏模式");
             addSystem("键盘：WASD移动 · Shift潜行 · Ctrl/R疾跑 · 空格跳 · E背包 · 左键挖/攻 · 右键放/用 · T聊天 · F5视角 · L光照 · F1调试 · Esc菜单");
             return;
         }
@@ -1057,6 +1077,15 @@ public class GameScreen extends InkScreen {
             return;
         }
         if ("/speed".equals(cmd)) { addSystem("默认疾跑已强化：按住 Ctrl 或 R，手机推满摇杆即可疾跑（视野会轻微拉伸）"); return; }
+        if ("/r".equals(cmd)) {
+            if (!multiplayer) { addSystem("单机模式下没有可私信的旅人"); return; }
+            if (lastDmFrom == null || lastDmFrom.isEmpty()) { addSystem("还没有可回复的私信对象；用 /w 好友名 消息 发起私信"); return; }
+            String msg = text.length() > 2 ? text.substring(2).trim() : "";
+            if (msg.isEmpty()) { addSystem("用法：/r 回复内容（回复上一位私信你的旅人 " + lastDmFrom + "）"); return; }
+            net.sendDm(lastDmFrom, msg);
+            addSystem("你对 " + lastDmFrom + " 私语：" + msg);
+            return;
+        }
         if ("/w".equals(cmd)) {
             if (!multiplayer) { addSystem("单机模式下没有可私信的旅人"); return; }
             if (p.length < 3) { addSystem("用法：/w 好友名字 消息内容"); return; }
@@ -1076,7 +1105,7 @@ public class GameScreen extends InkScreen {
 
     private void addChat(String from, String text, boolean fromOther) {
         ChatLine l = new ChatLine();
-        l.from = from; l.text = text; l.color = InkUI.PAPER_HI; l.t0 = elapsed; l.system = false;
+        l.from = from; l.text = text; l.time = clockText(); l.color = InkUI.PAPER_HI; l.t0 = elapsed; l.system = false;
         chatLines.add(l);
         while (chatLines.size > 60) chatLines.removeIndex(0);
         chatVisibleTimer = 7.5f;
@@ -1085,7 +1114,7 @@ public class GameScreen extends InkScreen {
 
     private void addSystem(String text) {
         ChatLine l = new ChatLine();
-        l.from = null; l.text = text; l.color = new Color(0.93f, 0.82f, 0.56f, 1f); l.t0 = elapsed; l.system = true;
+        l.from = null; l.text = text; l.time = clockText(); l.color = new Color(0.93f, 0.82f, 0.56f, 1f); l.t0 = elapsed; l.system = true;
         chatLines.add(l);
         while (chatLines.size > 60) chatLines.removeIndex(0);
         chatVisibleTimer = 7.5f;
@@ -1093,7 +1122,7 @@ public class GameScreen extends InkScreen {
 
     private void addDm(String from, String text) {
         ChatLine l = new ChatLine();
-        l.from = "私信 · " + from; l.text = text; l.color = new Color(0.98f, 0.66f, 0.52f, 1f); l.t0 = elapsed; l.system = false;
+        l.from = "私信 · " + from; l.text = text; l.time = clockText(); lastDmFrom = from; l.color = new Color(0.98f, 0.66f, 0.52f, 1f); l.t0 = elapsed; l.system = false;
         chatLines.add(l);
         while (chatLines.size > 60) chatLines.removeIndex(0);
         chatVisibleTimer = 7.5f;
@@ -1375,29 +1404,46 @@ public class GameScreen extends InkScreen {
         player.lookDir(tmpDir);
         float reach = creative ? 6.2f : 5.4f;
         hit = world.raycast(tmpEye, tmpDir, reach);
-        // 1.9.1: 安卓基岩版式交互 —— 轻点/长按屏幕上的任意位置，直接以手指落点选中的方块为目标
-        if (mobile && (touch.breaking || touch.aimTap || touch.placing)) {
-            BlockHit tapHit = rayFromStage(touch.aimX, touch.aimY, reach);
-            if (tapHit != null) hit = tapHit;
+        // 1.9.4: 安卓触屏 —— 手指点/按在哪里，就只以该落点的射线选方块；落点没有方块时绝不再回退到准星。
+        touchAimActive = mobile && (touch.breaking || touch.aimTap || touch.placing);
+        if (touchAimActive) {
+            hit = rayFromStage(touch.aimX, touch.aimY, reach);
+            if (hit != null) tapDirX = tapDirX; // direction already stored by rayFromStage
         }
         breakCD -= delta; placeCD -= delta; playerAttackCD -= delta;
         if (hurtFlash > 0f) hurtFlash -= delta;
         handSwing = Math.max(0f, handSwing - delta * 4.4f);
+        boolean bowHeld = hotbar[selected] == Blocks.BOW;
+        if (bowHeld && !mobile && rightDown) {
+            bowCharge = Math.min(1f, bowCharge + delta / 0.75f);
+            handSwing = Math.max(handSwing, 0.25f);
+        }
+        boolean bowRelease = bowHeld && !mobile && prevRightDown && !rightDown && bowCharge > 0.08f;
+        if (bowRelease) { shootBow(MathUtils.clamp(bowCharge, 0.35f, 1f)); bowCharge = 0f; }
+        if (bowHeld && !rightDown && mobile && !touch.placing) bowCharge = 0f;
 
         boolean wantBreak = leftDown || (mobile && touch.breaking);
         boolean wantPlace = rightDown || (mobile && (touch.placing || touch.consumeTapPlace()));
-        if (wantBreak && breakCD <= 0f) {
+        if (wantBreak) {
             ItemDef wh = Blocks.item(hotbar[selected]);
             boolean sword = wh != null && wh.type == ItemDef.TOOL_SWORD;
-            if (!tryAttackMob()) {
+            if (bowHeld) {
+                resetMining();
+                if (breakCD <= 0f) { shootBow(1f); breakCD = 0.52f; bowCharge = 0f; }
+            } else if (!tryAttackMob()) {
                 if (sword) {
                     doWeaponSlash(wh, MathUtils.clamp(wh.damage / 7f, 0.45f, 1.35f));
                     breakCD = 0.38f;
                     playerAttackCD = 0.34f;
-                } else tryBreak();
-            }
-        }
-        if (wantPlace && placeCD <= 0f) { tryPlace(); }
+                    resetMining();
+                } else if (breakCD <= 0f) {
+                    updateMining(delta);
+                }
+            } else resetMining();
+        } else resetMining();
+        if (wantPlace && placeCD <= 0f && !(bowHeld && !mobile && rightDown) && !bowRelease) { tryPlace(); }
+        prevRightDown = rightDown;
+        updateArrows(delta);
         updateMobs(delta);
         updateCircuit(delta);
         updateTemperature(delta);
@@ -1484,10 +1530,10 @@ public class GameScreen extends InkScreen {
         return 1f;
     }
 
-    private void tryBreak() {
+    private void breakBlockNow() {
         if (hit == null) return;
         int id = world.getBlock(hit.x, hit.y, hit.z);
-        if (id == Blocks.AIR || !Blocks.isBreakable(id)) { breakCD = 0.2f; return; }
+        if (id == Blocks.AIR || !Blocks.isBreakable(id)) { breakCD = 0.12f; return; }
         BlockDef def = Blocks.def(id);
         ItemDef held = Blocks.item(hotbar[selected]);
         boolean ore = isOre(id);
@@ -1497,7 +1543,7 @@ public class GameScreen extends InkScreen {
         boolean hasTier = needTool == Blocks.HARVEST_ANY || (held != null && held.type == ItemDef.TOOL_PICK && held.tier >= needTier);
         boolean canHarvest = creative || hasTier;
         int bx = hit.x, by = hit.y, bz = hit.z;
-        if (!world.setBlock(bx, by, bz, Blocks.AIR, true)) { breakCD = 0.2f; return; }
+        if (!world.setBlock(bx, by, bz, Blocks.AIR, true)) { breakCD = 0.12f; return; }
         long brokenKey = World.posKey(bx, by, bz);
         world.signs.remove(brokenKey);
         world.blockFacing.remove(brokenKey);
@@ -1541,10 +1587,83 @@ public class GameScreen extends InkScreen {
                 if (ore) toast("采得「" + defName(drop) + "」×1" + (isSmeltableOre(drop) ? " · 可放入熔炉冶炼成锭" : ""));
             }
         }
-        float mult = toolMultiplier(held, id);
-        if (!canHarvest && needTool == Blocks.HARVEST_PICK) mult = Math.min(mult, 0.45f);
-        breakCD = (0.24f + (def == null ? 0.2f : Math.min(0.9f, def.hardness * 0.42f))) / Math.max(0.5f, mult);
+        breakCD = 0.10f;
         if (isCircuitBlock(id)) { circuitTimer = 0f; updateCircuit(0f); }
+    }
+
+    // ===================== 1.9.4 Minecraft-style hold-to-mine =====================
+    private void resetMining() {
+        mineProgress = 0f; mineX = Integer.MIN_VALUE; mineSoundCD = 0f;
+    }
+
+    private static float miningHardness(int id, BlockDef def) {
+        if (def == null) return 0.6f;
+        String k = def.key.toLowerCase(java.util.Locale.US);
+        if (k.contains("bedrock")) return -1f;
+        if (k.contains("obsidian")) return 50f;
+        if (k.contains("diamond_ore") || k.contains("emerald_ore") || k.contains("tungsten_ore")) return 4.5f;
+        if (k.contains("_ore")) return 3.0f;
+        if (k.contains("brick")) return 2.0f;
+        if (k.contains("stone") || k.contains("cobble") || k.contains("granite") || k.contains("diorite") || k.contains("andesite")) return 1.5f;
+        if (k.contains("log") || k.contains("planks") || k.contains("wood") || k.contains("craft") || k.contains("bookshelf") || k.contains("chest")) return 2.0f;
+        if (k.contains("dirt") || k.contains("grass") || k.contains("sand") || k.contains("gravel") || k.contains("clay") || k.contains("farmland")) return 0.55f;
+        if (k.contains("leaves") || k.contains("flower") || k.contains("rose") || k.contains("orchid") || k.contains("sapling") || k.contains("wheat") || k.contains("corn") || k.contains("potato") || k.contains("rice") || k.contains("crop")) return 0.15f;
+        if (k.contains("glass") || k.contains("ice") || k.contains("lantern") || k.contains("torch") || k.contains("sign") || k.contains("carpet") || k.contains("flower_pot")) return 0.25f;
+        if (k.contains("iron_block") || k.contains("gold_block") || k.contains("diamond_block") || k.contains("emerald_block") || k.contains("copper_block") || k.contains("silver_block") || k.contains("tungsten_block") || k.contains("furnace") || k.contains("anvil")) return 4.0f;
+        if (k.contains("wool") || k.contains("hay") || k.contains("moss") || k.contains("snow")) return 0.4f;
+        if (k.contains("bed") || k.contains("fence") || k.contains("ladder") || k.contains("rail") || k.contains("piston") || k.contains("battery") || k.contains("solar") || k.contains("wheel") || k.contains("crank")) return 1.2f;
+        return MathUtils.clamp(def.hardness * 1.8f + 0.25f, 0.2f, 8f);
+    }
+
+    /** MC-style break time: hardness × (1.5 if the tool class works, 5 if wrong class) ÷ tool speed. */
+    private float breakTimeSeconds(int id, ItemDef held) {
+        BlockDef def = Blocks.def(id);
+        float hard = miningHardness(id, def);
+        if (hard < 0f) return 99999f;
+        if (hard <= 0.001f) return 0.06f;
+        float mult = toolMultiplier(held, id);
+        int needTool = Blocks.harvestTool(id);
+        boolean rightClass = mult > 1.05f;
+        float factor;
+        if (needTool == Blocks.HARVEST_PICK) factor = rightClass ? (canHarvestWith(held, id) ? 1.5f : 5f) : 5f;
+        else factor = 1.5f;
+        if (held != null && held.type == ItemDef.TOOL_SWORD && rightClass) factor = 1.5f;
+        float speed = Math.max(1f, mult);
+        return MathUtils.clamp(hard * factor / speed, 0.06f, 45f);
+    }
+
+    private static boolean canHarvestWith(ItemDef held, int id) {
+        int need = Blocks.harvestTool(id);
+        if (need == Blocks.HARVEST_ANY) return true;
+        if (held == null) return false;
+        if (need == Blocks.HARVEST_PICK) return held.type == ItemDef.TOOL_PICK && held.tier >= Blocks.harvestTier(id);
+        return true;
+    }
+
+    private void updateMining(float delta) {
+        if (hit == null) { resetMining(); return; }
+        int id = world.getBlock(hit.x, hit.y, hit.z);
+        if (id == Blocks.AIR || !Blocks.isBreakable(id)) { resetMining(); return; }
+        if (hit.x != mineX || hit.y != mineY || hit.z != mineZ) {
+            mineX = hit.x; mineY = hit.y; mineZ = hit.z; mineProgress = 0f; mineSoundCD = 0f;
+        }
+        ItemDef held = Blocks.item(hotbar[selected]);
+        float need = breakTimeSeconds(id, held);
+        if (creative || need <= 0.07f) {
+            breakBlockNow(); resetMining(); return;
+        }
+        mineProgress += delta / need;
+        handSwing = Math.max(handSwing, 0.34f + 0.28f * (float) Math.abs(Math.sin(mineProgress * Math.PI * 5f)));
+        mineSoundCD -= delta;
+        if (mineSoundCD <= 0f) {
+            mineSoundCD = 0.21f;
+            if (Assets.audio != null) Assets.audio.sfx("mine", 0.92f + (float) Math.random() * 0.22f, 0.42f);
+            Assets.renderer.particles().spawnBlockBreak(world, mineX, mineY, mineZ, id, 2);
+        }
+        if (mineProgress >= 1f) {
+            breakBlockNow();
+            resetMining();
+        }
     }
 
     private static boolean isCircuitBlock(int id) {
@@ -1712,8 +1831,76 @@ public class GameScreen extends InkScreen {
 
 
 
+    // ===================== 1.9.4 弓与箭矢 =====================
+    private void shootBow(float power) {
+        if (!creative && Crafting.countOf(hotbar, counts, Blocks.ARROW) <= 0) {
+            toast("没有箭矢 · 用 2 木棍 + 1 铁锭 + 1 燧石 可合成 4 支箭");
+            if (Assets.audio != null) Assets.audio.click();
+            placeCD = 0.3f;
+            return;
+        }
+        if (!creative) Crafting.take(hotbar, counts, Blocks.ARROW, 1);
+        float dx, dy, dz;
+        if (touchAimActive) { dx = tapDirX; dy = tapDirY; dz = tapDirZ; }
+        else { player.lookDir(tmpDir); dx = tmpDir.x; dy = tmpDir.y; dz = tmpDir.z; }
+        float dl = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dl < 0.01f) { dx = 0f; dy = 0f; dz = -1f; dl = 1f; }
+        dx /= dl; dy /= dl; dz /= dl;
+        float spread = 0.014f * (1f - power * 0.45f);
+        dx += (float) (Math.random() - 0.5) * spread; dy += (float) (Math.random() - 0.5) * spread; dz += (float) (Math.random() - 0.5) * spread;
+        dl = (float) Math.sqrt(dx * dx + dy * dy + dz * dz); dx /= dl; dy /= dl; dz /= dl;
+        ArrowShot a = new ArrowShot();
+        float eyeY = player.pos.y + (player.sneaking ? 1.42f : Player.EYE);
+        a.x = player.pos.x + dx * 0.55f; a.y = eyeY - 0.08f + dy * 0.55f; a.z = player.pos.z + dz * 0.55f;
+        float sp = 34f + power * 20f;
+        a.vx = dx * sp; a.vy = dy * sp + 1.2f; a.vz = dz * sp; a.power = power;
+        arrowShots.add(a);
+        handSwing = 1f;
+        if (Assets.audio != null) Assets.audio.sfx("bow", 0.95f + power * 0.18f, 0.85f);
+        placeCD = Math.max(placeCD, 0.34f);
+    }
+
+    private void updateArrows(float delta) {
+        if (arrowShots.size == 0) { arrowDraw.clear(); return; }
+        float dt = Math.min(0.05f, Math.max(0.001f, delta));
+        for (int i = arrowShots.size - 1; i >= 0; i--) {
+            ArrowShot a = arrowShots.get(i);
+            a.life -= dt;
+            boolean dead = a.life <= 0f;
+            float sub = dt / 2f;
+            for (int step = 0; step < 2 && !dead; step++) {
+                a.vy -= 13f * sub;
+                float nx = a.x + a.vx * sub, ny = a.y + a.vy * sub, nz = a.z + a.vz * sub;
+                for (int k = 0; k < mobs.size; k++) {
+                    Mob m = mobs.get(k);
+                    if (!m.alive || m.isTown()) continue;
+                    float dx = nx - m.x, dy = ny - (m.y + m.height() * 0.52f), dz = nz - m.z;
+                    float rad = m.radius() + 0.38f;
+                    if (dx * dx + dy * dy + dz * dz < rad * rad && Math.abs(dy) < m.height() * 0.65f + 0.3f) {
+                        float dmg = 8.5f + 5.5f * a.power;
+                        applyMobHit(m, dmg, a.vx * 0.018f, a.vz * 0.018f);
+                        if (m.hp <= 0f) onMobSlain(m);
+                        Assets.renderer.particles().spawnBlockBreak(world, (int) Math.floor(nx), (int) Math.floor(ny), (int) Math.floor(nz), Blocks.LOG, 4);
+                        if (Assets.audio != null) Assets.audio.sfx("arrow_hit", 0.95f + (float) Math.random() * 0.15f, 0.8f);
+                        dead = true; break;
+                    }
+                }
+                if (dead) break;
+                int bx = (int) Math.floor(nx), by = (int) Math.floor(ny), bz = (int) Math.floor(nz);
+                int bid = world.getBlock(bx, by, bz);
+                if (bid != Blocks.AIR && Blocks.isSolid(bid)) {
+                    Assets.renderer.particles().spawnBlockBreak(world, bx, by, bz, bid, 3);
+                    if (Assets.audio != null) Assets.audio.sfx("arrow_hit", 0.8f, 0.55f);
+                    dead = true; break;
+                }
+                a.x = nx; a.y = ny; a.z = nz;
+            }
+            if (dead) arrowShots.removeIndex(i);
+        }
+    }
+
     private void tryPlace() {
-        
+        if (hotbar[selected] == Blocks.BOW) { shootBow(1f); placeCD = 0.38f; return; }
         if (hit == null) { placeCD = 0.15f; return; }
         if (player.riding == null && hotbar[selected] == Blocks.SADDLE) {
             Mob steed = pickMount();
@@ -1841,6 +2028,7 @@ public class GameScreen extends InkScreen {
 
     private void addBlockToHotbar(int id) {
         if (Crafting.give(hotbar, counts, id, 1) > 0) toast("快捷栏已满 · 按 E 整理物品或合成装备");
+        if (Assets.audio != null) Assets.audio.sfx("pickup", 0.92f + (float) Math.random() * 0.2f, 0.58f);
     }
 
     private String defName(int id) {
@@ -1900,6 +2088,16 @@ public class GameScreen extends InkScreen {
         opt.translucentLeaves = game.settings.translucentLeaves; opt.smoothLighting = game.settings.smoothLighting;
         opt.vignette = game.settings.vignette;
         opt.chunkFade = game.settings.chunkFade; opt.bloomStrength = game.settings.bloomStrength;
+        inkrealm.core.Packs.Grade pg = inkrealm.core.Packs.grade();
+        opt.packSat = pg.saturation; opt.packContrast = pg.contrast; opt.packBright = pg.brightness;
+        opt.packWarmth = pg.warmth; opt.packVignette = pg.vignette;
+        arrowDraw.clear();
+        for (int i = 0; i < arrowShots.size; i++) {
+            ArrowShot a = arrowShots.get(i);
+            a.draw[0] = a.x; a.draw[1] = a.y; a.draw[2] = a.z; a.draw[3] = a.vx; a.draw[4] = a.vy; a.draw[5] = a.vz;
+            arrowDraw.add(a.draw);
+        }
+        opt.arrows = arrowDraw.size > 0 ? arrowDraw : null;
     }
 
     /** Reloads config/character.json whenever the launcher (or another tool) replaces it. */
@@ -2077,6 +2275,7 @@ public class GameScreen extends InkScreen {
             }
         }
         if (overlay == 0 && !chatOpen) drawCrosshair(b, W, H);
+        if (overlay == 0 && !chatOpen && mineProgress > 0f) drawMineProgress(b, W, H);
         if (overlay == 0 && !chatOpen) drawSlashHud(b, W, H);
         if (overlay == 0) drawHotbar(b, W, H, delta);
         if (overlay == 0 && !creative) drawVitals(b, W, H);
@@ -2272,8 +2471,8 @@ public class GameScreen extends InkScreen {
             float rad = Math.max(0.88f, m.radius() + 0.35f);
             if (d2 < rad * rad && along < best) { best = along; target = m; }
         }
-        // 1.9.2: 剑挥舞范围伤害 —— 以玩家前方水平扇形（约 160°）横扫最多 6 个额外目标
-        Mob[] swept = null; int sweptCount = 0;
+        // 1.9.4: 剑挥舞范围伤害 —— 以玩家前方水平扇形（约 160°）横扫范围内全部额外目标，不设上限
+        Array<Mob> swept = null; int sweptCount = 0;
         if (sword) {
             float fx = tmpDir.x, fz = tmpDir.z;
             float fl = (float) Math.hypot(fx, fz);
@@ -2284,8 +2483,8 @@ public class GameScreen extends InkScreen {
             }
             fx /= fl; fz /= fl;
             float tier = held.tier;
-            float sweepRad = 2.75f + Math.max(0f, tier) * 0.08f;
-            swept = new Mob[6];
+            float sweepRad = 3.0f + Math.max(0f, tier) * 0.12f;
+            swept = new Array<Mob>();
             for (int i = 0; i < mobs.size; i++) {
                 Mob m = mobs.get(i);
                 if (!m.alive || m.isTown() || m == target) continue;
@@ -2295,12 +2494,12 @@ public class GameScreen extends InkScreen {
                 if (Math.abs((m.y + 0.5f) - player.pos.y) > 2.6f) continue;
                 float dot = (dx * fx + dz * fz) / hd;
                 if (dot < 0.15f) continue;
-                if (sweptCount < swept.length) swept[sweptCount++] = m;
+                swept.add(m); sweptCount++;
             }
         }
         if (target == null && sweptCount == 0) return false;
         if (playerAttackCD > 0f) return true;
-        playerAttackCD = sword ? 0.46f : 0.42f;
+        playerAttackCD = sword ? 0.46f : (held != null && held.type == ItemDef.TOOL_AXE ? 0.68f : 0.48f);
         float dmg = 1.6f;
         if (held != null) {
             if (sword) dmg = held.damage;
@@ -2315,7 +2514,7 @@ public class GameScreen extends InkScreen {
         }
         float sweepDmg = Math.max(1.5f, dmg * 0.68f);
         for (int i = 0; i < sweptCount; i++) {
-            Mob m = swept[i];
+            Mob m = swept.get(i);
             if (m == null || !m.alive) continue;
             float dx = m.x - player.pos.x, dz = m.z - player.pos.z;
             float l = (float) Math.hypot(dx, dz);
@@ -2362,6 +2561,7 @@ public class GameScreen extends InkScreen {
             else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
             else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
             else { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
+            if (Assets.audio != null) Assets.audio.sfx("pickup", 1.05f, 0.6f);
             toast("狩猎「" + target.name() + "」 · 获得 " + got);
         } else {
             toast("「" + target.name() + "」化作一缕墨烟");
@@ -2380,7 +2580,7 @@ public class GameScreen extends InkScreen {
         if (hl < 0.01f) { hx = -(float) Math.sin(player.yaw * MathUtils.degreesToRadians); hz = -(float) Math.cos(player.yaw * MathUtils.degreesToRadians); hl = 1f; }
         hx /= hl; hz /= hl;
         Assets.renderer.particles().spawnInkSlash(player.pos.x + hx * 0.5f, player.pos.y + 1.25f, player.pos.z + hz * 0.5f, hx, hz, power);
-        if (Assets.audio != null) Assets.audio.sfx("place", 1.45f + (float) Math.random() * 0.15f, 0.3f);
+        if (Assets.audio != null) Assets.audio.sfx("swing", 1.05f + (float) Math.random() * 0.12f, 0.55f);
     }
 
     // ====================================================================== 1.7.0 farming, light HUD, riding & smelting helpers
@@ -2711,7 +2911,7 @@ public class GameScreen extends InkScreen {
                     if (tl > 0.3f) {
                         float vx = dx / tl * sp, vz = dz / tl * sp;
                         moveMob(m, vx, vz, delta);
-                        m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                        m.yaw = turnTowardYaw(m.yaw, (float) Math.toDegrees(Math.atan2(-vx, -vz)), delta * 540f);
                         m.walkPhase += delta * sp * 2.6f;
                     }
                 } else {
@@ -2724,7 +2924,7 @@ public class GameScreen extends InkScreen {
                     if (tl > 0.25f) {
                         float vx = dx / tl * m.speed() * 0.4f, vz = dz / tl * m.speed() * 0.4f;
                         moveMob(m, vx, vz, delta);
-                        m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                        m.yaw = turnTowardYaw(m.yaw, (float) Math.toDegrees(Math.atan2(-vx, -vz)), delta * 420f);
                         m.walkPhase += delta * 1.6f;
                     }
                 }
@@ -2828,12 +3028,27 @@ public class GameScreen extends InkScreen {
             if (tl > 0.25f) {
                 float vx = dx / tl * speed, vz = dz / tl * speed;
                 moveMob(m, vx, vz, delta);
-                m.yaw = (float) Math.toDegrees(Math.atan2(-vx, -vz));
+                // 1.9.4: 行走时身体自动转向前进方向（平滑转身，配合渲染朝向修复不再倒着走）
+                m.yaw = turnTowardYaw(m.yaw, (float) Math.toDegrees(Math.atan2(-vx, -vz)), delta * (m.isBird() ? 620f : 460f));
                 m.walkPhase += delta * speed * 2.6f;
             } else {
                 m.walkPhase += delta * 0.8f;
+                // 1.9.4: 站立时自动转头看向靠近的玩家
+                if (!m.isBird() && dist < 8f && Math.abs(dyp) < 4f) {
+                    float ty = (float) Math.toDegrees(Math.atan2(-(px - m.x), -(pz - m.z)));
+                    m.yaw = turnTowardYaw(m.yaw, ty, delta * 260f);
+                }
             }
         }
+    }
+
+    /** 1.9.4: smoothly turns a creature's yaw toward the target direction by at most maxStep degrees. */
+    private static float turnTowardYaw(float cur, float target, float maxStep) {
+        float d = target - cur;
+        while (d > 180f) d -= 360f;
+        while (d < -180f) d += 360f;
+        if (Math.abs(d) <= maxStep) return target;
+        return cur + Math.signum(d) * maxStep;
     }
 
     /** Player body-temperature model: ambient climate + altitude/weather + nearby heat/cool blocks + gear. */
@@ -2982,6 +3197,16 @@ public class GameScreen extends InkScreen {
         b.setColor(c);
         b.draw(InkUI.whiteRegion, cx - s, cy - t / 2f, s * 2f, t);
         b.draw(InkUI.whiteRegion, cx - t / 2f, cy - s, t, s * 2f);
+        b.setColor(1f, 1f, 1f, 1f);
+    }
+
+    private void drawMineProgress(Batch b, float W, float H) {
+        float cx = W / 2f, cy = H / 2f - 22f;
+        float bw = 74f, bh = 6f, p = MathUtils.clamp(mineProgress, 0f, 1f);
+        b.setColor(0.04f, 0.05f, 0.055f, 0.72f);
+        b.draw(InkUI.whiteRegion, cx - bw / 2f - 1.5f, cy - 1.5f, bw + 3f, bh + 3f);
+        b.setColor(0.94f, 0.83f, 0.55f, 0.95f);
+        b.draw(InkUI.whiteRegion, cx - bw / 2f, cy, bw * p, bh);
         b.setColor(1f, 1f, 1f, 1f);
     }
 
@@ -3233,41 +3458,54 @@ public class GameScreen extends InkScreen {
     }
 
     private void drawChatLog(Batch b, float W, float H) {
-        float baseY = chatOpen ? 178f : 108f;
+        float baseY = chatOpen ? 184f : 108f;
         float maxAge = 9f;
         int shown = 0;
-        // iterate newest first until 10 lines
-        for (int i = chatLines.size - 1; i >= 0 && shown < 10; i--) {
+        float lineH = 28f;
+        // 1.9.4 聊天优化：带时辰时间戳、频道颜色、更宽的换行与清晰半透明墨色底，固定渲染最近 10 条
+        int maxShown = chatOpen ? 11 : 8;
+        for (int i = chatLines.size - 1; i >= 0 && shown < maxShown; i--) {
             ChatLine l = chatLines.get(i);
             float age = elapsed - l.t0;
             if (!chatOpen && chatVisibleTimer <= 0f && age > maxAge) continue;
             float alpha = chatOpen ? 1f : MathUtils.clamp(1f - (age - (maxAge - 1.2f)) / 1.2f, 0f, 1f);
             if (!chatOpen && chatVisibleTimer > 0f) alpha = 1f;
             if (alpha <= 0f) continue;
-            String full = l.system ? "· " + l.text : (l.from + "  " + l.text);
-            float tw = InkUI.textWidth(Assets.body(19), full);
-            if (tw > W - 80f) {
-                // clip by chars conservatively
-                int maxChars = Math.max(8, (int) ((W - 80f) / Math.max(1f, tw) * full.length()));
-                if (full.length() > maxChars) full = full.substring(0, maxChars - 1) + "…";
-                tw = InkUI.textWidth(Assets.body(19), full);
+            String timeStr = l.time == null ? "" : l.time;
+            String body = l.system ? "· " + l.text : (l.from.startsWith("私信") ? l.text : l.text);
+            String header = l.system ? "" : l.from;
+            float timeW = 50f;
+            float headW = header.isEmpty() ? 0f : InkUI.textWidth(Assets.body(19), header) + 12f;
+            String full = (header.isEmpty() ? "" : header + "  ") + body;
+            float tw = timeW + InkUI.textWidth(Assets.body(19), full);
+            float avail = Math.max(160f, W - 88f - timeW - headW);
+            if (InkUI.textWidth(Assets.body(19), body) > avail) {
+                int maxChars = Math.max(8, (int) (avail / Math.max(1f, InkUI.textWidth(Assets.body(19), body)) * body.length()));
+                if (body.length() > maxChars) body = body.substring(0, maxChars - 1) + "…";
+                full = (header.isEmpty() ? "" : header + "  ") + body;
+                tw = timeW + InkUI.textWidth(Assets.body(19), full);
             }
-            float y = baseY + shown * 28f;
-            darkRect(b, 20f, y - 14f, tw + 24f, 27f, 0.42f * alpha);
+            float y = baseY + shown * lineH;
+            float boxW = Math.min(W - 36f, tw + 26f);
+            darkRect(b, 20f, y - 14f, boxW, 26f, (l.system ? 0.30f : 0.44f) * alpha);
+            float x = 31f;
+            if (!timeStr.isEmpty()) {
+                InkUI.drawText(b, Assets.body(14), timeStr, x, y - 1f, new Color(0.80f, 0.80f, 0.74f, 0.62f * alpha), alpha, Align.left);
+            }
+            x += timeW;
             if (!l.system && l.from != null) {
                 float fw = InkUI.textWidth(Assets.body(19), l.from);
-                InkUI.drawText(b, Assets.body(19), l.from, 32f, y, new Color(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);
-                float tx = l.from.startsWith("私信") ? 32f + fw + 8f : 32f;
-                if (l.from.startsWith("私信")) InkUI.drawText(b, Assets.body(19), l.text, tx, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
-                else InkUI.drawText(b, Assets.body(19), l.text, 32f + fw + 12f, y, new Color(0.97f, 0.95f, 0.89f, alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(19), l.from, x, y, l.from.startsWith("私信") ? new Color(0.98f, 0.72f, 0.56f, alpha) : new Color(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);
+                float tx = l.from.startsWith("私信") ? x + fw + 8f : x + fw + 12f;
+                InkUI.drawText(b, Assets.body(19), body, tx, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
             } else {
-                InkUI.drawText(b, Assets.body(19), full, 32f, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
+                InkUI.drawText(b, Assets.body(19), full, x, y, new Color(l.color.r, l.color.g, l.color.b, alpha), alpha, Align.left);
             }
             shown++;
         }
         if (chatOpen) {
-            float tw = InkUI.textWidth(Assets.body(14), "Enter 发送 · Esc 取消 · /help 查看指令");
-            InkUI.drawText(b, Assets.body(14), "Enter 发送 · Esc 取消 · /help 查看指令", 32f, 78f, new Color(0.90f, 0.88f, 0.80f, 0.65f), 1f, Align.left);
+            String tip = "Enter 发送 · Esc 取消 · /w 名字 私信 · /r 回复私信 · /help 指令 · O 好友";
+            InkUI.drawText(b, Assets.body(14), tip, 32f, 84f, new Color(0.90f, 0.88f, 0.80f, 0.70f), 1f, Align.left);
         } else if (chatVisibleTimer > 0f) {
             InkUI.drawText(b, Assets.body(14), "Enter 聊天 · O 好友 · 按住 V 传音", 26f, baseY - 30f, new Color(0.94f, 0.91f, 0.84f, 0.45f * Math.min(1f, chatVisibleTimer)), 1f, Align.left);
         }

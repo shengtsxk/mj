@@ -45,9 +45,9 @@ public final class Shaders {
             "uniform vec3 u_seasonTint;\n" +
             "uniform float u_wet;\n" +
             "uniform float u_lnum;\n" +
-            "uniform vec3 u_lpos[6];\n" +
-            "uniform vec3 u_lcol[6];\n" +
-            "uniform float u_lrad[6];\n" +
+            "uniform vec3 u_lpos[10];\n" +
+            "uniform vec3 u_lcol[10];\n" +
+            "uniform float u_lrad[10];\n" +
             "uniform float u_time;\n" +
             "varying vec2 v_uv;\n" +
             "varying vec4 v_color;\n" +
@@ -62,7 +62,7 @@ public final class Shaders {
             "  vec3 lamp = vec3(0.0);\n" +
             "  if (u_lnum > 0.5) {\n" +
             "    vec3 albedo = t.rgb * v_color.rgb * u_tint * tuned;\n" +
-            "    for (int i = 0; i < 6; i++) {\n" +
+            "    for (int i = 0; i < 10; i++) {\n" +
             "      if (float(i) >= u_lnum) break;\n" +
             "      vec3 d = u_lpos[i] - v_wpos;\n" +
             "      float dist = length(d);\n" +
@@ -97,9 +97,9 @@ public final class Shaders {
             "uniform vec3 u_seasonTint;\n" +
             "uniform float u_wet;\n" +
             "uniform float u_lnum;\n" +
-            "uniform vec3 u_lpos[6];\n" +
-            "uniform vec3 u_lcol[6];\n" +
-            "uniform float u_lrad[6];\n" +
+            "uniform vec3 u_lpos[10];\n" +
+            "uniform vec3 u_lcol[10];\n" +
+            "uniform float u_lrad[10];\n" +
             "varying vec2 v_uv;\n" +
             "varying vec4 v_color;\n" +
             "varying vec3 v_wpos;\n" +
@@ -128,7 +128,7 @@ public final class Shaders {
             "  col += vec3(0.70, 0.82, 0.98) * moonSpec * (1.0 - u_day01) * 0.46;\n" +
             "  // lanterns reflecting on the water surface\n" +
             "  if (u_lnum > 0.5) {\n" +
-            "    for (int i = 0; i < 6; i++) {\n" +
+            "    for (int i = 0; i < 10; i++) {\n" +
             "      if (float(i) >= u_lnum) break;\n" +
             "      vec3 d = u_lpos[i] - v_wpos;\n" +
             "      float dist = length(d);\n" +
@@ -424,6 +424,8 @@ public final class Shaders {
             "uniform float u_post;\n" +
             "uniform float u_motion;\n" +
             "uniform vec2 u_motionVec;\n" +
+            "uniform vec4 u_packGrade;\n" +
+            "uniform float u_packVignette;\n" +
             "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
             "float vnoise(vec2 p) {\n" +
             "  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n" +
@@ -648,6 +650,15 @@ public final class Shaders {
             "  }\n" +
             "  // ---- lightning flash\n" +
             "  col += vec3(0.58, 0.66, 0.86) * u_lightning * (0.12 + 0.28 * clamp(luma(col), 0.0, 1.0));\n" +
+            "  // ---- custom shader/resource pack colour grade\n" +
+            "  if (u_packGrade.x != 1.0 || u_packGrade.y != 1.0 || u_packGrade.z != 1.0 || u_packGrade.w != 0.0) {\n" +
+            "    col = clamp(col * u_packGrade.z, 0.0, 2.0);\n" +
+            "    float pk_ = dot(col, vec3(0.299, 0.587, 0.114));\n" +
+            "    col = mix(vec3(pk_), col, u_packGrade.x);\n" +
+            "    col = clamp((col - 0.5) * u_packGrade.y + 0.5, 0.0, 1.4);\n" +
+            "    col += vec3(0.070, 0.030, -0.045) * u_packGrade.w;\n" +
+            "  }\n" +
+            "  if (u_packVignette > 0.001) { col *= clamp(1.0 - u_packVignette * dot(v_uv - 0.5, v_uv - 0.5) * 1.25, 0.35, 1.0); }\n" +
             "  gl_FragColor = vec4(clamp(col, 0.0, 1.25), 1.0);\n" +
             "}\n";
 
@@ -804,6 +815,8 @@ public final class Shaders {
             "uniform float u_lightning;\n" +
             "uniform float u_fogAmt;\n" +
             "uniform float u_wet;\n" +
+            "uniform vec4 u_packGrade;\n" +
+            "uniform float u_packVignette;\n" +
             "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
             "float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n" +
             "vec3 sceneAt(vec2 uv) { return texture2D(u_scene, clamp(uv, vec2(0.001), vec2(0.999))).rgb; }\n" +
@@ -865,6 +878,15 @@ public final class Shaders {
             "    col = mix(col, col * vec3(0.94, 0.97, 1.03) + vec3(0.02, 0.025, 0.035), u_snow * 0.16);\n" +
             "  }\n" +
             "  col += vec3(0.58, 0.66, 0.86) * u_lightning * (0.12 + 0.28 * clamp(luma(col), 0.0, 1.0));\n" +
+            "  // ---- custom shader/resource pack colour grade\n" +
+            "  if (u_packGrade.x != 1.0 || u_packGrade.y != 1.0 || u_packGrade.z != 1.0 || u_packGrade.w != 0.0) {\n" +
+            "    col = clamp(col * u_packGrade.z, 0.0, 2.0);\n" +
+            "    float pk_ = dot(col, vec3(0.299, 0.587, 0.114));\n" +
+            "    col = mix(vec3(pk_), col, u_packGrade.x);\n" +
+            "    col = clamp((col - 0.5) * u_packGrade.y + 0.5, 0.0, 1.4);\n" +
+            "    col += vec3(0.070, 0.030, -0.045) * u_packGrade.w;\n" +
+            "  }\n" +
+            "  if (u_packVignette > 0.001) { col *= clamp(1.0 - u_packVignette * dot(v_uv - 0.5, v_uv - 0.5) * 1.25, 0.35, 1.0); }\n" +
             "  gl_FragColor = vec4(clamp(col, 0.0, 1.25), 1.0);\n" +
             "}\n";
 

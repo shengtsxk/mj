@@ -27,6 +27,11 @@ public class AudioManager implements Disposable {
         loadSound("update", "audio/update.ogg");
         loadSound("voice_on", "audio/voice_on.ogg");
         loadSound("voice_off", "audio/voice_off.ogg");
+        loadSound("mine", "audio/mine.ogg");
+        loadSound("pickup", "audio/pickup.ogg");
+        loadSound("swing", "audio/swing.ogg");
+        loadSound("bow", "audio/bow.ogg");
+        loadSound("arrow_hit", "audio/arrow_hit.ogg");
     }
 
     private void loadSound(String name, String path) {

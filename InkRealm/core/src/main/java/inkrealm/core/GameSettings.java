@@ -46,7 +46,7 @@ public class GameSettings {
     public int renderBackend = 0;     // 0 auto, 1 OpenGL, 2 Vulkan, 3 DirectX 11, 4 DirectX 12
     public int resIndex = 0;          // index into RESOLUTIONS, last = follow monitor
     public float sensitivity = 1.0f;
-    public boolean invertY = true; // 1.9.1 安卓默认开启 Y 轴翻转（桌面可在设置里关闭）
+    public boolean invertY = false; // 1.9.4 桌面端默认关闭 Y 轴翻转；安卓默认开启（可在设置里切换）
     public float touchSensitivity = 1.0f;
     public float masterVolume = 0.8f;
     public float musicVolume = 0.65f;
@@ -86,6 +86,12 @@ public class GameSettings {
     /** 安卓性能优化配置版本；旧值会在升级后自动套用一次手机流畅方案，不影响电脑端设置。 */
     public int mobileTune = 0;
     public static final int MOBILE_TUNE_VERSION = 1;
+    /** 1.9.4 自定义光影包与资源包目录名（空 = 原版） */
+    public String shaderPack = "";
+    public String resourcePack = "";
+    /** 1.9.4 操作默认值迁移版本：桌面默认取消 Y 轴反转，安卓保持开启 */
+    public int controlTune = 0;
+    public static final int CONTROL_TUNE_VERSION = 2;
 
     public void copyFrom(GameSettings o) {
         viewDistance = o.viewDistance; renderScale = o.renderScale; rtMode = o.rtMode; gpuRtChoice = o.gpuRtChoice;
@@ -105,7 +111,7 @@ public class GameSettings {
         translucentLeaves = o.translucentLeaves; smoothLighting = o.smoothLighting; biomeBlend = o.biomeBlend;
         entityDistance = o.entityDistance; entityShadows = o.entityShadows; vignette = o.vignette;
         chunkFade = o.chunkFade; mipmapLevel = o.mipmapLevel; cloudLayer2 = o.cloudLayer2; bloomStrength = o.bloomStrength;
-        mobileTune = o.mobileTune;
+        mobileTune = o.mobileTune; shaderPack = o.shaderPack; resourcePack = o.resourcePack; controlTune = o.controlTune;
     }
 
     /** True on Android / mobile hosts; core tests and server run without a PlatformHost. */
@@ -125,6 +131,8 @@ public class GameSettings {
         qualityPreset = 1;
         applyMobileQualityPreset(1);
         mobileTune = MOBILE_TUNE_VERSION;
+        invertY = true;
+        controlTune = CONTROL_TUNE_VERSION;
     }
 
     /** Android-only presets: never fall back to the desktop high settings. */
@@ -235,6 +243,8 @@ public class GameSettings {
         cloudLayer2 = clamp(cloudLayer2, 0, 1);
         bloomStrength = Math.max(0.6f, Math.min(2f, bloomStrength));
         if (uiScale <= 0) uiScale = 1f;
+        if (shaderPack == null) shaderPack = "";
+        if (resourcePack == null) resourcePack = "";
         fullscreen = displayMode >= 2;
     }
 
@@ -264,6 +274,13 @@ public class GameSettings {
                     if (isMobilePlatform() && s.mobileTune < MOBILE_TUNE_VERSION) {
                         // 1.9.2 手机优化：旧版保存的高画质配置升级后自动迁移一次，避免手机继续卡顿
                         s.applyMobileDefaults();
+                        try { s.save(); } catch (Throwable ignored) {}
+                    } else if (isMobilePlatform() && s.controlTune < CONTROL_TUNE_VERSION) {
+                        s.invertY = true; s.controlTune = CONTROL_TUNE_VERSION;
+                        try { s.save(); } catch (Throwable ignored) {}
+                    } else if (!isMobilePlatform() && s.controlTune < CONTROL_TUNE_VERSION) {
+                        // 1.9.4：电脑端旧配置默认曾开启 Y 轴反转，升级后一次性改为操作自然的关闭状态（设置里仍可手动打开）
+                        s.invertY = false; s.controlTune = CONTROL_TUNE_VERSION;
                         try { s.save(); } catch (Throwable ignored) {}
                     }
                     return s;

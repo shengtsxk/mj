@@ -18,6 +18,18 @@ public final class UpdateService {
     public static final String RELEASE_URL = "https://github.com/shengtsxk/mj/releases/latest";
     public static final String APK_URL = "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk";
     public static final String DESKTOP_URL = "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip";
+    /** 1.9.4 国内镜像：安卓更新清单与 APK 下载优先走这两家，全部失败才回退 GitHub 直连。 */
+    public static final String[] MIRROR_PREFIXES = {"https://gh-proxy.com/", "https://ghproxy.net/", ""};
+
+    public static String mirrorUrl(String url, int mirrorIndex) {
+        if (url == null || url.isEmpty()) return url;
+        if (mirrorIndex < 0 || mirrorIndex >= MIRROR_PREFIXES.length) mirrorIndex = MIRROR_PREFIXES.length - 1;
+        String prefix = MIRROR_PREFIXES[mirrorIndex];
+        if (prefix.isEmpty() || url.startsWith(prefix) || !(url.startsWith("https://github.com/") || url.startsWith("https://raw.githubusercontent.com/"))) return url;
+        return prefix + url;
+    }
+
+    public static String domesticMirror(String url) { return mirrorUrl(url, 0); }
 
     public static volatile boolean checking = false;
     public static volatile boolean checked = false;
@@ -52,7 +64,7 @@ public final class UpdateService {
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    String json = fetchText(MANIFEST_URL);
+                    String json = fetchTextMirrored(MANIFEST_URL);
                     JsonValue root = new JsonReader().parse(json);
                     if (root == null) throw new IllegalStateException("更新清单为空");
                     String rv = root.getString("version", "").trim();
@@ -71,7 +83,7 @@ public final class UpdateService {
                     int lb = p.getAppBuild();
                     int cmp = compareVersion(rv, lv);
                     title = rt; latestVersion = rv; latestBuild = rb; latestNotes = notes.toString();
-                    apkUrl = root.getString("apkUrl", APK_URL);
+                    apkUrl = domesticMirror(root.getString("apkUrl", APK_URL));
                     desktopUrl = root.getString("downloadUrl", DESKTOP_URL);
                     available = (cmp > 0) || (cmp == 0 && rb > lb);
                     failed = false; error = "";
@@ -115,12 +127,23 @@ public final class UpdateService {
         return 0;
     }
 
+    /** Tries gh-proxy → ghproxy.net → GitHub raw; returns the first successful response. */
+    private static String fetchTextMirrored(String rawUrl) throws Exception {
+        Exception last = null;
+        for (int i = 0; i < MIRROR_PREFIXES.length; i++) {
+            try { return fetchText(mirrorUrl(rawUrl, i)); }
+            catch (Exception e) { last = e; }
+        }
+        throw last != null ? last : new IllegalStateException("更新服务不可用");
+    }
+
     private static String fetchText(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(6000);
-        c.setReadTimeout(10000);
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(8000);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "InkRealm/1.9.1 (+auto-update-check)");
+        c.setRequestProperty("User-Agent", "InkRealm/1.9.4 (+auto-update-check)");
+        c.setRequestProperty("Accept", "application/json,text/plain,*/*");
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
         InputStream in = c.getInputStream();
