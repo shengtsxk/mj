@@ -119,9 +119,9 @@ public final class Blocks {
         reg(TUNGSTEN_BULB, "tungsten_bulb", "钨丝灯泡", 44, 44, 44, 1.0f, 0.35f, true, false, true);
         reg(STEEL_GEAR, "steel_gear", "精钢齿轮", 45, 45, 45, 0f, 0.9f, true, false, true);
         reg(TOOLBOX, "toolbox", "工具箱", 46, 46, 46, 0f, 0.8f, true, false, true);
-        reg(ORCHID_POT, "orchid_pot", "兰草盆栽", 47, 47, 47, 0f, 0.3f, true, false, true);
-        reg(SUNFLOWER, "sunflower", "向日葵", 48, 48, 48, 0f, 0.25f, true, false, true);
-        reg(INK_ROSE, "ink_rose", "墨红玫瑰", 49, 49, 49, 0f, 0.25f, true, false, true);
+        reg(ORCHID_POT, "orchid_pot", "兰草盆栽", 47, 47, 47, 0f, 0.3f, false, false, true);
+        reg(SUNFLOWER, "sunflower", "向日葵", 48, 48, 48, 0f, 0.25f, false, false, true);
+        reg(INK_ROSE, "ink_rose", "墨红玫瑰", 49, 49, 49, 0f, 0.25f, false, false, true);
         // ---- 1.3.0 ores, torch, pressure plate, signal lamp states (tiles 91..100)
         reg(COAL_ORE, "coal_ore", "煤矿石", 91, 91, 91, 0f, 1.5f, true, false, true);
         reg(IRON_ORE, "iron_ore", "铁矿石", 92, 92, 92, 0f, 1.9f, true, false, true);
@@ -253,7 +253,7 @@ public final class Blocks {
         reg(WILLOW_LEAVES, "willow_leaves", "柳叶", 202, 202, 202, 0f, 0.25f, true, false, true);
         reg(CHERRY_LOG, "cherry_log", "樱花木", 203, 203, 203, 0f, 0.7f, true, false, true);
         reg(CHERRY_LEAVES, "cherry_leaves", "樱花", 204, 204, 204, 0f, 0.25f, true, false, true);
-        reg(BED, "bed", "床", 205, 206, 206, 0f, 0.4f, true, false, true);
+        reg(BED, "bed", "床", 205, 206, 206, 0f, 0.4f, false, false, true);
         initExpansion();
         initMinecraftExpansion();
         initHarvestRules();

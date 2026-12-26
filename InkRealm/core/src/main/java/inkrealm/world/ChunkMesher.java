@@ -88,14 +88,104 @@ public final class ChunkMesher {
                         continue;
                     }
                     if (id == Blocks.TORCH) {
-                        // 1.9.1: real 3D torch (thin wooden stick + glowing flame cap), no longer a textured mini-cube
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.0f, 0.70f, 0.42f, 0.58f, 12, 0.0f);
-                        emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.65f, 0.70f, 0.92f, 0.35f, 0.65f, def.topTile, 1.0f);
+                        // 1.9.2: fully volumetric 3D torch — stone foot, timber shaft, iron bands, brazier cup and a 3D flame crown
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.39f, 0.61f, 0.00f, 0.10f, 0.39f, 0.61f, 3, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.08f, 0.60f, 0.43f, 0.57f, 5, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.40f, 0.60f, 0.20f, 0.28f, 0.40f, 0.60f, 128, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.38f, 0.62f, 0.56f, 0.68f, 0.38f, 0.62f, 128, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.65f, 0.66f, 0.82f, 0.35f, 0.65f, 12, 0.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.32f, 0.68f, 0.80f, 0.98f, 0.32f, 0.68f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.96f, 1.10f, 0.42f, 0.58f, def.topTile, 1.0f);
+                        // four 3D flame petals around the crown (real volume on every axis, never billboard sheets)
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.27f, 0.34f, 0.82f, 0.95f, 0.43f, 0.57f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.66f, 0.73f, 0.82f, 0.95f, 0.43f, 0.57f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.82f, 0.95f, 0.27f, 0.34f, def.topTile, 1.0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.82f, 0.95f, 0.66f, 0.73f, def.topTile, 1.0f);
+                        continue;
+                    }
+                    if (id == Blocks.BED) {
+                        // 1.9.2: genuine 3D bed — four legs, timber frame, mattress, pillow and folded blanket
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.18f, 0.00f, 0.16f, 0.08f, 0.18f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.82f, 0.92f, 0.00f, 0.16f, 0.08f, 0.18f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.18f, 0.00f, 0.16f, 0.82f, 0.92f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.82f, 0.92f, 0.00f, 0.16f, 0.82f, 0.92f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.05f, 0.95f, 0.16f, 0.28f, 0.05f, 0.95f, 14, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.10f, 0.90f, 0.28f, 0.42f, 0.08f, 0.92f, 28, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.18f, 0.82f, 0.42f, 0.52f, 0.10f, 0.32f, 28, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.10f, 0.90f, 0.42f, 0.48f, 0.34f, 0.92f, 21, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.10f, 0.90f, 0.48f, 0.50f, 0.80f, 0.92f, 21, 0f);
+                        continue;
+                    }
+                    if (id == Blocks.CAMPFIRE) {
+                        // 1.9.2: 3D log teepee + stone ring + stacked ember/flame volumes
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.92f, 0.00f, 0.13f, 0.32f, 0.46f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.92f, 0.00f, 0.13f, 0.54f, 0.68f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.34f, 0.48f, 0.12f, 0.25f, 0.08f, 0.92f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.54f, 0.68f, 0.12f, 0.25f, 0.08f, 0.92f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.20f, 0.36f, 0.00f, 0.20f, 0.20f, 0.36f, 3, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.64f, 0.80f, 0.00f, 0.20f, 0.64f, 0.80f, 3, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.36f, 0.64f, 0.20f, 0.42f, 0.36f, 0.64f, 123, 1f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.42f, 0.62f, 0.42f, 0.58f, 123, 1f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.47f, 0.53f, 0.62f, 0.78f, 0.47f, 0.53f, def.topTile, 1f);
+                        continue;
+                    }
+                    if (id == Blocks.PRESSURE_PLATE) {
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.06f, 0.94f, 0.00f, 0.10f, 0.06f, 0.94f, def.topTile, def.luminance);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.84f, 0.10f, 0.13f, 0.16f, 0.84f, def.topTile, def.luminance);
+                        continue;
+                    }
+                    if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
+                        // 1.9.2: 3D wooden signboard (post + thick board + top cap + foot)
+                        boolean lg = id == Blocks.SIGN_LARGE;
+                        float bx0 = lg ? 0.05f : 0.14f, bx1 = lg ? 0.95f : 0.86f;
+                        float by0 = lg ? 0.48f : 0.56f, by1 = lg ? 0.94f : 0.90f;
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.20f, 0.80f, 0.00f, 0.08f, 0.20f, 0.80f, 15, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.44f, 0.56f, 0.06f, by0 + 0.06f, 0.44f, 0.56f, 5, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, bx0, bx1, by0, by1, 0.38f, 0.50f, def.topTile, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.44f, 0.56f, 0.06f, 0.14f, 0.38f, 0.50f, 15, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, bx0 + 0.04f, bx1 - 0.04f, by1, by1 + 0.05f, 0.34f, 0.54f, 19, 0f);
+                        continue;
+                    }
+                    if (id == Blocks.SUNFLOWER) {
+                        // 1.9.2: 3D voxel sunflower — stem, leaves and a thick layered bloom
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.45f, 0.55f, 0.00f, 0.72f, 0.45f, 0.55f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.45f, 0.28f, 0.36f, 0.44f, 0.56f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.55f, 0.84f, 0.42f, 0.50f, 0.44f, 0.56f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.30f, 0.70f, 0.68f, 0.90f, 0.30f, 0.70f, def.topTile, 0.08f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.22f, 0.30f, 0.72f, 0.86f, 0.42f, 0.58f, def.topTile, 0.08f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.70f, 0.78f, 0.72f, 0.86f, 0.42f, 0.58f, def.topTile, 0.08f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.90f, 0.98f, 0.24f, 0.38f, def.topTile, 0.08f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.90f, 0.98f, 0.62f, 0.76f, def.topTile, 0.08f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.72f, 0.86f, 0.26f, 0.74f, 130, 0.06f);
+                        continue;
+                    }
+                    if (id == Blocks.INK_ROSE) {
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.45f, 0.55f, 0.00f, 0.66f, 0.45f, 0.55f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.20f, 0.45f, 0.26f, 0.34f, 0.44f, 0.56f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.55f, 0.80f, 0.38f, 0.46f, 0.44f, 0.56f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.30f, 0.70f, 0.62f, 0.84f, 0.30f, 0.70f, def.topTile, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.24f, 0.32f, 0.68f, 0.80f, 0.40f, 0.60f, def.topTile, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.68f, 0.76f, 0.68f, 0.80f, 0.40f, 0.60f, def.topTile, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.40f, 0.60f, 0.80f, 0.90f, 0.34f, 0.66f, def.topTile, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.63f, 0.75f, 0.28f, 0.72f, 21, 0f);
+                        continue;
+                    }
+                    if (id == Blocks.ORCHID_POT) {
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.18f, 0.82f, 0.00f, 0.08f, 0.18f, 0.82f, 3, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.84f, 0.08f, 0.34f, 0.16f, 0.84f, 12, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.12f, 0.88f, 0.34f, 0.42f, 0.12f, 0.88f, 23, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.20f, 0.80f, 0.42f, 0.46f, 0.20f, 0.80f, 2, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.44f, 0.56f, 0.46f, 0.86f, 0.44f, 0.56f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.24f, 0.44f, 0.58f, 0.66f, 0.42f, 0.58f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.56f, 0.80f, 0.68f, 0.76f, 0.42f, 0.58f, 7, 0f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.32f, 0.68f, 0.82f, 0.98f, 0.32f, 0.68f, def.topTile, 0.04f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.24f, 0.34f, 0.86f, 0.98f, 0.44f, 0.56f, def.topTile, 0.04f);
+                        emitBox(op, x, y, z, worldOx, worldOz, 0.66f, 0.76f, 0.86f, 0.98f, 0.44f, 0.56f, def.topTile, 0.04f);
                         continue;
                     }
                     if (id >= Blocks.WHEAT_0 && id <= Blocks.POTATO_2) {
-                        // 1.7.0 crops render as two crossed cut-out planes
-                        emitCross(op, def, x, y, z, txt, tvt, inset, worldOx, worldOz);
+                        // 1.9.2: 3D voxel crops (stalks, leaves, grain heads/tubers) — crossed paper planes removed
+                        emitCrop3D(op, def, id, x, y, z, worldOx, worldOz);
                         continue;
                     }
                     // Fast path: deeply buried solid stone (the 300-block bedrock column) emits no faces at all.
@@ -176,6 +266,43 @@ public final class ChunkMesher {
                 if (f == 4 || f == 5) { px = x0 + (x1 - x0) * offU; py = y0 + (y1 - y0) * offV; }
                 op.vertex(px + x + worldOx, py + y, pz + z + worldOz, uvs[vi * 2], uvs[vi * 2 + 1],
                         shade, shade, shade, em);
+            }
+        }
+    }
+
+    /** 1.9.2: volumetric crop model — every stalk, leaf and grain head is a real cuboid. */
+    private static void emitCrop3D(Builder op, BlockDef def, int id, int x, int y, int z, float worldOx, float worldOz) {
+        int rel = id - Blocks.WHEAT_0;
+        int kind = rel / 3, stage = rel % 3;
+        float h = 0.26f + stage * 0.23f;
+        int leaf = 7;
+        float[][] stems = {{0.46f, 0.46f}, {0.52f, 0.50f}, {0.43f, 0.56f}};
+        for (int i = 0; i < stems.length; i++) {
+            float sx = stems[i][0], sz = stems[i][1];
+            float sw = 0.055f + stage * 0.008f;
+            float sh = h * (0.82f + i * 0.10f);
+            emitBox(op, x, y, z, worldOx, worldOz, sx - sw, sx + sw, 0.02f, 0.02f + sh, sz - sw, sz + sw, leaf, 0f);
+            // paired 3D leaves along the stalk
+            emitBox(op, x, y, z, worldOx, worldOz, sx - 0.19f, sx - 0.03f, 0.06f + sh * 0.35f, 0.12f + sh * 0.35f, sz - 0.035f, sz + 0.035f, leaf, 0f);
+            emitBox(op, x, y, z, worldOx, worldOz, sx + 0.03f, sx + 0.19f, 0.06f + sh * 0.58f, 0.12f + sh * 0.58f, sz - 0.035f, sz + 0.035f, leaf, 0f);
+            // 3D grain/seed head on mature stalks
+            if (stage >= 1) {
+                float hy = 0.02f + sh;
+                float hr = stage == 2 ? 0.10f : 0.065f;
+                emitBox(op, x, y, z, worldOx, worldOz, sx - hr, sx + hr, hy - 0.03f, hy + 0.20f, sz - hr * 0.8f, sz + hr * 0.8f, def.topTile, 0f);
+                emitBox(op, x, y, z, worldOx, worldOz, sx - hr * 0.55f, sx + hr * 0.55f, hy + 0.20f, hy + 0.28f, sz - hr * 0.55f, sz + hr * 0.55f, def.topTile, 0f);
+            }
+        }
+        if (kind == 3 && stage == 2) {
+            // potatoes: thick 3D tubers nestled above the soil
+            emitBox(op, x, y, z, worldOx, worldOz, 0.18f, 0.42f, 0.02f, 0.17f, 0.20f, 0.44f, def.topTile, 0f);
+            emitBox(op, x, y, z, worldOx, worldOz, 0.56f, 0.84f, 0.02f, 0.19f, 0.54f, 0.82f, def.topTile, 0f);
+        }
+        if (kind == 2) {
+            // corn: chunky cobs against the stalks when mature
+            if (stage == 2) {
+                emitBox(op, x, y, z, worldOx, worldOz, 0.35f, 0.49f, 0.44f, 0.66f, 0.38f, 0.50f, def.topTile, 0f);
+                emitBox(op, x, y, z, worldOx, worldOz, 0.55f, 0.69f, 0.52f, 0.74f, 0.54f, 0.66f, def.topTile, 0f);
             }
         }
     }

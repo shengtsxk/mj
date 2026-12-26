@@ -25,6 +25,7 @@ import inkrealm.entity.RemotePlayer;
 import inkrealm.world.BlockDef;
 import inkrealm.world.BlockHit;
 import inkrealm.world.Blocks;
+import inkrealm.world.ItemDef;
 import inkrealm.world.Chunk;
 import inkrealm.world.World;
 
@@ -1237,20 +1238,27 @@ public class InkRenderer implements Disposable {
         float[] data;
         int n0 = 0;
         if (blockId == Blocks.TORCH) {
-            // 1.9.1: real 3D hand torch (stick + glowing flame head)
-            float[] tmp = new float[2 * 36 * 9];
-            n0 = appendHandBox(tmp, n0, -0.10f, 0.10f, -0.46f, 0.22f, -0.10f, 0.10f, 12, 0f);
-            n0 = appendHandBox(tmp, n0, -0.17f, 0.17f, 0.22f, 0.54f, -0.17f, 0.17f, def.topTile, 1f);
-            data = new float[n0];
-            System.arraycopy(tmp, 0, data, 0, n0);
+            // 1.9.2: fully volumetric hand torch — no sheet: log pommel, shaft, two iron bands, brazier cup, 3D flame crown + 4 flame petals
+            float[] tmp = new float[40 * 36 * 9];
+            int ft = def.topTile;
+            n0 = appendHandBox(tmp, n0, -.14f, .14f, -.52f, -.36f, -.14f, .14f, 5, 0f);
+            n0 = appendHandBox(tmp, n0, -.085f, .085f, -.40f, .20f, -.085f, .085f, 12, 0f);
+            n0 = appendHandBox(tmp, n0, -.13f, .13f, -.40f, -.30f, -.13f, .13f, 128, 0f);
+            n0 = appendHandBox(tmp, n0, -.14f, .14f, .16f, .28f, -.14f, .14f, 128, 0f);
+            n0 = appendHandBox(tmp, n0, -.21f, .21f, .26f, .50f, -.21f, .21f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.10f, .10f, .48f, .68f, -.10f, .10f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.27f, -.17f, .30f, .46f, -.13f, .13f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, .17f, .27f, .30f, .46f, -.13f, .13f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.13f, .13f, .30f, .46f, -.27f, -.17f, ft, 1f);
+            n0 = appendHandBox(tmp, n0, -.13f, .13f, .30f, .46f, .17f, .27f, ft, 1f);
+            data = java.util.Arrays.copyOf(tmp, n0);
         } else if (!def.placeable) {
-            // 1.9.1: tools / ingots / food are extruded 3D objects (thin beveled slab), never full cubes
-            float[] tmp = new float[36 * 9];
-            n0 = appendHandBox(tmp, 0, -0.44f, 0.44f, -0.44f, 0.44f, -0.085f, 0.085f, def.topTile, def.luminance);
-            data = new float[n0];
-            System.arraycopy(tmp, 0, data, 0, n0);
+            // 1.9.2: real multi-cuboid 3D held items (swords, tools, armour, ingots, food, bows...) — thin paper slabs removed
+            float[] tmp = new float[48 * 36 * 9];
+            n0 = appendItemModel(tmp, def, blockId);
+            data = java.util.Arrays.copyOf(tmp, n0);
         } else {
-            data = new float[6 * 6 * 9];
+            float[] tmp = new float[6 * 6 * 9];
             int n = 0;
             float tx = 1f / Blocks.ATLAS_COLS, ty = 1f / Blocks.ATLAS_ROWS;
             float inset = 0.0012f;
@@ -1262,17 +1270,18 @@ public class InkRenderer implements Disposable {
                 float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
                 for (int q = 0; q < 6; q++) {
                     int vi = quad[q];
-                    data[n++] = CUBE_FACES[f][vi][0];
-                    data[n++] = CUBE_FACES[f][vi][1];
-                    data[n++] = CUBE_FACES[f][vi][2];
-                    data[n++] = uvs[vi * 2];
-                    data[n++] = uvs[vi * 2 + 1];
+                    tmp[n++] = CUBE_FACES[f][vi][0];
+                    tmp[n++] = CUBE_FACES[f][vi][1];
+                    tmp[n++] = CUBE_FACES[f][vi][2];
+                    tmp[n++] = uvs[vi * 2];
+                    tmp[n++] = uvs[vi * 2 + 1];
                     float s = def.luminance > 0.5f ? 1f : SHADE[f];
-                    data[n++] = s; data[n++] = s; data[n++] = s;
-                    data[n++] = def.luminance;
+                    tmp[n++] = s; tmp[n++] = s; tmp[n++] = s;
+                    tmp[n++] = def.luminance;
                 }
             }
             n0 = n;
+            data = java.util.Arrays.copyOf(tmp, n0);
         }
         handData = data;
         handMesh = new Mesh(false, Math.max(36, n0 / 9), 0,
@@ -1280,6 +1289,176 @@ public class InkRenderer implements Disposable {
                 new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
                 new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
         handMesh.setVertices(data);
+    }
+
+    /** 1.9.2: builds genuine multi-part, all-axis volumetric models for held non-block items. */
+    private static int appendItemModel(float[] out, BlockDef def, int blockId) {
+        int n = 0;
+        ItemDef it = Blocks.item(blockId);
+        int ty = it == null ? -1 : it.type;
+        String key = def.key == null ? "" : def.key;
+        int tile = def.topTile, wood = 12, log = 5, iron = 128, gold = 87, white = 28, red = 21, stone = 15;
+        if (ty == ItemDef.TOOL_SWORD) {
+            n = appendHandBox(out, n, -.075f, .075f, -.52f, -.16f, -.07f, .07f, log, 0f);      // grip
+            n = appendHandBox(out, n, -.26f, .26f, -.21f, -.10f, -.10f, .10f, gold, 0f);       // crossguard
+            n = appendHandBox(out, n, -.11f, .11f, -.12f, .54f, -.065f, .065f, tile, 0f);      // blade
+            n = appendHandBox(out, n, -.06f, .06f, .54f, .69f, -.05f, .05f, tile, 0f);         // tip
+            n = appendHandBox(out, n, -.028f, .028f, -.08f, .48f, -.095f, -.062f, white, 0.05f); // raised ridge
+            n = appendHandBox(out, n, -.10f, .10f, -.57f, -.50f, -.095f, .095f, gold, 0f);     // pommel
+        } else if (ty == ItemDef.TOOL_PICK) {
+            n = appendHandBox(out, n, -.06f, .06f, -.52f, .30f, -.06f, .06f, log, 0f);
+            n = appendHandBox(out, n, -.20f, .20f, .21f, .41f, -.09f, .09f, tile, 0f);
+            n = appendHandBox(out, n, -.50f, -.16f, .15f, .33f, -.075f, .075f, tile, 0f);
+            n = appendHandBox(out, n, .16f, .50f, .15f, .33f, -.075f, .075f, tile, 0f);
+            n = appendHandBox(out, n, -.55f, -.45f, .05f, .20f, -.055f, .055f, tile, 0f);
+            n = appendHandBox(out, n, .45f, .55f, .05f, .20f, -.055f, .055f, tile, 0f);
+            n = appendHandBox(out, n, -.10f, .10f, .33f, .41f, -.11f, .11f, iron, 0f);
+        } else if (ty == ItemDef.TOOL_AXE) {
+            n = appendHandBox(out, n, -.065f, .065f, -.52f, .32f, -.065f, .065f, log, 0f);
+            n = appendHandBox(out, n, -.18f, .30f, .10f, .46f, -.10f, .10f, tile, 0f);
+            n = appendHandBox(out, n, .30f, .52f, .02f, .46f, -.055f, .055f, tile, 0f);
+            n = appendHandBox(out, n, .16f, .34f, -.08f, .14f, -.075f, .075f, tile, 0f);
+            n = appendHandBox(out, n, -.28f, -.16f, .18f, .38f, -.085f, .085f, tile, 0f);
+            n = appendHandBox(out, n, -.11f, .11f, .42f, .49f, -.12f, .12f, iron, 0f);
+        } else if (ty == ItemDef.TOOL_SHOVEL) {
+            n = appendHandBox(out, n, -.055f, .055f, -.52f, .32f, -.055f, .055f, log, 0f);
+            n = appendHandBox(out, n, -.11f, .11f, .26f, .34f, -.11f, .11f, iron, 0f);
+            n = appendHandBox(out, n, -.20f, .20f, .32f, .58f, -.075f, .075f, tile, 0f);
+            n = appendHandBox(out, n, -.13f, .13f, .58f, .70f, -.06f, .06f, tile, 0f);
+            n = appendHandBox(out, n, -.08f, .08f, .70f, .76f, -.045f, .045f, tile, 0f);
+        } else if (ty == ItemDef.TOOL_HOE) {
+            n = appendHandBox(out, n, -.055f, .055f, -.52f, .32f, -.055f, .055f, log, 0f);
+            n = appendHandBox(out, n, -.09f, .12f, .28f, .38f, -.07f, .07f, iron, 0f);
+            n = appendHandBox(out, n, .08f, .48f, .30f, .41f, -.065f, .065f, tile, 0f);
+            n = appendHandBox(out, n, .39f, .48f, .14f, .34f, -.055f, .055f, tile, 0f);
+        } else if (ty == ItemDef.SHIELD) {
+            n = appendHandBox(out, n, -.30f, .30f, -.42f, .34f, -.08f, .08f, tile, 0f);
+            n = appendHandBox(out, n, -.36f, -.30f, -.46f, .38f, -.10f, .10f, iron, 0f);
+            n = appendHandBox(out, n, .30f, .36f, -.46f, .38f, -.10f, .10f, iron, 0f);
+            n = appendHandBox(out, n, -.30f, .30f, .34f, .42f, -.10f, .10f, iron, 0f);
+            n = appendHandBox(out, n, -.30f, .30f, -.48f, -.40f, -.10f, .10f, iron, 0f);
+            n = appendHandBox(out, n, -.12f, .12f, -.12f, .12f, -.14f, -.06f, gold, 0f);
+            n = appendHandBox(out, n, -.08f, .08f, -.34f, .12f, .08f, .16f, log, 0f);
+        } else if (ty == ItemDef.ARMOR) {
+            int slot = it.armorSlot;
+            if (slot == 0) {
+                n = appendHandBox(out, n, -.29f, .29f, .02f, .34f, -.27f, .27f, tile, 0f);
+                n = appendHandBox(out, n, -.38f, .38f, -.10f, .02f, -.34f, .34f, tile, 0f);
+                n = appendHandBox(out, n, -.07f, .07f, -.24f, .04f, .25f, .33f, iron, 0f);
+                n = appendHandBox(out, n, -.20f, .20f, .34f, .42f, -.18f, .18f, gold, 0f);
+            } else if (slot == 1) {
+                n = appendHandBox(out, n, -.32f, .32f, -.30f, .32f, -.20f, .20f, tile, 0f);
+                n = appendHandBox(out, n, -.50f, -.30f, .08f, .34f, -.22f, .22f, tile, 0f);
+                n = appendHandBox(out, n, .30f, .50f, .08f, .34f, -.22f, .22f, tile, 0f);
+                n = appendHandBox(out, n, -.20f, .20f, .32f, .42f, -.16f, .16f, gold, 0f);
+                n = appendHandBox(out, n, -.24f, .24f, -.22f, -.08f, .20f, .26f, gold, 0f);
+            } else if (slot == 2) {
+                n = appendHandBox(out, n, -.31f, -.05f, -.48f, .26f, -.18f, .18f, tile, 0f);
+                n = appendHandBox(out, n, .05f, .31f, -.48f, .26f, -.18f, .18f, tile, 0f);
+                n = appendHandBox(out, n, -.34f, .34f, .20f, .32f, -.20f, .20f, tile, 0f);
+                n = appendHandBox(out, n, -.34f, .34f, .26f, .34f, -.22f, .22f, gold, 0f);
+            } else {
+                n = appendHandBox(out, n, -.32f, -.06f, -.38f, -.02f, -.18f, .26f, tile, 0f);
+                n = appendHandBox(out, n, .06f, .32f, -.38f, -.02f, -.18f, .26f, tile, 0f);
+                n = appendHandBox(out, n, -.34f, -.04f, -.52f, -.38f, -.22f, .32f, iron, 0f);
+                n = appendHandBox(out, n, .04f, .34f, -.52f, -.38f, -.22f, .32f, iron, 0f);
+                n = appendHandBox(out, n, -.32f, -.06f, -.04f, .06f, -.20f, .28f, gold, 0f);
+                n = appendHandBox(out, n, .06f, .32f, -.04f, .06f, -.20f, .28f, gold, 0f);
+            }
+        } else if (ty == ItemDef.FOOD) {
+            if (key.contains("tea") || key.contains("wine") || key.contains("honey") || key.contains("soup")
+                    || key.contains("tangyuan") || key.contains("jar") || key.contains("iced") || key.contains("hong")) {
+                n = appendHandBox(out, n, -.23f, .23f, -.42f, .04f, -.20f, .20f, tile, 0f);
+                n = appendHandBox(out, n, -.15f, .15f, .04f, .30f, -.13f, .13f, tile, 0f);
+                n = appendHandBox(out, n, -.085f, .085f, .30f, .44f, -.085f, .085f, tile, 0f);
+                n = appendHandBox(out, n, -.11f, .11f, .44f, .52f, -.11f, .11f, wood, 0f);
+                n = appendHandBox(out, n, -.245f, .245f, -.20f, -.02f, -.215f, .215f, white, 0f);
+            } else if (key.contains("cake") || key.contains("pie") || key.contains("mooncake")) {
+                n = appendHandBox(out, n, -.38f, .38f, -.34f, -.14f, -.32f, .32f, tile, 0f);
+                n = appendHandBox(out, n, -.34f, .34f, -.14f, .10f, -.28f, .28f, white, 0f);
+                n = appendHandBox(out, n, -.28f, .28f, .10f, .28f, -.23f, .23f, tile, 0f);
+                n = appendHandBox(out, n, -.14f, .14f, .28f, .40f, -.12f, .12f, red, 0f);
+                n = appendHandBox(out, n, -.05f, .05f, .40f, .48f, -.05f, .05f, gold, 0f);
+            } else {
+                n = appendHandBox(out, n, -.36f, .36f, -.33f, -.08f, -.30f, .30f, tile, 0f);
+                n = appendHandBox(out, n, -.30f, .30f, -.08f, .14f, -.25f, .25f, tile, 0f);
+                n = appendHandBox(out, n, -.18f, .18f, .14f, .32f, -.15f, .15f, tile, 0f);
+                n = appendHandBox(out, n, -.14f, .14f, .32f, .40f, -.11f, .11f, gold, 0f);
+            }
+        } else if (ty == ItemDef.CURRENCY) {
+            n = appendHandBox(out, n, -.40f, .40f, -.34f, -.18f, -.22f, .22f, tile, 0.12f);
+            n = appendHandBox(out, n, -.34f, .34f, -.18f, -.04f, -.16f, .16f, tile, 0.12f);
+            n = appendHandBox(out, n, -.28f, .28f, -.04f, .10f, -.14f, .14f, tile, 0.12f);
+        } else if (key.equals("bow")) {
+            n = appendHandBox(out, n, -.10f, .10f, -.20f, .20f, -.075f, .075f, log, 0f);
+            n = appendHandBox(out, n, -.06f, .24f, .18f, .40f, -.06f, .06f, wood, 0f);
+            n = appendHandBox(out, n, -.14f, .14f, .38f, .56f, -.05f, .05f, wood, 0f);
+            n = appendHandBox(out, n, -.06f, .24f, -.40f, -.18f, -.06f, .06f, wood, 0f);
+            n = appendHandBox(out, n, -.14f, .14f, -.56f, -.38f, -.05f, .05f, wood, 0f);
+            n = appendHandBox(out, n, -.29f, -.25f, -.52f, .52f, -.025f, .025f, white, 0f);
+        } else if (key.equals("arrow")) {
+            n = appendHandBox(out, n, -.035f, .035f, -.46f, .50f, -.035f, .035f, wood, 0f);
+            n = appendHandBox(out, n, -.12f, .12f, .46f, .62f, -.05f, .05f, iron, 0f);
+            n = appendHandBox(out, n, -.14f, -.02f, -.46f, -.26f, -.025f, .025f, white, 0f);
+            n = appendHandBox(out, n, .02f, .14f, -.46f, -.26f, -.025f, .025f, white, 0f);
+            n = appendHandBox(out, n, -.075f, .075f, -.46f, -.34f, -.025f, .025f, red, 0f);
+        } else if (key.contains("stick") || key.contains("rod") || key.contains("flute") || key.contains("brush")
+                || key.contains("spyglass") || key.contains("tinderbox") || key.contains("horn") || key.contains("drums")) {
+            n = appendHandBox(out, n, -.06f, .06f, -.52f, .44f, -.06f, .06f, tile, 0f);
+            n = appendHandBox(out, n, -.095f, .095f, -.42f, -.30f, -.095f, .095f, log, 0f);
+            n = appendHandBox(out, n, -.095f, .095f, -.30f, -.20f, -.095f, .095f, gold, 0f);
+            if (key.contains("brush")) n = appendHandBox(out, n, -.13f, .13f, .44f, .66f, -.11f, .11f, white, 0f);
+            else n = appendHandBox(out, n, -.12f, .12f, .44f, .56f, -.12f, .12f, iron, 0f);
+        } else if (key.equals("bucket") || key.equals("bowl")) {
+            boolean big = key.equals("bucket");
+            float r = big ? 0.36f : 0.34f, h = big ? 0.52f : 0.30f;
+            n = appendHandBox(out, n, -r, r, -.46f, -.46f + (big ? 0.10f : 0.16f), -r, r, tile, 0f);
+            n = appendHandBox(out, n, -r, -r + 0.09f, -.36f, -.46f + h, -r, r, tile, 0f);
+            n = appendHandBox(out, n, r - 0.09f, r, -.36f, -.46f + h, -r, r, tile, 0f);
+            n = appendHandBox(out, n, -r, r, -.36f, -.46f + h, -r, -r + 0.09f, tile, 0f);
+            n = appendHandBox(out, n, -r, r, -.36f, -.46f + h, r - 0.09f, r, tile, 0f);
+            if (big) n = appendHandBox(out, n, -.28f, .28f, -.08f, .02f, -.04f, .04f, iron, 0f);
+        } else if (key.equals("shears")) {
+            n = appendHandBox(out, n, -.09f, .09f, -.05f, .56f, -.09f, -.02f, tile, 0f);
+            n = appendHandBox(out, n, -.09f, .09f, -.05f, .56f, .02f, .09f, tile, 0f);
+            n = appendHandBox(out, n, -.28f, -.12f, -.32f, .06f, -.10f, .10f, red, 0f);
+            n = appendHandBox(out, n, .12f, .28f, -.32f, .06f, -.10f, .10f, red, 0f);
+            n = appendHandBox(out, n, -.08f, .08f, -.12f, .04f, -.12f, .12f, iron, 0f);
+        } else if (key.contains("paper") || key.contains("scroll") || key.contains("talisman") || key.contains("name_tag")) {
+            n = appendHandBox(out, n, -.34f, .34f, -.30f, .30f, -.045f, .045f, tile, 0f);
+            n = appendHandBox(out, n, -.38f, .38f, .30f, .40f, -.11f, .11f, wood, 0f);
+            n = appendHandBox(out, n, -.38f, .38f, -.40f, -.30f, -.11f, .11f, wood, 0f);
+            n = appendHandBox(out, n, -.15f, .15f, -.25f, .25f, .045f, .075f, red, 0f);
+        } else if (key.contains("ingot") || key.contains("nugget") || key.contains("dark_iron") || key.contains("cold_iron")
+                || key.contains("meteor_iron") || key.contains("white_copper") || key.contains("bronze_ingot")) {
+            if (key.contains("nugget")) {
+                n = appendHandBox(out, n, -.20f, .06f, -.22f, .04f, -.18f, .18f, tile, 0f);
+                n = appendHandBox(out, n, .02f, .24f, -.14f, .14f, -.14f, .14f, tile, 0f);
+                n = appendHandBox(out, n, -.18f, .10f, .04f, .20f, -.12f, .12f, tile, 0f);
+            } else {
+                n = appendHandBox(out, n, -.42f, .42f, -.34f, -.16f, -.25f, .25f, tile, 0f);
+                n = appendHandBox(out, n, -.36f, .36f, -.16f, -.02f, -.20f, .20f, tile, 0f);
+                n = appendHandBox(out, n, -.32f, .32f, -.02f, .12f, -.17f, .17f, tile, 0f);
+                n = appendHandBox(out, n, -.30f, .30f, -.22f, .24f, -.04f, .04f, tile, 0f);
+            }
+        } else if (key.contains("diamond") || key.contains("emerald") || key.contains("carbon") || key.contains("graphite")
+                || key.contains("coal") || key.contains("crystal") || key.contains("flint") || key.contains("amber")
+                || key.contains("agate") || key.contains("mica") || key.contains("glaze") || key.contains("azurite")
+                || key.contains("malachite") || key.contains("cinnabar") || key.contains("realgar") || key.contains("gamboge")
+                || key.contains("jade") || key.contains("ink_stone") || key.contains("ink_crystal")) {
+            n = appendHandBox(out, n, -.16f, .16f, -.20f, .20f, -.16f, .16f, tile, 0.06f);
+            n = appendHandBox(out, n, -.24f, .24f, -.08f, .08f, -.12f, .12f, tile, 0.06f);
+            n = appendHandBox(out, n, -.12f, .12f, -.08f, .08f, -.24f, .24f, tile, 0.06f);
+            n = appendHandBox(out, n, -.10f, .10f, .20f, .34f, -.10f, .10f, tile, 0.06f);
+            n = appendHandBox(out, n, -.10f, .10f, -.34f, -.20f, -.10f, .10f, tile, 0.06f);
+        } else {
+            // generic 3D material/supply parcel: layered crate with strap and knob, never a flat card
+            n = appendHandBox(out, n, -.34f, .34f, -.34f, .14f, -.28f, .28f, tile, 0f);
+            n = appendHandBox(out, n, -.28f, .28f, .14f, .32f, -.22f, .22f, tile, 0f);
+            n = appendHandBox(out, n, -.40f, .40f, -.08f, .04f, -.31f, .31f, wood, 0f);
+            n = appendHandBox(out, n, -.12f, .12f, .32f, .44f, -.12f, .12f, gold, 0f);
+        }
+        return n;
     }
 
     /** Appends one cuboid to a hand mesh vertex array (pos3 uv2 rgba9) and returns the new write offset. */
