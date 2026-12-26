@@ -150,10 +150,12 @@ public class SettingsPanel extends StackHolder {
 
         // ============ footer
         Table footer = new Table();
-        footer.add(InkUI.label("提示：画质等级会联动下方全部画质选项；部分选项（DLSS / FSR / XeSS / 帧生成）仅在检测到对应显卡时出现", Assets.b14, InkUI.TEXT_LIGHT_MUTED)).left().expandX().left();
+        footer.add(InkUI.label(GameSettings.isMobilePlatform()
+                ? "手机已启用轻量渲染管线：简化云层、关闭屏幕空间光追/泛光并自动调节渲染精度；画质等级会联动手机档位"
+                : "提示：画质等级会联动下方全部画质选项；部分选项（DLSS / FSR / XeSS / 帧生成）仅在检测到对应显卡时出现", Assets.b14, InkUI.TEXT_LIGHT_MUTED)).left().expandX().left();
         InkButton reset = new InkButton("恢复默认", InkButton.INK, 20, true, 130, 40, new Runnable() {
             @Override public void run() {
-                GameSettings d = new GameSettings();
+                GameSettings d = GameSettings.defaultsForPlatform();
                 s.copyFrom(d);
                 s.normalize();
                 s.save();

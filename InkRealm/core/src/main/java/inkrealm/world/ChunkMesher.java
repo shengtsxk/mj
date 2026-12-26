@@ -6,6 +6,9 @@ import java.util.Arrays;
 public final class ChunkMesher {
     public static final int FLOATS_PER_VERTEX = 9; // pos3, uv2, color4 (rgb shade, a emission)
     private static final int SNAP = 18;
+    /** 1.9.2 Android: lighter 3D prop/crop geometry (still real cuboids, just fewer hidden/duplicate parts). */
+    public static volatile boolean liteProps = false;
+    private static final float[][] CROP_STEMS = {{0.46f, 0.46f}, {0.52f, 0.50f}, {0.43f, 0.56f}};
 
     // Face order: +X, -X, +Y, -Y, +Z, -Z
     private static final int[] NX = { 1, -1, 0, 0, 0, 0};
@@ -251,8 +254,8 @@ public final class ChunkMesher {
         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
         float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
         float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
-        float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
         for (int f = 0; f < 6; f++) {
+            if (liteProps && f == 3) continue; // prop undersides sit on the ground and are never visible on phones
             float shade = em > 0.5f ? 1f : SHADE[f];
             for (int q = 0; q < 6; q++) {
                 int vi = QUAD[q];
@@ -264,7 +267,9 @@ public final class ChunkMesher {
                 if (f == 0 || f == 1) { py = y0 + (y1 - y0) * offV; pz = z0 + (z1 - z0) * offU; }
                 if (f == 2 || f == 3) { px = x0 + (x1 - x0) * offU; pz = z0 + (z1 - z0) * offV; }
                 if (f == 4 || f == 5) { px = x0 + (x1 - x0) * offU; py = y0 + (y1 - y0) * offV; }
-                op.vertex(px + x + worldOx, py + y, pz + z + worldOz, uvs[vi * 2], uvs[vi * 2 + 1],
+                float uu = (vi == 0 || vi == 3) ? u0 : u1;
+                float vv = (vi < 2) ? vb : vt;
+                op.vertex(px + x + worldOx, py + y, pz + z + worldOz, uu, vv,
                         shade, shade, shade, em);
             }
         }
@@ -276,21 +281,21 @@ public final class ChunkMesher {
         int kind = rel / 3, stage = rel % 3;
         float h = 0.26f + stage * 0.23f;
         int leaf = 7;
-        float[][] stems = {{0.46f, 0.46f}, {0.52f, 0.50f}, {0.43f, 0.56f}};
-        for (int i = 0; i < stems.length; i++) {
-            float sx = stems[i][0], sz = stems[i][1];
+        boolean lite = liteProps;
+        for (int i = 0; i < CROP_STEMS.length; i++) {
+            float sx = CROP_STEMS[i][0], sz = CROP_STEMS[i][1];
             float sw = 0.055f + stage * 0.008f;
             float sh = h * (0.82f + i * 0.10f);
             emitBox(op, x, y, z, worldOx, worldOz, sx - sw, sx + sw, 0.02f, 0.02f + sh, sz - sw, sz + sw, leaf, 0f);
-            // paired 3D leaves along the stalk
+            // 3D leaves along the stalk (phone path: one leaf per stalk, desktop keeps the pair)
             emitBox(op, x, y, z, worldOx, worldOz, sx - 0.19f, sx - 0.03f, 0.06f + sh * 0.35f, 0.12f + sh * 0.35f, sz - 0.035f, sz + 0.035f, leaf, 0f);
-            emitBox(op, x, y, z, worldOx, worldOz, sx + 0.03f, sx + 0.19f, 0.06f + sh * 0.58f, 0.12f + sh * 0.58f, sz - 0.035f, sz + 0.035f, leaf, 0f);
+            if (!lite) emitBox(op, x, y, z, worldOx, worldOz, sx + 0.03f, sx + 0.19f, 0.06f + sh * 0.58f, 0.12f + sh * 0.58f, sz - 0.035f, sz + 0.035f, leaf, 0f);
             // 3D grain/seed head on mature stalks
             if (stage >= 1) {
                 float hy = 0.02f + sh;
                 float hr = stage == 2 ? 0.10f : 0.065f;
                 emitBox(op, x, y, z, worldOx, worldOz, sx - hr, sx + hr, hy - 0.03f, hy + 0.20f, sz - hr * 0.8f, sz + hr * 0.8f, def.topTile, 0f);
-                emitBox(op, x, y, z, worldOx, worldOz, sx - hr * 0.55f, sx + hr * 0.55f, hy + 0.20f, hy + 0.28f, sz - hr * 0.55f, sz + hr * 0.55f, def.topTile, 0f);
+                if (!lite) emitBox(op, x, y, z, worldOx, worldOz, sx - hr * 0.55f, sx + hr * 0.55f, hy + 0.20f, hy + 0.28f, sz - hr * 0.55f, sz + hr * 0.55f, def.topTile, 0f);
             }
         }
         if (kind == 3 && stage == 2) {

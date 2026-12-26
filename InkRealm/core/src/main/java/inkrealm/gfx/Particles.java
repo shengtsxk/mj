@@ -33,6 +33,9 @@ public class Particles {
     private final float[] buf = new float[MAX * FLOATS_PER_QUAD];
     private final Mesh mesh;
     private final VertexAttributes attrs;
+    private static final int[] QUAD_VERT = {0, 1, 2, 2, 3, 0};
+    private static final float[] SIGN = {-1f, 1f, 1f, -1f};
+    private final com.badlogic.gdx.math.Vector3 rightTmp = new com.badlogic.gdx.math.Vector3();
 
     public Particles() {
         attrs = new VertexAttributes(
@@ -187,31 +190,36 @@ public class Particles {
     public void render(ShaderProgram shader, PerspectiveCamera cam, Texture atlas, float time) {
         if (list.isEmpty()) return;
         int n = 0;
-        float rx = cam.direction.cpy().crs(cam.up).nor().x;
-        float ry = cam.direction.cpy().crs(cam.up).nor().y;
-        float rz = cam.direction.cpy().crs(cam.up).nor().z;
+        // 1.9.2 Android GC fix: no Vector3.cpy() / temporary float[] per particle (old path allocated ~8 arrays*260 every frame)
+        float dx = cam.direction.x, dy = cam.direction.y, dz = cam.direction.z;
+        float upx = cam.up.x, upy = cam.up.y, upz = cam.up.z;
+        rightTmp.set(dy * upz - dz * upy, dz * upx - dx * upz, dx * upy - dy * upx);
+        if (rightTmp.len2() > 1e-8f) rightTmp.nor();
+        float rx = rightTmp.x * 1f, ry = rightTmp.y * 1f, rz = rightTmp.z * 1f;
         float ux = cam.up.x, uy = cam.up.y, uz = cam.up.z;
         final float tileU = 1f / Blocks.ATLAS_COLS, tileV = 1f / Blocks.ATLAS_ROWS;
-        for (P p : list) {
+        for (int pi = 0; pi < list.size(); pi++) {
+            P p = list.get(pi);
             float fade = Math.min(1f, p.life / Math.min(0.35f, p.maxLife * 0.5f));
             float half = p.size * (p.tile == Blocks.TILE_PETAL ? 1f : (0.7f + 0.3f * (p.life / p.maxLife)));
             float cosR = (float) Math.cos(p.rot), sinR = (float) Math.sin(p.rot);
             int col = p.tile % Blocks.ATLAS_COLS, row = (p.tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
             float u0 = col * tileU, u1 = (col + 1) * tileU, vt = row * tileV, vb = (row + 1) * tileV;
-            float[] uvs = {u0, vb, u1, vb, u1, vt, u0, vt};
-            float[] sx = {-half, half, half, -half}, sy = {-half, -half, half, half};
-            // rotate in billboard plane
+            float br = p.glow ? 1.5f : 1.0f;
+            float cr = p.r * br, cg = p.g * br, cb = p.b * br, ca = p.a * fade;
             for (int q = 0; q < 6; q++) {
-                int vi = (q == 0 ? 0 : q == 1 ? 1 : q == 2 ? 2 : q == 3 ? 2 : q == 4 ? 3 : 0);
-                float lx = sx[vi] * cosR - sy[vi] * sinR, ly = sx[vi] * sinR + sy[vi] * cosR;
-                buf[n++] = p.x + rx * lx + ux * ly;
-                buf[n++] = p.y + ry * lx + uy * ly;
-                buf[n++] = p.z + rz * lx + uz * ly;
-                buf[n++] = uvs[vi * 2];
-                buf[n++] = uvs[vi * 2 + 1];
-                float br = p.glow ? 1.5f : 1.0f;
-                buf[n++] = p.r * br; buf[n++] = p.g * br; buf[n++] = p.b * br;
-                buf[n++] = p.a * fade;
+                int vi = QUAD_VERT[q];
+                // rotate the four corners in the billboard plane: corner signs are (-,-),(+,-),(+,+),(-,+)
+                float sx = SIGN[vi], sy = (vi == 0 || vi == 3) ? -1f : 1f;
+                float wx = sx * half, wy = sy * half;
+                float plx = wx * cosR - wy * sinR, ply = wx * sinR + wy * cosR;
+                buf[n++] = p.x + rx * plx + ux * ply;
+                buf[n++] = p.y + ry * plx + uy * ply;
+                buf[n++] = p.z + rz * plx + uz * ply;
+                buf[n++] = (vi == 0 || vi == 3) ? u0 : u1;
+                buf[n++] = (vi < 2) ? vb : vt;
+                buf[n++] = cr; buf[n++] = cg; buf[n++] = cb;
+                buf[n++] = ca;
             }
         }
         mesh.setVertices(buf, 0, n);

@@ -45,15 +45,22 @@ public class World implements Disposable {
     private int offsetRadius = -1;
     private final VertexAttributes vertexAttributes;
     public int uploadedThisFrame = 0;
+    /** 1.9.2 Android: one low-priority generator thread, smaller upload/mesh budgets, lighter 3D prop meshes. */
+    private final boolean mobileLow;
 
     public World(long seed, String worldType) {
         Blocks.initCore();
         this.seed = seed;
         this.worldType = worldType == null ? "shanshui" : worldType;
+        boolean mob = false;
+        try { mob = inkrealm.core.PlatformHost.get().isMobile(); } catch (Throwable ignored) {}
+        this.mobileLow = mob;
+        ChunkMesher.liteProps = mob;
         this.generator = new WorldGen(seed, this.worldType);
-        int threads = Math.max(1, Math.min(2, Runtime.getRuntime().availableProcessors() - 1));
-        this.genPool = Executors.newFixedThreadPool(threads, r -> { Thread t = new Thread(r, "InkRealm-Gen"); t.setDaemon(true); return t; });
-        this.meshPool = Executors.newFixedThreadPool(1, r -> { Thread t = new Thread(r, "InkRealm-Mesh"); t.setDaemon(true); return t; });
+        final boolean mobLow = mob;
+        int threads = Math.max(1, Math.min(mobLow ? 1 : 2, Runtime.getRuntime().availableProcessors() - 1));
+        this.genPool = Executors.newFixedThreadPool(threads, r -> { Thread t = new Thread(r, "InkRealm-Gen"); t.setDaemon(true); if (mobLow) { try { t.setPriority(Thread.NORM_PRIORITY - 1); } catch (Throwable ignored) {} } return t; });
+        this.meshPool = Executors.newFixedThreadPool(1, r -> { Thread t = new Thread(r, "InkRealm-Mesh"); t.setDaemon(true); if (mobLow) { try { t.setPriority(Thread.NORM_PRIORITY - 1); } catch (Throwable ignored) {} } return t; });
         this.vertexAttributes = new VertexAttributes(
                 new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
@@ -243,13 +250,15 @@ public class World implements Disposable {
 
         // upload a small budget of meshes per frame for stable frame times
         long start = System.nanoTime();
+        int uploadCap = mobileLow ? 2 : 3;
+        long uploadBudget = mobileLow ? 4_500_000L : 7_000_000L;
         ChunkMesher.MeshData md;
         while ((md = meshResults.poll()) != null) {
-            if (uploadedThisFrame >= 3) {
+            if (uploadedThisFrame >= uploadCap) {
                 meshResults.add(md); // keep for next frame; will be retried
                 break;
             }
-            if (System.nanoTime() - start > 7_000_000L && uploadedThisFrame > 0) {
+            if (System.nanoTime() - start > uploadBudget && uploadedThisFrame > 0) {
                 meshResults.add(md); break;
             }
             meshJobs.decrementAndGet();
@@ -271,14 +280,15 @@ public class World implements Disposable {
         for (int[] o : offsets) {
             int cx = pcx + o[0], cz = pcz + o[1];
             if (!chunks.containsKey(key(cx, cz)) && !genPending.containsKey(key(cx, cz))) {
-                if (genJobs.get() < 6) scheduleGen(cx, cz);
+                if (genJobs.get() < (mobileLow ? 3 : 6)) scheduleGen(cx, cz);
             }
         }
 
         // schedule meshing for loaded chunks (nearest first)
-        if (meshJobs.get() < 2) {
+        int meshCap = mobileLow ? 1 : 2;
+        if (meshJobs.get() < meshCap) {
             for (int[] o : offsets) {
-                if (meshJobs.get() >= 2) break;
+                if (meshJobs.get() >= meshCap) break;
                 int cx = pcx + o[0], cz = pcz + o[1];
                 Chunk c = getChunk(cx, cz);
                 if (c != null && !c.meshing && (!c.meshDirty && c.uploadedVersion == c.version)) continue;

@@ -83,6 +83,9 @@ public class GameSettings {
     public int mipmapLevel = 3;
     public int cloudLayer2 = 1; // 第二层高云
     public float bloomStrength = 1.25f;
+    /** 安卓性能优化配置版本；旧值会在升级后自动套用一次手机流畅方案，不影响电脑端设置。 */
+    public int mobileTune = 0;
+    public static final int MOBILE_TUNE_VERSION = 1;
 
     public void copyFrom(GameSettings o) {
         viewDistance = o.viewDistance; renderScale = o.renderScale; rtMode = o.rtMode; gpuRtChoice = o.gpuRtChoice;
@@ -102,6 +105,62 @@ public class GameSettings {
         translucentLeaves = o.translucentLeaves; smoothLighting = o.smoothLighting; biomeBlend = o.biomeBlend;
         entityDistance = o.entityDistance; entityShadows = o.entityShadows; vignette = o.vignette;
         chunkFade = o.chunkFade; mipmapLevel = o.mipmapLevel; cloudLayer2 = o.cloudLayer2; bloomStrength = o.bloomStrength;
+        mobileTune = o.mobileTune;
+    }
+
+    /** True on Android / mobile hosts; core tests and server run without a PlatformHost. */
+    public static boolean isMobilePlatform() {
+        try { return PlatformHost.get().isMobile(); } catch (Throwable ignored) { return false; }
+    }
+
+    /** Defaults suitable for the current platform (Android gets the mobile performance profile). */
+    public static GameSettings defaultsForPlatform() {
+        GameSettings s = new GameSettings();
+        if (isMobilePlatform()) s.applyMobileDefaults();
+        return s;
+    }
+
+    /** Fresh-install / one-time migration profile for Android: same world and UI, far less GPU load. */
+    public void applyMobileDefaults() {
+        qualityPreset = 1;
+        applyMobileQualityPreset(1);
+        mobileTune = MOBILE_TUNE_VERSION;
+    }
+
+    /** Android-only presets: never fall back to the desktop high settings. */
+    private void applyMobileQualityPreset(int idx) {
+        qualityPreset = Math.max(0, Math.min(3, idx));
+        rtMode = 0; gpuRtChoice = 0; frameGen = false; motionBlur = 0; upscaler = 4; cinematicBloom = false;
+        vsync = true; maxFps = 60; aaMode = 0; superSample = 0; entityShadows = false; translucentLeaves = false;
+        switch (qualityPreset) {
+            case 0: // 流畅优先
+                renderScale = 0.55f; viewDistance = 3; textureQuality = 0; shadowQuality = 0; postQuality = 0;
+                inkStrength = 0.72f; windLevel = 0; particleDensity = 0; cloudQuality = 0; cloudDistance = 48;
+                weatherRadius = 24; biomeBlend = 2; entityDistance = 50; chunkFade = 0.05f; mipmapLevel = 1;
+                cloudLayer2 = 0; bloomStrength = 0.6f;
+                break;
+            case 1: // 均衡（安卓默认）
+                renderScale = 0.70f; viewDistance = 4; textureQuality = 1; shadowQuality = 0; postQuality = 1;
+                inkStrength = 0.82f; windLevel = 1; particleDensity = 1; cloudQuality = 1; cloudDistance = 64;
+                weatherRadius = 32; biomeBlend = 3; entityDistance = 56; chunkFade = 0.15f; mipmapLevel = 2;
+                cloudLayer2 = 0; bloomStrength = 0.8f;
+                break;
+            case 2: // 高
+                renderScale = 0.80f; viewDistance = 5; textureQuality = 2; shadowQuality = 1; postQuality = 2;
+                inkStrength = 0.86f; windLevel = 2; particleDensity = 2; cloudQuality = 2; cloudDistance = 96;
+                weatherRadius = 48; biomeBlend = 4; entityDistance = 70; chunkFade = 0.35f; mipmapLevel = 3;
+                cloudLayer2 = 1; bloomStrength = 1.0f; aaMode = 1; superSample = 10;
+                break;
+            default: // 影视级（仍走手机轻量管线）
+                renderScale = 0.90f; viewDistance = 6; textureQuality = 2; shadowQuality = 1; postQuality = 3;
+                inkStrength = 0.90f; windLevel = 2; particleDensity = 2; cloudQuality = 3; cloudDistance = 128;
+                weatherRadius = 64; biomeBlend = 5; entityDistance = 85; chunkFade = 0.6f; mipmapLevel = 4;
+                cloudLayer2 = 1; bloomStrength = 1.15f; aaMode = 1; superSample = 20;
+                break;
+        }
+        fullscreen = displayMode >= 2;
+        normalize();
+        mobileTune = MOBILE_TUNE_VERSION;
     }
 
     public int resWidth() {
@@ -118,6 +177,7 @@ public class GameSettings {
 
     /** Apply a quality preset to the rendering related fields. */
     public void applyQualityPreset(int idx) {
+        if (isMobilePlatform()) { applyMobileQualityPreset(idx); return; }
         qualityPreset = Math.max(0, Math.min(3, idx));
         switch (qualityPreset) {
             case 0:
@@ -201,10 +261,17 @@ public class GameSettings {
                 if (s != null) {
                     if (s.fullscreen && s.displayMode == 0) s.displayMode = 3; // migrate 1.1.0 fullscreen flag
                     s.normalize();
+                    if (isMobilePlatform() && s.mobileTune < MOBILE_TUNE_VERSION) {
+                        // 1.9.2 手机优化：旧版保存的高画质配置升级后自动迁移一次，避免手机继续卡顿
+                        s.applyMobileDefaults();
+                        try { s.save(); } catch (Throwable ignored) {}
+                    }
                     return s;
                 }
             }
         } catch (Throwable ignored) {}
-        return new GameSettings();
+        GameSettings fresh = new GameSettings();
+        if (isMobilePlatform()) fresh.applyMobileDefaults();
+        return fresh;
     }
 }

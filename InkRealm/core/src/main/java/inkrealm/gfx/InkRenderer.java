@@ -104,13 +104,21 @@ public class InkRenderer implements Disposable {
     private float lightAccum = 1f;
     private float lightLastX = Float.NaN, lightLastY, lightLastZ;
 
+    /** 1.9.2: Android gets lightweight sky/post shaders and cheaper render-side budgets; desktop keeps the full pipeline. */
+    public final boolean mobileGpu;
+
     public InkRenderer(Texture atlas) {
         this.atlas = atlas;
+        boolean android = false;
+        try {
+            android = Gdx.app != null && Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Android;
+        } catch (Throwable ignored) {}
+        this.mobileGpu = android;
         worldShader = Shaders.compile(Shaders.WORLD_VERT, Shaders.WORLD_FRAG, "world");
         waterShader = Shaders.compile(Shaders.WATER_VERT, Shaders.WATER_FRAG, "water");
         spriteShader = Shaders.compile(Shaders.SPRITE_VERT, Shaders.SPRITE_FRAG, "sprite3d");
-        skyShader = Shaders.compile(Shaders.SKY_VERT, Shaders.SKY_FRAG, "sky");
-        postShader = Shaders.compile(Shaders.POST_VERT, Shaders.POST_FRAG, "post");
+        skyShader = Shaders.compile(Shaders.SKY_VERT, android ? Shaders.SKY_FRAG_LITE : Shaders.SKY_FRAG, android ? "sky_lite" : "sky");
+        postShader = Shaders.compile(Shaders.POST_VERT, android ? Shaders.POST_FRAG_LITE : Shaders.POST_FRAG, android ? "post_lite" : "post");
 
         fsQuad = new Mesh(false, 6, 0, new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"));
         fsQuad.setVertices(new float[]{ -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 });
@@ -329,8 +337,10 @@ public class InkRenderer implements Disposable {
 
     private void refreshLights(World world, Vector3 camPos, float dt) {
         lightAccum += Math.min(0.12f, Math.max(0f, dt));
-        boolean moved = Float.isNaN(lightLastX) || Math.abs(camPos.x - lightLastX) > 2.5f || Math.abs(camPos.y - lightLastY) > 2.5f || Math.abs(camPos.z - lightLastZ) > 2.5f;
-        if (lightAccum < 0.28f && !moved) return;
+        float interval = mobileGpu ? 0.60f : 0.28f;
+        float moveStep = mobileGpu ? 4.0f : 2.5f;
+        boolean moved = Float.isNaN(lightLastX) || Math.abs(camPos.x - lightLastX) > moveStep || Math.abs(camPos.y - lightLastY) > moveStep || Math.abs(camPos.z - lightLastZ) > moveStep;
+        if (lightAccum < interval && !moved) return;
         lightAccum = 0f;
         lightLastX = camPos.x; lightLastY = camPos.y; lightLastZ = camPos.z;
         float[] bestD = new float[MAX_LIGHTS]; int[] bestX = new int[MAX_LIGHTS], bestY = new int[MAX_LIGHTS], bestZ = new int[MAX_LIGHTS], bestId = new int[MAX_LIGHTS];
@@ -339,8 +349,9 @@ public class InkRenderer implements Disposable {
         int ccx = ((int) Math.floor(camPos.x)) >> 4, ccz = ((int) Math.floor(camPos.z)) >> 4;
         int y0 = Math.max(Chunk.MIN_Y + 1, (int) Math.floor(camPos.y) - 12), y1 = Math.min(Chunk.MAX_Y - 1, (int) Math.floor(camPos.y) + 12);
         int cxp = (int) Math.floor(camPos.x), czp = (int) Math.floor(camPos.z);
-        for (int dcx = -2; dcx <= 2; dcx++) {
-            for (int dcz = -2; dcz <= 2; dcz++) {
+        int lr = mobileGpu ? 1 : 2;
+        for (int dcx = -lr; dcx <= lr; dcx++) {
+            for (int dcz = -lr; dcz <= lr; dcz++) {
                 Chunk c = world.getChunk(ccx + dcx, ccz + dcz);
                 if (c == null || !c.generated) continue;
                 int bx = c.cx << 4, bz = c.cz << 4;
@@ -635,7 +646,7 @@ public class InkRenderer implements Disposable {
         //      then let the post pass blend a synthesized in-between frame toward the previous view for silky motion.
         float fgOn = 0f, fgX = 0f, fgY = 0f;
         float mvX = 0f, mvY = 0f;
-        boolean wantMotion = opt.frameGen || opt.motionBlur > 0;
+        boolean wantMotion = !mobileGpu && (opt.frameGen || opt.motionBlur > 0);
         if (wantMotion && hasPrevViewProj && opt.deltaSeconds < 0.12f) {
             fgFar.set(cam.direction).scl(400f).add(cam.position);
             fgPrev.set(fgFar).prj(prevViewProj);
@@ -649,7 +660,7 @@ public class InkRenderer implements Disposable {
                 if (m2 > 0.045f) { mvX *= 0.045f / m2; mvY *= 0.045f / m2; }
                 if (m2 < 0.00018f) { mvX = 0f; mvY = 0f; }
             }
-            if (opt.frameGen) {
+            if (opt.frameGen && !mobileGpu) {
                 fgX = (dx * 0.25f); fgY = (dy * 0.25f);
                 float mag = (float) Math.sqrt(fgX * fgX + fgY * fgY);
                 if (mag > 0.12f) { fgX = 0f; fgY = 0f; fgOn = 0f; }
@@ -660,7 +671,7 @@ public class InkRenderer implements Disposable {
             }
         }
         float motionOn = 0f;
-        if (opt.motionBlur > 0 && (mvX != 0f || mvY != 0f)) {
+        if (!mobileGpu && opt.motionBlur > 0 && (mvX != 0f || mvY != 0f)) {
             motionOn = opt.motionBlur > 1 ? 2f : 1f;
             if (opt.motionBlur > 1) { mvX *= 1.5f; mvY *= 1.5f; }
         }
@@ -676,30 +687,31 @@ public class InkRenderer implements Disposable {
         postShader.setUniformf("u_sunUV", env.sunUV.x, env.sunUV.y);
         postShader.setUniformf("u_sunVisible", env.sunVisible);
         postShader.setUniformf("u_sunFactor", env.sunFactor);
-        postShader.setUniformf("u_rt", (float) MathUtils.clamp(opt.rtMode, 0, 2));
-        postShader.setUniformf("u_rtStrength", opt.rtStrength);
+        postShader.setUniformf("u_rt", mobileGpu ? 0f : (float) MathUtils.clamp(opt.rtMode, 0, 2));
+        postShader.setUniformf("u_rtStrength", mobileGpu ? 0f : opt.rtStrength);
         postShader.setUniformf("u_time", opt.timeSeconds);
         postShader.setUniformf("u_near", cam.near);
         postShader.setUniformf("u_far", cam.far);
         postShader.setUniformf("u_ink", opt.inkStrength);
         postShader.setUniformf("u_fogColor", env.fog.x, env.fog.y, env.fog.z);
-        postShader.setUniformf("u_bloom", (opt.postQuality >= 1 && opt.cinematicBloom) ? 1f : 0f);
-        postShader.setUniformf("u_shadow", (float) MathUtils.clamp(opt.shadowQuality, 0, 3));
+        postShader.setUniformf("u_bloom", (!mobileGpu && opt.postQuality >= 1 && opt.cinematicBloom) ? 1f : 0f);
+        postShader.setUniformf("u_shadow", mobileGpu ? 0f : (float) MathUtils.clamp(opt.shadowQuality, 0, 3));
         postShader.setUniformf("u_post", (float) MathUtils.clamp(opt.postQuality, 0, 3));
         postShader.setUniformf("u_motion", motionOn);
         postShader.setUniformf("u_motionVec", mvX, mvY);
         postShader.setUniformf("u_night", env.night);
         postShader.setUniformf("u_dusk", env.dusk);
-        int up = MathUtils.clamp(opt.upscaler, 0, 3);
+        int up = mobileGpu ? 0 : MathUtils.clamp(opt.upscaler, 0, 3);
         float sharpen = MathUtils.clamp(opt.superSample, 0, 100) / 100f * 0.55f;
+        if (mobileGpu) sharpen = Math.min(sharpen, 0.16f);
         if (up > 0) {
             float baseSh = up == 1 ? 0.42f : (up == 3 ? 0.38f : 0.32f);
             float lowRes = 1f - MathUtils.clamp(opt.renderScale, 0.5f, 1f);
             sharpen += baseSh * (0.55f + 1.8f * lowRes);
         }
         if (opt.aaMode >= 3) sharpen += 0.10f;
-        postShader.setUniformf("u_gpuRt", opt.gpuRt > 0 ? 1f : 0f);
-        postShader.setUniformf("u_aa", (float) MathUtils.clamp(opt.aaMode, 0, 3));
+        postShader.setUniformf("u_gpuRt", (!mobileGpu && opt.gpuRt > 0) ? 1f : 0f);
+        postShader.setUniformf("u_aa", (float) MathUtils.clamp(opt.aaMode, 0, mobileGpu ? 1 : 3));
         postShader.setUniformf("u_upscaler", (float) up);
         postShader.setUniformf("u_sharpen", sharpen);
         postShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
@@ -741,6 +753,8 @@ public class InkRenderer implements Disposable {
         for (int i = 0; i < opt.remotes.size; i++) {
             RemotePlayer rp = opt.remotes.get(i);
             if (!rp.initialized) continue;
+            float remDx = rp.x - cam.position.x, remDz = rp.z - cam.position.z;
+            if (remDx * remDx + remDz * remDz > 96f * 96f) continue;
             float walk = rp.moving ? (float) Math.sin(rp.walkPhase) * 0.62f : 0f;
             float breathe = (float) Math.sin(opt.timeSeconds * 1.7f + i * 1.3f) * 0.012f;
             float[] rob = rp.robe;
@@ -857,9 +871,12 @@ public class InkRenderer implements Disposable {
         worldShader.setUniformf("u_wet", 0f);
         worldShader.setUniformf("u_lnum", 0f);
         worldShader.setUniformi("u_tex", 0);
+        float mobCull = Math.max(48f, opt.entityDistance);
         for (int i = 0; i < opt.mobs.size; i++) {
             Mob m = opt.mobs.get(i);
             if (!m.alive) continue;
+            float mobDx = m.x - cam.position.x, mobDz = m.z - cam.position.z;
+            if (mobDx * mobDx + mobDz * mobDz > mobCull * mobCull) continue;
             float walk = (float) Math.sin(m.walkPhase) * 0.6f;
             float bob = (float) Math.sin(opt.timeSeconds * 2.1f + i * 1.7f) * 0.015f;
             float hurt = Math.min(1f, m.hurtFlash * 3.2f);

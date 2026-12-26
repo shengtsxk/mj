@@ -102,6 +102,9 @@ public class GameScreen extends InkScreen {
     private float underwaterCooldown = 0f;
     private float saveShowTimer = 0f;
     private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
+    /** 1.9.2 Android-only adaptive resolution: lowers FBO scale when FPS drops, raises it back near the user's setting. */
+    private final boolean mobileGpu;
+    private float mobileDynScale = -1f, mobileScaleCap = -1f, mobileScaleTimer = 0f;
     // 1.9.0 平滑视角：触屏/鼠标转动先写入目标角度，镜头按帧指数追随，消除移动时的抖动
     private float viewYaw = 0f, viewPitch = 0f; private boolean viewInit = false;
     private final Vector3 hudProj = new Vector3();
@@ -164,6 +167,7 @@ public class GameScreen extends InkScreen {
         this.world = world; this.meta = meta; this.st = st; this.net = net;
         this.multiplayer = net != null;
         this.mobile = PlatformHost.get().isMobile();
+        this.mobileGpu = this.mobile;
         if (st.hotbar == null || st.hotbar.length < 9) st.hotbar = PlayerState.creativeDefault().hotbar;
         if (st.counts == null || st.counts.length < 9) st.counts = new int[9];
         this.hotbar = new int[9]; this.counts = new int[9];
@@ -176,7 +180,8 @@ public class GameScreen extends InkScreen {
         playerHp = (st.hp > 0f && st.hp <= 100f) ? st.hp : 100f;
         if (multiplayer) creative = !"survival".equals(net.mode);
         cheatsEnabled = !multiplayer;
-        game.settings.rtMode = MathUtils.clamp(meta.rtMode, 0, 2);
+        if (!mobileGpu) game.settings.rtMode = MathUtils.clamp(meta.rtMode, 0, 2);
+        else game.settings.rtMode = 0; // 安卓轻量管线不做屏幕空间光追，避免手机掉帧
         if (!creative && !st.gotStarterSilver) {
             st.gotStarterSilver = true;
             Crafting.give(hotbar, counts, Blocks.SILVER, 30);
@@ -193,8 +198,8 @@ public class GameScreen extends InkScreen {
         }
         cam = new PerspectiveCamera(game.settings.fov, 16f / 9f, 720f);
         cam.near = 0.08f; cam.far = 640f; cam.update();
-        opt.viewDistance = game.settings.viewDistance;
-        opt.rtMode = game.settings.rtMode;
+        opt.viewDistance = mobileGpu ? Math.min(game.settings.viewDistance, 6) : game.settings.viewDistance;
+        opt.rtMode = mobileGpu ? 0 : game.settings.rtMode;
         opt.inkStrength = game.settings.inkStrength;
         opt.drawHand = true;
 
@@ -1853,24 +1858,44 @@ public class GameScreen extends InkScreen {
     }
 
     private void applySettingsToOpt() {
-        opt.renderScale = MathUtils.clamp(game.settings.renderScale, 0.5f, 1f);
-        opt.rtMode = game.settings.rtMode;
-        opt.rtStrength = game.settings.rtStrength;
-        opt.gpuRt = inkrealm.core.GpuCaps.effectiveGpuRt(game.settings) ? 1 : 0;
-        opt.upscaler = inkrealm.core.GpuCaps.effectiveUpscaler(game.settings);
-        opt.frameGen = inkrealm.core.GpuCaps.effectiveFrameGen(game.settings);
-        opt.aaMode = game.settings.aaMode;
+        float cap = MathUtils.clamp(game.settings.renderScale, 0.5f, 1f);
+        if (mobileGpu) {
+            if (mobileScaleCap < 0f || Math.abs(cap - mobileScaleCap) > 0.002f) {
+                mobileScaleCap = cap;
+                mobileDynScale = cap; // user changed render scale -> restart adaptive scale from the new setting
+                mobileScaleTimer = 0f;
+            }
+            opt.renderScale = mobileDynScale > 0f ? mobileDynScale : cap;
+            // Android lite pipeline: these desktop-only effects are hard-disabled so a saved desktop-style config cannot slow phones down
+            opt.rtMode = 0; opt.rtStrength = 0f; opt.gpuRt = 0; opt.upscaler = 0; opt.frameGen = false;
+            opt.motionBlur = 0; opt.cinematicBloom = false; opt.shadowQuality = 0; opt.entityShadows = false;
+            opt.aaMode = Math.min(game.settings.aaMode, 1);
+            opt.superSample = Math.min(game.settings.superSample, 25);
+            opt.entityDistance = Math.min(game.settings.entityDistance, 72);
+            opt.cloudQuality = Math.min(game.settings.cloudQuality, 3);
+        } else {
+            opt.renderScale = cap;
+            opt.rtMode = game.settings.rtMode;
+            opt.rtStrength = game.settings.rtStrength;
+            opt.gpuRt = inkrealm.core.GpuCaps.effectiveGpuRt(game.settings) ? 1 : 0;
+            opt.upscaler = inkrealm.core.GpuCaps.effectiveUpscaler(game.settings);
+            opt.frameGen = inkrealm.core.GpuCaps.effectiveFrameGen(game.settings);
+            opt.aaMode = game.settings.aaMode;
+            opt.cinematicBloom = game.settings.postQuality >= 1 && game.settings.cinematicBloom;
+            opt.shadowQuality = game.settings.shadowQuality;
+            opt.motionBlur = game.settings.motionBlur;
+            opt.superSample = game.settings.superSample;
+            opt.entityDistance = game.settings.entityDistance;
+            opt.entityShadows = game.settings.entityShadows;
+            opt.cloudQuality = game.settings.cloudQuality;
+        }
         opt.inkStrength = game.settings.inkStrength;
-        opt.cinematicBloom = game.settings.postQuality >= 1 && game.settings.cinematicBloom;
-        opt.shadowQuality = game.settings.shadowQuality;
         opt.postQuality = game.settings.postQuality;
-        opt.motionBlur = game.settings.motionBlur;
-        opt.superSample = game.settings.superSample;
         opt.particleDensity = game.settings.particleDensity;
-        opt.cloudQuality = game.settings.cloudQuality; opt.cloudDistance = game.settings.cloudDistance;
-        opt.weatherRadius = game.settings.weatherRadius; opt.entityDistance = game.settings.entityDistance;
+        opt.cloudDistance = game.settings.cloudDistance;
+        opt.weatherRadius = game.settings.weatherRadius;
         opt.translucentLeaves = game.settings.translucentLeaves; opt.smoothLighting = game.settings.smoothLighting;
-        opt.entityShadows = game.settings.entityShadows; opt.vignette = game.settings.vignette;
+        opt.vignette = game.settings.vignette;
         opt.chunkFade = game.settings.chunkFade; opt.bloomStrength = game.settings.bloomStrength;
     }
 
@@ -1893,6 +1918,17 @@ public class GameScreen extends InkScreen {
     @Override protected void drawBackground(float delta) {
         fpsAccum += delta; fpsFrames++;
         if (fpsAccum >= 0.5f) { smoothFps = Math.round(fpsFrames / fpsAccum); fpsAccum = 0f; fpsFrames = 0; }
+        if (mobileGpu && overlay == 0 && !chatOpen && !signOpen && mobileDynScale > 0f) {
+            mobileScaleTimer += delta;
+            if (mobileScaleTimer >= 1.0f) {
+                mobileScaleTimer = 0f;
+                if (smoothFps > 0 && smoothFps < 32 && mobileDynScale > 0.50f) {
+                    mobileDynScale = Math.max(0.50f, mobileDynScale - 0.06f);
+                } else if (smoothFps > 52 && mobileDynScale < mobileScaleCap) {
+                    mobileDynScale = Math.min(mobileScaleCap, mobileDynScale + 0.025f);
+                }
+            }
+        }
         playSecondTimer += delta;
         if (playSecondTimer >= 1f) {
             playSecondTimer -= 1f;
@@ -1915,7 +1951,7 @@ public class GameScreen extends InkScreen {
             // time advances in processPlaying only; if paused, keep it frozen (cinematic pause)
         }
 
-        int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, 12);
+        int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, mobileGpu ? 6 : 12);
         world.update(player.pos.x, player.pos.z, viewDist);
 
         // smooth fov kick

@@ -648,6 +648,219 @@ public final class Shaders {
             "  gl_FragColor = vec4(clamp(col, 0.0, 1.25), 1.0);\n" +
             "}\n";
 
+    /** 1.9.2 Android lightweight sky: gradient + sun/moon + 2-3 cheap noise samples (replaces the ~50-tap volumetric fbm stack). */
+    public static final String SKY_FRAG_LITE = PRECISION +
+            "varying vec2 v_ndc;\n" +
+            "uniform mat4 u_invVP;\n" +
+            "uniform vec3 u_camPos;\n" +
+            "uniform vec3 u_sunDir;\n" +
+            "uniform vec3 u_moonDir;\n" +
+            "uniform float u_time;\n" +
+            "uniform float u_day;\n" +
+            "uniform vec2 u_wind;\n" +
+            "uniform float u_cloud;\n" +
+            "uniform float u_cloudDist;\n" +
+            "uniform float u_cloudQ;\n" +
+            "uniform float u_precip;\n" +
+            "uniform float u_thunder;\n" +
+            "uniform float u_fogAmt;\n" +
+            "uniform float u_moonPhase;\n" +
+            "uniform sampler2D u_moonTex;\n" +
+            "uniform float u_season;\n" +
+            "uniform float u_lightning;\n" +
+            "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
+            "float hash31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n" +
+            "float noise2(vec2 p) {\n" +
+            "  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n" +
+            "  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));\n" +
+            "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n" +
+            "}\n" +
+            "void main() {\n" +
+            "  vec4 far4 = u_invVP * vec4(v_ndc, 1.0, 1.0);\n" +
+            "  vec3 dir = normalize(far4.xyz / far4.w - u_camPos);\n" +
+            "  float elev = dir.y;\n" +
+            "  vec3 sdir = normalize(u_sunDir);\n" +
+            "  vec3 mdir = normalize(u_moonDir);\n" +
+            "  float day01 = smoothstep(0.10, 0.42, u_day);\n" +
+            "  float night = 1.0 - day01;\n" +
+            "  float sunset = clamp(1.0 - abs(sdir.y) * 2.4, 0.0, 1.0) * smoothstep(-0.22, 0.05, sdir.y);\n" +
+            "  float cloudAmt = clamp(u_cloud, 0.0, 1.0);\n" +
+            "  float overcast = smoothstep(0.45, 0.95, cloudAmt);\n" +
+            "  vec3 dayTop = vec3(0.13, 0.40, 0.86);\n" +
+            "  vec3 dayHor = vec3(0.63, 0.83, 0.98);\n" +
+            "  if (u_season > 2.5) { dayTop = vec3(0.20, 0.42, 0.76); dayHor = vec3(0.76, 0.86, 0.96); }\n" +
+            "  else if (u_season > 1.5) { dayTop = vec3(0.16, 0.42, 0.82); dayHor = vec3(0.74, 0.85, 0.95); }\n" +
+            "  else if (u_season > 0.5) { dayTop = vec3(0.09, 0.38, 0.90); dayHor = vec3(0.58, 0.84, 1.00); }\n" +
+            "  vec3 duskTop = vec3(0.24, 0.34, 0.66);\n" +
+            "  vec3 duskHor = vec3(1.16, 0.58, 0.25);\n" +
+            "  vec2 horiz = normalize(vec2(dir.x, dir.z) + vec2(0.00001));\n" +
+            "  vec2 sunAz = normalize(vec2(sdir.x, sdir.z) + vec2(0.00001));\n" +
+            "  float sunSide = pow(max(dot(horiz, sunAz), 0.0001), 1.6);\n" +
+            "  vec3 horD = mix(dayHor, duskHor, sunset * (0.14 + 0.66 * sunSide));\n" +
+            "  vec3 topD = mix(dayTop, duskTop, sunset * (0.10 + 0.24 * sunSide));\n" +
+            "  vec3 sky = mix(horD, topD, smoothstep(-0.01, 0.40, elev));\n" +
+            "  vec3 nightSky = mix(vec3(0.060, 0.095, 0.170), vec3(0.012, 0.022, 0.055), smoothstep(-0.02, 0.70, elev));\n" +
+            "  sky = mix(nightSky, sky, day01);\n" +
+            "  vec3 greySky = mix(vec3(0.08, 0.11, 0.17), mix(vec3(0.66, 0.72, 0.80), vec3(0.42, 0.46, 0.53), u_thunder * 0.6), day01);\n" +
+            "  sky = mix(sky, greySky, clamp(overcast * 0.82 + u_precip * 0.26, 0.0, 0.94));\n" +
+            "  float starVis = night * smoothstep(-0.02, 0.16, elev) * (1.0 - clamp(cloudAmt * 0.92, 0.0, 0.96));\n" +
+            "  if (starVis > 0.01) {\n" +
+            "    float star = step(0.9965, hash31(floor(dir * 180.0)));\n" +
+            "    sky += vec3(0.82, 0.88, 1.0) * star * starVis * 1.2;\n" +
+            "  }\n" +
+            "  float sd = max(dot(dir, sdir), 0.0001);\n" +
+            "  float sunUp = smoothstep(-0.10, 0.03, sdir.y);\n" +
+            "  vec3 sunHot = mix(vec3(1.0, 0.66, 0.38), vec3(1.0, 0.98, 0.93), smoothstep(0.0, 0.40, sdir.y));\n" +
+            "  float corona = pow(sd, 180.0) * 0.58 + pow(sd, 18.0) * 0.10 + pow(sd, 4.0) * 0.025;\n" +
+            "  float cloudNearSun = cloudAmt * (0.55 + 0.45 * smoothstep(0.3, 1.0, cloudAmt));\n" +
+            "  sky += sunHot * corona * day01 * sunUp * (1.0 - cloudNearSun * 0.80) * (1.0 - u_precip * 0.35);\n" +
+            "  sky = mix(sky, sunHot * 1.08, smoothstep(0.99955, 0.99985, sd) * day01 * sunUp * (1.0 - cloudNearSun * 0.85));\n" +
+            "  float md = max(dot(dir, mdir), 0.0001);\n" +
+            "  float moonUp = smoothstep(-0.04, 0.10, mdir.y);\n" +
+            "  float moonHalo = pow(md, 120.0) * 0.36 + pow(md, 10.0) * 0.10;\n" +
+            "  sky += vec3(0.74, 0.83, 0.98) * moonHalo * night * moonUp * (1.0 - cloudAmt * 0.85);\n" +
+            "  if (md > 0.99935) {\n" +
+            "    vec3 mt1 = normalize(cross(mdir, vec3(0.0, 1.0, 0.0001)));\n" +
+            "    vec3 mt2 = cross(mdir, mt1);\n" +
+            "    vec2 mp = vec2(dot(dir, mt1), dot(dir, mt2)) * 34.0;\n" +
+            "    float mr = length(mp);\n" +
+            "    float disc = smoothstep(1.05, 0.95, mr) * moonUp;\n" +
+            "    float nz = sqrt(max(1.0 - mr * mr * 0.96, 0.0));\n" +
+            "    float phaseAng = u_moonPhase * 6.2831853;\n" +
+            "    vec3 lnorm = normalize(vec3(sin(phaseAng), 0.10, -cos(phaseAng)));\n" +
+            "    float lit = smoothstep(-0.12, 0.22, dot(vec3(mp, nz), lnorm));\n" +
+            "    vec4 rm = texture2D(u_moonTex, clamp(mp * 0.5 + 0.5, 0.002, 0.998));\n" +
+            "    vec3 mcol = mix(vec3(0.82, 0.86, 0.92), rm.rgb * 1.08, step(0.55, rm.a));\n" +
+            "    sky = mix(sky, mcol * (0.55 + 0.65 * night), disc * lit * night * (1.0 - cloudAmt * 0.82));\n" +
+            "  }\n" +
+            "  float cloudAlpha = 0.0;\n" +
+            "  vec3 cloudCol = vec3(0.0);\n" +
+            "  if (elev > -0.01 && u_cloudQ > 0.5) {\n" +
+            "    float inv = 1.0 / (max(elev, 0.0) + 0.10);\n" +
+            "    vec2 cp = dir.xz * inv * 0.42 * (128.0 / max(u_cloudDist, 32.0));\n" +
+            "    vec2 wind = u_wind * u_time * 0.012;\n" +
+            "    float n1 = noise2(cp * 1.25 + wind + vec2(3.1, 7.7));\n" +
+            "    float n2 = noise2(cp * 2.85 - wind * 0.6 + vec2(11.3, 2.4));\n" +
+            "    float dens = n1 * 0.68 + n2 * 0.32;\n" +
+            "    float thr = mix(0.72, 0.27, cloudAmt);\n" +
+            "    float cl = smoothstep(thr, thr + 0.13, dens);\n" +
+            "    float height = clamp((dens - thr) / 0.34, 0.0, 1.0);\n" +
+            "    float sunFacing = clamp(dot(dir, sdir) * 0.5 + 0.5, 0.0, 1.0);\n" +
+            "    vec3 litCol = mix(vec3(1.0, 0.995, 0.985), vec3(1.0, 0.82, 0.66), sunset * 0.55);\n" +
+            "    vec3 midCol = mix(vec3(0.72, 0.79, 0.90), vec3(0.44, 0.48, 0.56), overcast * 0.65);\n" +
+            "    vec3 darkCol = mix(vec3(0.50, 0.58, 0.72), vec3(0.16, 0.18, 0.22), clamp(u_thunder + overcast * 0.55, 0.0, 1.0));\n" +
+            "    float lightSide = clamp(0.42 + sunFacing * 0.35 + (1.0 - height) * 0.30, 0.0, 1.0);\n" +
+            "    vec3 dCloud = mix(darkCol, midCol, clamp(lightSide * 1.25, 0.0, 1.0));\n" +
+            "    dCloud = mix(dCloud, litCol, smoothstep(0.38, 0.94, lightSide));\n" +
+            "    dCloud = mix(dCloud * vec3(0.15, 0.19, 0.29), dCloud, day01);\n" +
+            "    dCloud += vec3(0.72, 0.80, 0.98) * u_lightning * 0.90;\n" +
+            "    cloudCol = dCloud;\n" +
+            "    cloudAlpha = clamp(cl * (0.86 + 0.05 * cloudAmt), 0.0, 0.985) * smoothstep(0.004, 0.10, elev);\n" +
+            "    if (u_cloudQ > 1.5) {\n" +
+            "      vec2 cq = vec2(cp.x * 0.34 + cp.y * 0.12, cp.y * 0.90 - cp.x * 0.14) + wind * 0.6;\n" +
+            "      float wisp = smoothstep(0.52, 0.78, noise2(cq * 1.1 + vec2(4.7, 8.3))) * smoothstep(0.05, 0.38, elev) * (1.0 - smoothstep(0.78, 1.0, elev));\n" +
+            "      vec3 cirCol = mix(vec3(0.38, 0.44, 0.58), vec3(1.0, 0.998, 0.99), day01);\n" +
+            "      cirCol = mix(cirCol, vec3(1.0, 0.78, 0.62), sunset * 0.50);\n" +
+            "      cloudCol = mix(cloudCol, cirCol, wisp * (1.0 - cloudAlpha) * 0.80);\n" +
+            "      cloudAlpha = max(cloudAlpha, wisp * 0.34);\n" +
+            "    }\n" +
+            "  }\n" +
+            "  sky = mix(sky, cloudCol, cloudAlpha);\n" +
+            "  float fogW = clamp(u_fogAmt * 0.85 + u_precip * 0.16, 0.0, 0.92);\n" +
+            "  vec3 fogLow = mix(vec3(0.10, 0.13, 0.20), vec3(0.70, 0.82, 0.94), day01);\n" +
+            "  vec3 fogHigh = mix(vec3(0.22, 0.28, 0.42), vec3(0.66, 0.78, 0.94), day01);\n" +
+            "  vec3 fogSky = mix(fogLow, fogHigh, smoothstep(0.0, 0.45, elev));\n" +
+            "  sky = mix(sky, fogSky, fogW * (0.55 + 0.35 * (1.0 - smoothstep(0.0, 0.35, elev))));\n" +
+            "  sky += vec3(0.62, 0.72, 0.95) * u_lightning * 0.35;\n" +
+            "  sky += vec3(0.03, 0.035, 0.04) * day01 * exp(-abs(elev) * 4.0);\n" +
+            "  gl_FragColor = vec4(clamp(sky, 0.0, 1.6), 1.0);\n" +
+            "}\n";
+
+    /** 1.9.2 Android lightweight post pass: single scene tap + tone-map/grade; optional 4-tap AA/sharpen. No RT/AO/god-rays/bloom stack. */
+    public static final String POST_FRAG_LITE = PRECISION +
+            "varying vec2 v_uv;\n" +
+            "uniform sampler2D u_scene;\n" +
+            "uniform vec2 u_texel;\n" +
+            "uniform float u_time;\n" +
+            "uniform float u_ink;\n" +
+            "uniform float u_post;\n" +
+            "uniform float u_night;\n" +
+            "uniform float u_dusk;\n" +
+            "uniform float u_aa;\n" +
+            "uniform float u_sharpen;\n" +
+            "uniform vec3 u_seasonTint;\n" +
+            "uniform float u_cloud;\n" +
+            "uniform float u_precip;\n" +
+            "uniform float u_snow;\n" +
+            "uniform float u_thunder;\n" +
+            "uniform float u_lightning;\n" +
+            "uniform float u_fogAmt;\n" +
+            "uniform float u_wet;\n" +
+            "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
+            "float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n" +
+            "vec3 sceneAt(vec2 uv) { return texture2D(u_scene, clamp(uv, vec2(0.001), vec2(0.999))).rgb; }\n" +
+            "void main() {\n" +
+            "  vec2 uv = v_uv;\n" +
+            "  vec3 col = sceneAt(uv);\n" +
+            "  if (u_aa > 0.5) {\n" +
+            "    vec3 sN = sceneAt(uv + vec2(0.0, u_texel.y));\n" +
+            "    vec3 sS = sceneAt(uv - vec2(0.0, u_texel.y));\n" +
+            "    vec3 sE = sceneAt(uv + vec2(u_texel.x, 0.0));\n" +
+            "    vec3 sW = sceneAt(uv - vec2(u_texel.x, 0.0));\n" +
+            "    float contrast = abs(luma(sN) + luma(sS) + luma(sE) + luma(sW) - 4.0 * luma(col));\n" +
+            "    if (contrast > 0.10) col = mix(col, (sN + sS + sE + sW) * 0.25, 0.42);\n" +
+            "  }\n" +
+            "  if (u_sharpen > 0.001) {\n" +
+            "    vec3 sN = sceneAt(uv + vec2(u_texel.x, 0.0));\n" +
+            "    vec3 sS = sceneAt(uv - vec2(u_texel.x, 0.0));\n" +
+            "    vec3 sE = sceneAt(uv + vec2(0.0, u_texel.y));\n" +
+            "    vec3 sW = sceneAt(uv - vec2(0.0, u_texel.y));\n" +
+            "    vec3 detail = col - (sN + sS + sE + sW) * 0.25;\n" +
+            "    col += clamp(detail * u_sharpen * 1.25, vec3(-0.06), vec3(0.06));\n" +
+            "  }\n" +
+            "  col = mix(col, col * vec3(0.86, 0.94, 1.12) + vec3(0.012, 0.020, 0.034), u_night * 0.72);\n" +
+            "  col *= 1.0 - clamp(u_cloud * 0.10 + u_thunder * 0.08 + u_precip * 0.05, 0.0, 0.22);\n" +
+            "  float lum = clamp(luma(col), 0.0, 1.0);\n" +
+            "  float inkK = clamp(u_ink, 0.3, 1.0);\n" +
+            "  col = mix(vec3(lum), col, 0.98 + 0.20 * inkK);\n" +
+            "  col = (col - 0.5) * (0.98 + 0.09 * inkK) + 0.5;\n" +
+            "  col = max(col * 1.08, vec3(0.0));\n" +
+            "  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);\n" +
+            "  col = clamp(col * 1.10, 0.0, 1.25);\n" +
+            "  col *= mix(vec3(1.0), u_seasonTint, 0.10);\n" +
+            "  float vig = 1.0 - smoothstep(0.30, 0.95, length((uv - 0.5) * vec2(1.05, 1.0)));\n" +
+            "  float vigK = u_post < 0.5 ? 0.0 : 0.07;\n" +
+            "  col *= 1.0 - vigK + vigK * vig;\n" +
+            "  float wfog = clamp(u_fogAmt, 0.0, 1.0);\n" +
+            "  if (wfog > 0.01) {\n" +
+            "    vec3 fogTint = mix(vec3(0.08, 0.11, 0.17), vec3(0.72, 0.82, 0.94), 1.0 - u_night);\n" +
+            "    col = mix(col, fogTint, wfog * 0.20);\n" +
+            "  }\n" +
+            "  float wetK = clamp(u_precip * 0.5 + u_wet * 0.25, 0.0, 0.75);\n" +
+            "  col = mix(col, vec3(luma(col)) * vec3(0.95, 0.99, 1.04), wetK * 0.16);\n" +
+            "  if (u_precip > 0.01) {\n" +
+            "    vec2 ruv = uv * vec2(86.0, 13.0) + vec2(u_time * 1.7, u_time * 8.2);\n" +
+            "    vec2 c1 = fract(ruv) - 0.5;\n" +
+            "    float streak = smoothstep(0.14, 0.0, abs(c1.x)) * smoothstep(0.5, 0.06, abs(c1.y));\n" +
+            "    float rain = step(0.84, hash21(floor(ruv))) * streak * u_precip;\n" +
+            "    col += vec3(0.76, 0.84, 0.93) * rain * 0.36;\n" +
+            "    col = mix(col, col * vec3(0.88, 0.93, 1.0) + vec3(0.005, 0.01, 0.018), u_precip * 0.18);\n" +
+            "  }\n" +
+            "  if (u_snow > 0.01) {\n" +
+            "    vec2 suv = vec2(uv.x, uv.y * 0.5625);\n" +
+            "    vec2 fl = vec2(suv.x * 30.0 + sin(u_time * 0.8 + suv.y * 16.0) * 1.2 + u_time * 0.8, suv.y * 30.0 + u_time * 3.1);\n" +
+            "    vec2 gi = floor(fl);\n" +
+            "    vec2 gf = fract(fl) - 0.5;\n" +
+            "    float h = hash21(gi);\n" +
+            "    vec2 off = (vec2(hash21(gi + 3.1), hash21(gi + 7.7)) - 0.5) * 0.55;\n" +
+            "    float snow = smoothstep(0.17, 0.02, length(gf - off)) * step(0.58, h) * u_snow;\n" +
+            "    col = mix(col, vec3(0.95, 0.97, 1.0), clamp(snow * 0.8, 0.0, 0.8));\n" +
+            "    col = mix(col, col * vec3(0.94, 0.97, 1.03) + vec3(0.02, 0.025, 0.035), u_snow * 0.16);\n" +
+            "  }\n" +
+            "  col += vec3(0.58, 0.66, 0.86) * u_lightning * (0.12 + 0.28 * clamp(luma(col), 0.0, 1.0));\n" +
+            "  gl_FragColor = vec4(clamp(col, 0.0, 1.25), 1.0);\n" +
+            "}\n";
+
     private Shaders() {}
 
     /**
@@ -698,7 +911,7 @@ public final class Shaders {
             String log = p == null ? "(exception)" : p.getLog();
             System.err.println("[InkRealm] Shader compile failed (" + name + "): " + log);
             try { if (Gdx.app != null) Gdx.app.error("InkRealm", "Shader failed: " + name + "\n" + log); } catch (Throwable ignored) {}
-            boolean quad = "sky".equals(name) || "post".equals(name);
+            boolean quad = name != null && (name.startsWith("sky") || name.startsWith("post"));
             try {
                 ShaderProgram fb = new ShaderProgram(quad ? FALLBACK_2D_VERT : FALLBACK_3D_VERT,
                         quad ? FALLBACK_2D_FRAG : FALLBACK_3D_FRAG);

@@ -25,7 +25,7 @@ public class MainActivity extends AndroidApplication {
         config.useImmersiveMode = true;
         config.useWakelock = false;
         config.numSamples = 0;
-        config.depth = 24;
+        config.depth = 16; // 1.9.2 Android perf: 16-bit depth backbuffer is enough for UI/post quad and saves mobile bandwidth
         config.stencil = 0;
         config.r = 8; config.g = 8; config.b = 8; config.a = 8;
         config.useGL30 = false; // all shaders are GLSL ES 1.0 compatible -> widest device support
