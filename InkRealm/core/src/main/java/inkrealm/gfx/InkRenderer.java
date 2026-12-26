@@ -474,46 +474,12 @@ public class InkRenderer implements Disposable {
         gl.glClearColor(env.fog.x, env.fog.y, env.fog.z, 1f);
         gl.glClearDepthf(1f);
         gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+        // 1.9.8: bind the atlas BEFORE the opaque terrain pass. Previously the sky pass (now deferred) did this
+        // binding; without it texture unit 0 still holds the FBO colour texture from last frame's post pass,
+        // causing a framebuffer feedback loop that makes drivers drop the terrain draw.
         gl.glActiveTexture(GL20.GL_TEXTURE0);
         atlas.bind(0);
-
-        // ---- sky dome (fullscreen ray reconstruction)
-        invProjView.set(cam.combined).inv();
-        gl.glDisable(GL20.GL_DEPTH_TEST);
-        gl.glDepthMask(false);
-        skyShader.begin();
-        if (!moonTried) {
-            moonTried = true;
-            try {
-                moonTex = new Texture(InkFiles.asset("ui/moon.png"));
-                moonTex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-                moonTex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-            } catch (Throwable t) { moonTex = null; }
-        }
-        if (moonTex != null) {
-            moonTex.bind(1);
-            skyShader.setUniformi("u_moonTex", 1);
-            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-        }
-        skyShader.setUniformMatrix("u_invVP", invProjView);
-        skyShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
-        skyShader.setUniformf("u_sunDir", env.sunDir.x, env.sunDir.y, env.sunDir.z);
-        skyShader.setUniformf("u_time", opt.timeSeconds);
-        skyShader.setUniformf("u_day", env.skyDayParam);
-        skyShader.setUniformf("u_moonDir", env.moonDir.x, env.moonDir.y, env.moonDir.z);
-        skyShader.setUniformf("u_wind", (float) Math.cos(env.windAngle) * env.windStrength, (float) Math.sin(env.windAngle) * env.windStrength);
-        skyShader.setUniformf("u_cloud", env.cloud);
-        skyShader.setUniformf("u_cloudDist", (float) Math.max(32, opt.cloudDistance));
-        skyShader.setUniformf("u_cloudQ", (float) MathUtils.clamp(opt.cloudQuality, 0, 3));
-        skyShader.setUniformf("u_precip", env.precip);
-        skyShader.setUniformf("u_thunder", env.thunder);
-        skyShader.setUniformf("u_fogAmt", env.fogAmt);
-        skyShader.setUniformf("u_moonPhase", env.moonPhase);
-        skyShader.setUniformf("u_moonBlood", opt.bloodMoon ? 1f : 0f);
-        skyShader.setUniformf("u_season", (float) MathUtils.clamp(opt.season, 0, 3));
-        skyShader.setUniformf("u_lightning", env.lightning);
-        fsQuad.render(skyShader, GL20.GL_TRIANGLES);
-        skyShader.end();
+        // (sky dome is deferred until after the opaque terrain pass — see below)
 
         gl.glDepthMask(true);
         gl.glEnable(GL20.GL_DEPTH_TEST);
@@ -561,6 +527,52 @@ public class InkRenderer implements Disposable {
             if (drawDeep && c.deepMesh != null) c.deepMesh.render(worldShader, GL20.GL_TRIANGLES);
         }
         worldShader.end();
+
+        // ---- sky dome (fullscreen ray reconstruction)
+        // 1.9.8: draw the sky AFTER opaque terrain, with depth test GL_LEQUAL and the quad at clip z = 1.0.
+        // Terrain writes depth < 1.0, so covered pixels fail the test and mobile GPUs skip the expensive
+        // cloud/moon/star shader for all of them (previously the full screen was shaded first, then overdrawn).
+        gl.glDepthMask(false);
+        gl.glDisable(GL20.GL_CULL_FACE);
+        gl.glDisable(GL20.GL_BLEND);
+        invProjView.set(cam.combined).inv();
+        // depth test stays enabled (GL_LEQUAL): the quad is at clip z = 1.0 so covered pixels fail the test
+        skyShader.begin();
+        if (!moonTried) {
+            moonTried = true;
+            try {
+                moonTex = new Texture(InkFiles.asset("ui/moon.png"));
+                moonTex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+                moonTex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+            } catch (Throwable t) { moonTex = null; }
+        }
+        if (moonTex != null) {
+            moonTex.bind(1);
+            skyShader.setUniformi("u_moonTex", 1);
+            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+        }
+        skyShader.setUniformMatrix("u_invVP", invProjView);
+        skyShader.setUniformf("u_camPos", cam.position.x, cam.position.y, cam.position.z);
+        skyShader.setUniformf("u_sunDir", env.sunDir.x, env.sunDir.y, env.sunDir.z);
+        skyShader.setUniformf("u_time", opt.timeSeconds);
+        skyShader.setUniformf("u_day", env.skyDayParam);
+        skyShader.setUniformf("u_moonDir", env.moonDir.x, env.moonDir.y, env.moonDir.z);
+        skyShader.setUniformf("u_wind", (float) Math.cos(env.windAngle) * env.windStrength, (float) Math.sin(env.windAngle) * env.windStrength);
+        skyShader.setUniformf("u_cloud", env.cloud);
+        skyShader.setUniformf("u_cloudDist", (float) Math.max(32, opt.cloudDistance));
+        skyShader.setUniformf("u_cloudQ", (float) MathUtils.clamp(opt.cloudQuality, 0, 3));
+        skyShader.setUniformf("u_precip", env.precip);
+        skyShader.setUniformf("u_thunder", env.thunder);
+        skyShader.setUniformf("u_fogAmt", env.fogAmt);
+        skyShader.setUniformf("u_moonPhase", env.moonPhase);
+        skyShader.setUniformf("u_moonBlood", opt.bloodMoon ? 1f : 0f);
+        skyShader.setUniformf("u_season", (float) MathUtils.clamp(opt.season, 0, 3));
+        skyShader.setUniformf("u_lightning", env.lightning);
+        fsQuad.render(skyShader, GL20.GL_TRIANGLES);
+        skyShader.end();
+
+        gl.glDepthMask(true);
+        gl.glEnable(GL20.GL_CULL_FACE);
 
         // ---- remote wanderers
         // 1.9.7: all box-built figures (remotes / self / mobs / arrows) appended to one dynamic mesh -> 1 draw call

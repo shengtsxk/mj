@@ -1,14 +1,13 @@
 {
-  "version": "1.9.7",
-  "build": 205,
-  "title": "1.9.7 山岳清流 · 地表/地下分网流式 / 生物单批渲染 / 增量光源索引",
-  "releasedAt": "2026-12-26",
+  "version": "1.9.8",
+  "build": 206,
+  "title": "1.9.8 云岫流光 · 天空深度剔除零过绘 / 世界生成列采样加速 / 安卓多核生成",
+  "releasedAt": "2026-12-27",
   "notes": [
-    "安卓性能大改 · 地下网格按需流式：地表地形全部位于 y≥27，将 y<0 的洞穴/矿层（约占区块 80% 顶点）拆成独立深层网格；地表视角只构建并上传地表层，实测网格构建 12.5ms→4.3ms（约 3 倍），每区块顶点约 8.2 万降到 1.6 万，显存与后台 CPU 同步大降",
-    "走入洞穴或低露天度环境时自动补齐周围区块深层网格并绘制，回到地面立即释放深层网格；地下探索/挖矿不丢地形",
-    "生物合批渲染：生物、村民、远程玩家、第三人称自身与箭矢的所有方块部件改为每帧烘焙进同一个动态网格，只发 1 次 draw call；此前每个部件单独上传矩阵+绘制，血月 42 只怪时每帧超过 1000 次 draw call；同时加入视锥裁剪跳过镜头背后的生物",
-    "光源索引增量更新：放置/破坏火把、灯笼等发光方块时只增删该格条目，不再重新扫描整块 16×428×16（109,568 格），手机放灯不卡顿",
-    "网格快照与缓冲复用：回收复用 18×428×18 快照缓冲，地表模式只复制 y≥0 的 128 层（跳过 300 层地下）；网格线程复用顶点草稿缓冲，消除每区块约 10MB 临时分配，减少安卓 GC 卡顿",
+    "天空深度剔除（安卓渲染核心优化）：天空穹顶改为在不透明地形之后绘制，并置于裁剪空间最远深度，开启深度测试——被山体/建筑/树木覆盖的像素直接跳过云层/月亮/星空/天气着色，手机 GPU 不再先给整屏天空着色再被地形盖住，片元开销与带宽大幅下降，画面与原先完全一致",
+    "世界生成提速约 35%：Simplex 噪声梯度表查表化，并新增按列采样器（固定 x/z 预计算、按 y 格缓存 8 个角点梯度）替代洞穴/矿脉逐层噪声调用；实测单区块生成 11.7ms → 7.6~9.0ms，生成结果与原版逐块校验 checksum 完全一致",
+    "安卓多核生成：6 核及以上手机启用 2 个低优先级世界生成线程（生成调度扫描改为每 2 帧），首次进图与探索新区块等待更短；低配设备仍保持单线程省电模式",
+    "FPS 徽标文本与字形宽度改为仅在数值变化时重建缓存，进一步减少每帧垃圾分配；修正天空延后绘制后的图集绑定顺序，地形/水面/生物/粒子渲染均通过真实 OpenGL 回归测试",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -17,64 +16,64 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "255ca614b59d8cae0d82ada82f2252f58018042e1dab77e0ce380d018339f9e9",
+      "sha256": "46c32ff59f1d978ccf147a4861c2acd9491bbfabe2e83af0d533773900705505",
       "size": 476809,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "93e8f8bef49a6d4b9578ca09101cb02207c628bd353983ef868ef67adf917f1f",
+      "sha256": "e7673ab7d667e677c075ca1680861270ebaedc52680834216b945cbc22da8958",
       "size": 8195001,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "2dbd1bdbe9f446c5eebb0cd2f11caf64b65c3b4a110e0ce4b4c4870d5fbe6d20",
+      "sha256": "02251cbd2ed3cd9c36f115fc411da599ee41129cd976b92ec3e88215579df1f5",
       "size": 32978,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.9.7.jar",
-      "url": "files/lib/inkrealm-core-1.9.7.jar",
-      "sha256": "8e4b2bdd4361f5bf3f905528d3508a7764e253e61b327671d118fdcbdb621605",
-      "size": 13509131,
+      "path": "lib/inkrealm-core-1.9.8.jar",
+      "url": "files/lib/inkrealm-core-1.9.8.jar",
+      "sha256": "e281065e8e3d1cfa9820b470db1325d305bde8bcbe9e0210e456ba68923f2ee5",
+      "size": 13511529,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "ac521f05ba7951c13275a55d183cdd4290564a5ddeecd4a30bd95f1e6533702d",
+      "sha256": "d1cce9e57dbede622d1c75c674ffecdbe4822ee2545c70cba82be18ceef6988d",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "252dbfd639ce52d2d831efc0c7675a9e48dcbd389629dd45f61089252f65618d",
+      "sha256": "a876a70af7d8403154d0135902e2868d011bb165e27efdaa69573e6ba95f0bf4",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "00918e09c93aa69dfc8aa0540ab8077a194542935222b80fc9def1d17b5a43a0",
-      "size": 3556,
+      "sha256": "759afc39bd1064966858729c8050b7e427657f5fadc77b38c191bf41c98a1716",
+      "size": 3806,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "1780063692d2ed66d58e637e7af15c5ab603c0326857aba5824d3eadeec2574c",
-      "size": 139,
+      "sha256": "e19527c8c8abd6f3735b6662ebeedadf4909efcbf828bd291596531ca77c0c7b",
+      "size": 121,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "0d3cbe53ca6426e876a0714214912667bd3d4a6e05358122dc6153a88f496582",
-      "size": 247,
+      "sha256": "277bc300f1c2862d59e6ed8ecf611dca78da98bd89ae864fd1bc35797952c2fd",
+      "size": 229,
       "hot": true
     }
   ]

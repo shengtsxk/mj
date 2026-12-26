@@ -112,6 +112,7 @@ public class GameScreen extends InkScreen {
     private boolean godMode = false;
     private float underwaterCooldown = 0f;
     private float saveShowTimer = 0f;
+    private String fpsTextCache; private int fpsTextVal = -1; private float fpsTextW;
     private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
     /** 1.9.2 Android-only adaptive resolution: lowers FBO scale when FPS drops, raises it back near the user's setting. */
     private final boolean mobileGpu;
@@ -3503,8 +3504,14 @@ public class GameScreen extends InkScreen {
 
     /** Top-right FPS badge (follows the 显示帧率 toggle in settings). */
     private void drawFpsBadge(Batch b, float W, float H) {
-        String txt = smoothFps + " FPS";
-        float tw = InkUI.textWidth(Assets.body(15), txt);
+        // 1.9.8: cache the badge string + measured width; previously built "NN FPS" and ran glyph measurement every frame.
+        if (fpsTextCache == null || fpsTextVal != smoothFps) {
+            fpsTextVal = smoothFps;
+            fpsTextCache = smoothFps + " FPS";
+            fpsTextW = InkUI.textWidth(Assets.body(15), fpsTextCache);
+        }
+        String txt = fpsTextCache;
+        float tw = fpsTextW;
         float x = W - 16f - tw - 24f;
         InkUI.fillRound(b, 9f, x, H - 44f, tw + 24f, 30f, col(0.05f, 0.065f, 0.07f, 0.46f), 1f);
         Color c = smoothFps >= 50 ? col(0.82f, 0.93f, 0.82f, 0.95f)

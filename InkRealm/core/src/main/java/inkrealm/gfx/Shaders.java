@@ -161,7 +161,7 @@ public final class Shaders {
     public static final String SKY_VERT =
             "attribute vec2 a_position;\n" +
             "varying vec2 v_ndc;\n" +
-            "void main() { v_ndc = a_position; gl_Position = vec4(a_position, 0.999, 1.0); }\n";
+            "void main() { v_ndc = a_position; gl_Position = vec4(a_position, 1.0, 1.0); }\n";
 
     /** Realistic seasonal sky: atmospheric gradient, sun disc with limb darkening, phased moon, stars/milky way, layered clouds, weather, lightning & seasonal ink ridges. */
     public static final String SKY_FRAG = PRECISION +

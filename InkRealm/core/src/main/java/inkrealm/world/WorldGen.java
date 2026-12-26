@@ -238,6 +238,11 @@ public final class WorldGen {
         if (Noise.hash2(wx, wz, 1301) < 0.62f) c.set(lx, by0 + 3, lz, Blocks.BEDROCK);
         if (Noise.hash2(wx + 17, wz - 29, 1307) < 0.28f) c.set(lx, by0 + 4, lz, Blocks.BEDROCK);
 
+        // 1.9.8: pre-fold the constant x/z terms of the three 3D cave/ore noises once per column; per layer only y varies.
+        Noise.Col caveA = cave.column(wx * 0.042f, wz * 0.042f);
+        Noise.Col caveB = cave.column(wx * 0.026f + 50f, wz * 0.026f - 20f);
+        Noise.Col veinC = cave.column(wx * 0.115f + 31.7f, wz * 0.115f - 17.1f);
+
         // ---- 1.9.0 deep column: 300 blocks from bedrock up to the surface, caves + depth-gated ores
         for (int y = by0 + 3; y <= h; y++) {
             int b;
@@ -247,14 +252,14 @@ public final class WorldGen {
             else b = deep;
             // worm-like caves, kept well below the surface and above the bedrock
             if (y >= by0 + 6 && y <= h - 5) {
-                float n = cave.noise3(wx * 0.042f, y * 0.065f, wz * 0.042f);
-                if (Math.abs(n) < 0.052f && cave.noise3(wx * 0.026f + 50, y * 0.045f, wz * 0.026f - 20) > 0.02f) {
+                float n = caveA.sample(y * 0.065f);
+                if (Math.abs(n) < 0.052f && caveB.sample(y * 0.045f) > 0.02f) {
                     b = 0;
                 }
             }
             // 1.9.0 mineral veins: depth-based rarity, so every layer down to bedrock has its own ores
             if (b != 0 && y >= by0 + 4 && y <= h - 4) {
-                float vein = cave.noise3(wx * 0.115f + 31.7f, y * 0.17f + 11.3f, wz * 0.115f - 17.1f);
+                float vein = veinC.sample(y * 0.17f + 11.3f);
                 if (vein > 0.54f) {
                     float r = Noise.hash2(wx * 7 + y * 131, wz * 13 - y * 71, 1301);
                     int depth = h - y;

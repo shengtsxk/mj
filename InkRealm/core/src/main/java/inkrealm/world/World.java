@@ -43,6 +43,7 @@ public class World implements Disposable {
     private final ConcurrentHashMap<Long, Boolean> genPending = new ConcurrentHashMap<Long, Boolean>();
     private final AtomicInteger genJobs = new AtomicInteger();
     private final AtomicInteger meshJobs = new AtomicInteger();
+    private final int genCap;
     private volatile boolean disposed = false;
     private int lastCx = Integer.MIN_VALUE, lastCz = Integer.MIN_VALUE;
     /** 1.9.6: chunk-gen scan runs every 4th frame — avoids ~300 boxed Long lookups per frame on Android. */
@@ -64,7 +65,11 @@ public class World implements Disposable {
         ChunkMesher.liteProps = mob;
         this.generator = new WorldGen(seed, this.worldType);
         final boolean mobLow = mob;
-        int threads = Math.max(1, Math.min(mobLow ? 1 : 2, Runtime.getRuntime().availableProcessors() - 1));
+        // 1.9.8 Android: 6+ core phones get a second generator thread (there is plenty of idle cores while the
+        // render thread is the bottleneck); weaker devices keep one quiet low-priority thread. Desktop unchanged.
+        int cores = Runtime.getRuntime().availableProcessors();
+        int threads = mobLow ? (cores >= 6 ? 2 : 1) : Math.max(1, Math.min(2, cores - 1));
+        this.genCap = threads * 3;
         this.genPool = Executors.newFixedThreadPool(threads, r -> { Thread t = new Thread(r, "InkRealm-Gen"); t.setDaemon(true); if (mobLow) { try { t.setPriority(Thread.NORM_PRIORITY - 1); } catch (Throwable ignored) {} } return t; });
         this.meshPool = Executors.newFixedThreadPool(1, r -> { Thread t = new Thread(r, "InkRealm-Mesh"); t.setDaemon(true); if (mobLow) { try { t.setPriority(Thread.NORM_PRIORITY - 1); } catch (Throwable ignored) {} } return t; });
         this.vertexAttributes = new VertexAttributes(
@@ -368,9 +373,10 @@ public class World implements Disposable {
         }
 
         // request generation in rings (limited in-flight jobs); throttled to every 4th frame
-        if ((genScanTick++ & 3) == 0 && genJobs.get() < (mobileLow ? 3 : 6)) {
+        // 1.9.8: with two mobile generator threads scan every 2nd frame so both stay fed during startup/travel.
+        if ((genScanTick++ & (mobileLow && genCap > 3 ? 1 : 3)) == 0 && genJobs.get() < genCap) {
             for (int[] o : offsets) {
-                if (genJobs.get() >= (mobileLow ? 3 : 6)) break;
+                if (genJobs.get() >= genCap) break;
                 int cx = pcx + o[0], cz = pcz + o[1];
                 if (!chunks.containsKey(key(cx, cz)) && !genPending.containsKey(key(cx, cz))) {
                     scheduleGen(cx, cz);

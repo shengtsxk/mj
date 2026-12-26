@@ -24,11 +24,23 @@ public final class Noise {
             case 4: return x; case 5: return -x; case 6: return y; default: return -y;
         }
     }
+    // 1.9.8 性能：把 grad3 的 16 种梯度预展开为线性系数表，去掉每次采样的分支与条件选择。
+    // 原公式对 x/y/z 是线性的（只有两个轴带 ±1 系数），查表点积结果与旧实现数值一致。
+    private static final float[] G3X = new float[16], G3Y = new float[16], G3Z = new float[16];
+    static {
+        for (int h = 0; h < 16; h++) {
+            float ux = h < 8 ? 1f : 0f, uy = h < 8 ? 0f : 1f;
+            float vx = h < 4 ? 0f : (h == 12 || h == 14 ? 1f : 0f);
+            float vy = h < 4 ? 1f : 0f, vz = h < 4 ? 0f : (h == 12 || h == 14 ? 0f : 1f);
+            float su = (h & 1) == 0 ? 1f : -1f, sv = (h & 2) == 0 ? 1f : -1f;
+            G3X[h] = su * ux + sv * vx;
+            G3Y[h] = su * uy + sv * vy;
+            G3Z[h] = sv * vz;
+        }
+    }
     private static float grad3(int hash, float x, float y, float z) {
         int h = hash & 15;
-        float u = h < 8 ? x : y;
-        float v = h < 4 ? y : (h == 12 || h == 14 ? x : z);
-        return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
+        return G3X[h] * x + G3Y[h] * y + G3Z[h] * z;
     }
 
     public float noise2(float x, float y) {
@@ -54,6 +66,67 @@ public final class Noise {
                 lerp(v, lerp(u, grad3(p[AA + 1], xf, yf, zf - 1), grad3(p[BA + 1], xf - 1, yf, zf - 1)),
                         lerp(u, grad3(p[AB + 1], xf, yf - 1, zf - 1), grad3(p[BB + 1], xf - 1, yf - 1, zf - 1))));
     }
+
+    /**
+     * 1.9.8 性能：固定 (x,z)、只沿 y 轴连续采样的列采样器。预计算 x/z 的格点、小数、fade 与 p[X]/p[X+1]，
+     * 每次 sample(y) 只做 y 方向的 8 个梯度查表，结果与 noise3(x,y,z) 完全一致（同一运算顺序）。
+     */
+    public static final class Col {
+        private final int[] p;
+        private final int Z, pX, pX1;
+        private final float xf, xf1, zf, zf1, u, w;
+        // 1.9.8: cache the 8 corner gradient coefficients for the current y lattice cell. Consecutive layers
+        // usually share the same y cell (ore noise ~6 layers, cave noise ~15 layers), so the 12 perm lookups
+        // and 24 gradient-table lookups are skipped on most calls while producing bit-identical values.
+        private final float[] gc = new float[24];
+        private int lastYi = Integer.MIN_VALUE;
+        public Col(Noise n, float x, float z) {
+            p = n.p;
+            int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
+            xf = x - xi; xf1 = xf - 1f; zf = z - zi; zf1 = zf - 1f;
+            int X = xi & 255;
+            Z = zi & 255;
+            pX = p[X]; pX1 = p[X + 1];
+            u = fade(xf); w = fade(zf);
+        }
+        private void loadCell(int Y) {
+            int A = pX + Y, AA = p[A] + Z, AB = p[A + 1] + Z;
+            int B = pX1 + Y, BA = p[B] + Z, BB = p[B + 1] + Z;
+            int h, i = 0;
+            h = p[AA];      g0(h, i); i += 3;
+            h = p[BA];      g0(h, i); i += 3;
+            h = p[AB];      g0(h, i); i += 3;
+            h = p[BB];      g0(h, i); i += 3;
+            h = p[AA + 1];  g0(h, i); i += 3;
+            h = p[BA + 1];  g0(h, i); i += 3;
+            h = p[AB + 1];  g0(h, i); i += 3;
+            h = p[BB + 1];  g0(h, i);
+        }
+        private void g0(int h, int i) {
+            int m = h & 15;
+            gc[i] = G3X[m]; gc[i + 1] = G3Y[m]; gc[i + 2] = G3Z[m];
+        }
+        public float sample(float y) {
+            int yi = (int) Math.floor(y);
+            float yf = y - yi, yf1 = yf - 1f, v = fade(yf);
+            if (yi != lastYi) { lastYi = yi; loadCell(yi & 255); }
+            float[] g = gc;
+            float n000 = g[0] * xf  + g[1] * yf  + g[2] * zf;
+            float n100 = g[3] * xf1 + g[4] * yf  + g[5] * zf;
+            float n010 = g[6] * xf  + g[7] * yf1 + g[8] * zf;
+            float n110 = g[9] * xf1 + g[10] * yf1 + g[11] * zf;
+            float n001 = g[12] * xf  + g[13] * yf  + g[14] * zf1;
+            float n101 = g[15] * xf1 + g[16] * yf  + g[17] * zf1;
+            float n011 = g[18] * xf  + g[19] * yf1 + g[20] * zf1;
+            float n111 = g[21] * xf1 + g[22] * yf1 + g[23] * zf1;
+            return lerp(w,
+                    lerp(v, lerp(u, n000, n100), lerp(u, n010, n110)),
+                    lerp(v, lerp(u, n001, n101), lerp(u, n011, n111)));
+        }
+    }
+
+    /** Creates a reusable column sampler for fixed (x,z) and varying y. */
+    public Col column(float x, float z) { return new Col(this, x, z); }
 
     public float fbm2(float x, float y, int octaves) {
         float amp = 0.5f, freq = 1f, sum = 0f, norm = 0f;
