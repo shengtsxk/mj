@@ -316,7 +316,7 @@ public final class Shaders {
             "  sky += vec3(1.0, 0.66, 0.30) * shaft * sunset * day01 * (1.0 - u_cloud * 0.55) * 0.38;\n" +
             // 1.6.0 volumetric-feel cumulus + cirrus decks: domain warp, billow puffs, sun-side self shadow, silver lining
             "  float cloudAlpha = 0.0;\n" +
-            "  float cq = clamp(u_cloudQ, 0.0, 3.0);\n" +
+            "  float cloudQ = clamp(u_cloudQ, 0.0, 3.0);\n" +
             "  vec3 cloudCol = vec3(0.0);\n" +
             "  if (elev > -0.01) {\n" +
             "    float inv = 1.0 / (max(elev, 0.0) + 0.10);\n" +
@@ -348,7 +348,7 @@ public final class Shaders {
             "    dCloud = mix(dCloud * vec3(0.15, 0.19, 0.29), dCloud, day01);\n" +
             "    dCloud += vec3(0.72, 0.80, 0.98) * u_lightning * 0.90;\n" +
             "    cloudCol = dCloud;\n" +
-            "    cloudAlpha = clamp(cl * (0.86 + 0.02 * cq + 0.04 * cloudAmt), 0.0, 0.985) * smoothstep(0.004, 0.10, elev);\n" +
+            "    cloudAlpha = clamp(cl * (0.86 + 0.02 * cloudQ + 0.04 * cloudAmt), 0.0, 0.985) * smoothstep(0.004, 0.10, elev);\n" +
             "    // high wispy cirrus streaks (stretched + domain warped)\n" +
             "    vec2 cq = vec2(cp.x * 0.30 + cp.y * 0.11, cp.y * 0.82 - cp.x * 0.13) + wind * 0.65;\n" +
             "    float cs1 = fbm4(cq * 0.95 + vec2(11.3, 5.7));\n" +
@@ -356,7 +356,7 @@ public final class Shaders {
             "    float wisp = smoothstep(0.48, 0.76, cs1 * 0.70 + cs2 * 0.30) * smoothstep(0.05, 0.38, elev) * (1.0 - smoothstep(0.74, 1.0, elev));\n" +
             "    vec3 cirCol = mix(vec3(0.38, 0.44, 0.58), vec3(1.0, 0.998, 0.99), day01);\n" +
             "    cirCol = mix(cirCol, vec3(1.0, 0.78, 0.62), sunset * 0.50);\n" +
-            "    float high = wisp * (0.48 - overcast * 0.20) * (0.65 + 0.35 * cloudAmt) * (0.42 + 0.29 * cq);\n" +
+            "    float high = wisp * (0.48 - overcast * 0.20) * (0.65 + 0.35 * cloudAmt) * (0.42 + 0.29 * cloudQ);\n" +
             "    cloudCol = mix(cloudCol, cirCol, high * (1.0 - cloudAlpha) * 0.85);\n" +
             "    cloudAlpha = max(cloudAlpha, high * 0.42);\n" +
             "  }\n" +

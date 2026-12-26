@@ -1,6 +1,6 @@
 {
   "version": "1.9.1",
-  "build": 195,
+  "build": 196,
   "title": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板",
   "releasedAt": "2026-12-26",
   "notes": [
@@ -21,7 +21,7 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "9389cd7ee1204b9378fa41938f082c28c2fa3e4abc48b8c06c2f3545419ac4b6",
+      "sha256": "9f53e1a1f9a44216a717a79dedd1ac7218563d66397001c509871c1994b8a48b",
       "size": 476807,
       "hot": false
     },
@@ -42,21 +42,21 @@
     {
       "path": "lib/inkrealm-core-1.9.1.jar",
       "url": "files/lib/inkrealm-core-1.9.1.jar",
-      "sha256": "5bdadfe0b06d9560c9e97e2bdcdaf1072a557d4d5c0538b3f04e9dc377fa160a",
-      "size": 9104804,
+      "sha256": "a7b9855cb05780babc8c6d0a8dfdf0b135de825a1e707331eca7f88d5dc5f032",
+      "size": 9104808,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "1df77c63bb5530d4daaa320bfe42ef4bb5a75bd713c1c929045de6e16f89991e",
+      "sha256": "2fb7e80baf250e1076ee05d10ffdd9eb6754d13c91dfda5fe3ed80ffca0eb96b",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "02acb15ca50b997d4dbc9b87625eaee7e16cc6c4d1d21c1b302e3f82430afedd",
+      "sha256": "830a30c30aaa97d0392fbf3a40bd3bcf09d41336e13c64cd9e84c45cffa5b6f5",
       "size": 1040,
       "hot": true
     },
