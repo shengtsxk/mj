@@ -141,7 +141,11 @@ public class GameScreen extends InkScreen {
     private String pauseSub = "";
 
     // ---- chat
-    private static class ChatLine { String from, text, time = ""; Color color; float t0; boolean system; }
+    private static class ChatLine {
+        String from, text, time = ""; Color color; float t0; boolean system;
+        // 1.9.6: wrapped text/width cached per chat line until the viewport width changes.
+        String renderFull, renderBody; float renderTw; float renderW = -1f;
+    }
     private String lastDmFrom = "";
     private final Array<ChatLine> chatLines = new Array<ChatLine>();
     private boolean chatOpen = false;
@@ -175,6 +179,9 @@ public class GameScreen extends InkScreen {
     private final TextureRegion[] tileRegions = new TextureRegion[256];
     // ---- 1.3.0 survival: mobs, health, armour, circuits
     private final Array<Mob> mobs = new Array<Mob>();
+    /** 1.9.6: reusable raycast results (aim + third-person camera probe) and sword-sweep target list. */
+    private final BlockHit aimHit = new BlockHit(), thirdHit = new BlockHit();
+    private final Array<Mob> sweepScratch = new Array<Mob>();
     private int nextMobId = 1;
     private float mobSpawnTimer = 2.2f, circuitTimer = 0f, hurtFlash = 0f, playerAttackCD = 0f;
     /** 1.9.3 environmental weather: sky exposure (0 sheltered under roof/cave, 1 open sky) & blood-moon night tracker. */
@@ -187,9 +194,54 @@ public class GameScreen extends InkScreen {
     private final inkrealm.world.WorldCalendar.Sample sky = new inkrealm.world.WorldCalendar.Sample();
     private int weatherOverride = -1;
 
+    // ---- 1.9.6 HUD text/width caches: rebuild strings & glyph layouts only when the displayed values change.
+    // Previously top bar / look pill / vitals / mob labels / hotbar counts allocated dozens of Strings per frame.
+    private static final String[] SLOT_LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    private static final String[] TIPS_MOBILE = {
+            "① 左下摇杆行走，推满即疾跑；右侧滑动转视角。",
+            "② 轻点屏幕任意方块即可放置；长按任意方块直接摧毁（不再局限准星）。",
+            "③ 右上「包」打开背包/合成，切换到工具再挖矿；自动跳跃已开启，Y 轴反转默认开启。",
+            "④ 点「聊」输入 /help 看完整指令；/gm creative 切创造；房主可 /cheats on。"
+    };
+    private static final String[] TIPS_DESKTOP = {
+            "① WASD 行走 · 空格跳跃 · Shift 潜行/下降 · Ctrl 或 R 疾跑（手机推满摇杆）。",
+            "② 左键挖掘/攻击（持剑触发挥墨斩击）· 右键放置方块/使用工作台 · 滚轮或 1-9 选物品。",
+            "③ E 打开背包/合成 · T 或 Enter 聊天/指令 · F5 切换第一/第三人称 · L 光照 · F1 调试。",
+            "④ 输入 /help 查看指令集；/cheats on|off 开关作弊（联机仅房主可开），/gm creative 随时切模式。"
+    };
+    private static boolean sameStr(String a, String b) { return a == b || (a != null && a.equals(b)); }
+    private final String[] countLabels = new String[9];
+    private final int[] countLabelVals = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE,
+            Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+    private int blockPillId = -1;
+    private String blockPillText = "";
+    private int clockCacheMin = -1;
+    private String clockCacheStr = "00:00";
+    private String vitalsCache;
+    private int vitalsHpKey = Integer.MIN_VALUE, vitalsArmorKey = Integer.MIN_VALUE;
+    private boolean vitalsShieldKey;
+    private float vitalsW;
+    private String tempLabelCache;
+    private int tempLabelBodyKey = Integer.MIN_VALUE;
+    private String tempLabelHintKey;
+    private float tempLabelW;
+    private String topLineCache;
+    private float topLineW;
+    private int topMinute = -1, topSeason = -1, topMonth = -1, topDay = -1, topRt = -1, topCreative = -1, topMulti = -1; private float topTempKey = -999f;
+    private String topWeather, topMoon, topSeasonName, topName, topServer;
+    private String lookLabelCache;
+    private float lookLabelW;
+    private int lookKeyId = -1, lookKeyX, lookKeyY, lookKeyZ, lookKeyD10 = -1, lookKeyAux = -1;
+    private String lookSignShown;
+    private float lookSignW;
+    private String lookSignSrc;
+    private int lookSignId = -1;
+    private String worldTypeLower = "";
+
     public GameScreen(InkGame game, World world, WorldMeta meta, PlayerState st, NetClient net) {
         super(game);
         this.world = world; this.meta = meta; this.st = st; this.net = net;
+        this.worldTypeLower = world.worldType == null ? "" : world.worldType.toLowerCase(java.util.Locale.US);
         this.multiplayer = net != null;
         this.mobile = PlatformHost.get().isMobile();
         this.mobileGpu = this.mobile;
@@ -736,7 +788,7 @@ public class GameScreen extends InkScreen {
         tmpDir.nor();
         tapDirX = tmpDir.x; tapDirY = tmpDir.y; tapDirZ = tmpDir.z;
         tmpBack.set(cam.position);
-        return world.raycast(tmpBack, tmpDir, reach);
+        return world.raycast(tmpBack, tmpDir, reach, aimHit);
     }
 
     private void openInventory() {
@@ -1413,7 +1465,7 @@ public class GameScreen extends InkScreen {
         tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
         player.lookDir(tmpDir);
         float reach = creative ? 6.2f : 5.4f;
-        hit = world.raycast(tmpEye, tmpDir, reach);
+        hit = world.raycast(tmpEye, tmpDir, reach, aimHit);
         // 1.9.4: 安卓触屏 —— 手指点/按在哪里，就只以该落点的射线选方块；落点没有方块时绝不再回退到准星。
         touchAimActive = mobile && (touch.breaking || touch.aimTap || touch.placing);
         if (touchAimActive) {
@@ -2051,10 +2103,20 @@ public class GameScreen extends InkScreen {
         return tileRegions[t];
     }
 
-    private String clockText() {
+    private int clockMinuteNow() {
         int mins = (int) (world.timeOfDay * 24f * 60f);
-        mins = ((mins % 1440) + 1440) % 1440;
-        return String.format(java.util.Locale.US, "%02d:%02d", mins / 60, mins % 60);
+        return ((mins % 1440) + 1440) % 1440;
+    }
+
+    /** 1.9.6: cached HH:mm — rebuilt only when the in-game minute ticks (was a Formatter allocation every frame). */
+    private String clockText() {
+        int mins = clockMinuteNow();
+        if (mins != clockCacheMin) {
+            clockCacheMin = mins;
+            int h = mins / 60, m = mins % 60;
+            clockCacheStr = (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+        }
+        return clockCacheStr;
     }
 
     private void applySettingsToOpt() {
@@ -2196,7 +2258,7 @@ public class GameScreen extends InkScreen {
             float dist = 4.4f;
             try {
                 tmpBack.set(-tmpDir.x, -tmpDir.y, -tmpDir.z);
-                BlockHit bh = world.raycast(tmpEye, tmpBack, dist);
+                BlockHit bh = world.raycast(tmpEye, tmpBack, dist, thirdHit);
                 if (bh != null) dist = Math.max(1.1f, Math.min(dist, bh.distance - 0.35f));
             } catch (Throwable ignored) {}
             cam.position.set(tmpEye.x - tmpDir.x * dist, tmpEye.y - tmpDir.y * dist + 0.42f, tmpEye.z - tmpDir.z * dist);
@@ -2339,11 +2401,15 @@ public class GameScreen extends InkScreen {
         float ratio = MathUtils.clamp(playerHp / 100f, 0f, 1f);
         Color hpCol = ratio > 0.5f ? col(0.66f, 0.82f, 0.62f, 0.95f) : (ratio > 0.25f ? col(0.93f, 0.74f, 0.36f, 0.95f) : col(0.88f, 0.34f, 0.28f, 0.95f));
         InkUI.fillRound(b, 7f, bx + 6f, by + 32f, (bw - 12f) * ratio, 20f, hpCol, 1f);
-        String txt = "生命 " + (int) Math.ceil(playerHp) + " / 100    护甲 " + armorTotal();
+        int hpInt = (int) Math.ceil(playerHp), arm = armorTotal();
         boolean shield = false;
         for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
-        if (shield) txt += " · 持盾";
-        InkUI.drawText(b, Assets.body(15), txt, bx + bw / 2f, by + 42f, col(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
+        if (vitalsCache == null || vitalsHpKey != hpInt || vitalsArmorKey != arm || vitalsShieldKey != shield) {
+            vitalsCache = "生命 " + hpInt + " / 100    护甲 " + arm + (shield ? " · 持盾" : "");
+            vitalsW = InkUI.textWidth(Assets.body(15), vitalsCache);
+            vitalsHpKey = hpInt; vitalsArmorKey = arm; vitalsShieldKey = shield;
+        }
+        InkUI.drawText(b, Assets.body(15), vitalsCache, bx + bw / 2f, by + 42f, col(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
         // --- body-temperature row (lower)
         float tr = MathUtils.clamp(bodyWarmth / 100f, 0f, 1f);
         Color tc;
@@ -2359,8 +2425,14 @@ public class GameScreen extends InkScreen {
         b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.18f, by + 7f, 1.5f, 16f);
         b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.82f, by + 7f, 1.5f, 16f);
         b.setColor(1f, 1f, 1f, 1f);
-        String tlabel = String.format(java.util.Locale.US, "体温 %.1f°C · %s", tempBodyC, weatherHint);
-        float tw = InkUI.textWidth(Assets.body(13), tlabel);
+        int bodyKey = Math.round(tempBodyC * 10f);
+        if (tempLabelCache == null || tempLabelBodyKey != bodyKey || tempLabelHintKey != weatherHint) {
+            tempLabelCache = String.format(java.util.Locale.US, "体温 %.1f°C · %s", bodyKey / 10f, weatherHint);
+            tempLabelW = InkUI.textWidth(Assets.body(13), tempLabelCache);
+            tempLabelBodyKey = bodyKey; tempLabelHintKey = weatherHint;
+        }
+        String tlabel = tempLabelCache;
+        float tw = tempLabelW;
         InkUI.fillRound(b, 7f, bx + bw / 2f - tw / 2f - 9f, by + 6.5f, tw + 18f, 16f, col(0.04f, 0.05f, 0.055f, 0.90f), 1f);
         InkUI.drawText(b, Assets.body(13), tlabel, bx + bw / 2f, by + 15f, col(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
     }
@@ -2495,7 +2567,8 @@ public class GameScreen extends InkScreen {
             fx /= fl; fz /= fl;
             float tier = held.tier;
             float sweepRad = 3.0f + Math.max(0f, tier) * 0.12f;
-            swept = new Array<Mob>();
+            swept = sweepScratch;
+            swept.clear();
             for (int i = 0; i < mobs.size; i++) {
                 Mob m = mobs.get(i);
                 if (!m.alive || m.isTown() || m == target) continue;
@@ -3110,7 +3183,7 @@ public class GameScreen extends InkScreen {
         }
         float amb = sky.temperature;
         amb -= Math.max(0f, player.pos.y - 34f) * 0.30f;
-        String wt = world.worldType == null ? "" : world.worldType.toLowerCase(java.util.Locale.US);
+        String wt = worldTypeLower;
         if (wt.contains("snow")) amb -= 10f;
         else if (wt.contains("desert")) amb += 8f;
         if (night) amb -= 4f;
@@ -3257,18 +3330,25 @@ public class GameScreen extends InkScreen {
                     b.setColor(1f, 1f, 1f, 1f);
                 }
             }
-            InkUI.drawText(b, Assets.body(14), "" + (i + 1), sx + 7f, sy + slot - 11f, col(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
+            InkUI.drawText(b, Assets.body(14), SLOT_LABELS[i], sx + 7f, sy + slot - 11f, col(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
             if (!creative && id != Blocks.AIR) {
-                int c = counts[i];
-                InkUI.drawText(b, Assets.body(14), "" + Math.max(0, c), sx + slot - 7f, sy + 11f, c > 0 ? col(0.98f, 0.94f, 0.84f, 0.95f) : col(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
+                int c = counts[i], shown = c > 0 ? c : 0;
+                if (countLabels[i] == null || countLabelVals[i] != shown) {
+                    countLabelVals[i] = shown;
+                    countLabels[i] = Integer.toString(shown);
+                }
+                InkUI.drawText(b, Assets.body(14), countLabels[i], sx + slot - 7f, sy + 11f, c > 0 ? col(0.98f, 0.94f, 0.84f, 0.95f) : col(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
             }
         }
         int selId = hotbar[selected];
         float nameAlpha = MathUtils.clamp(blockNameToast / 0.5f, 0f, 1f);
         if (nameAlpha > 0f && selId != Blocks.AIR) {
-            BlockDef d = Blocks.def(selId);
-            String nm = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
-            drawPillAlpha(b, nm, W / 2f, y0 + slot + 34f, col(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
+            if (blockPillId != selId) {
+                blockPillId = selId;
+                BlockDef d = Blocks.def(selId);
+                blockPillText = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
+            }
+            drawPillAlpha(b, blockPillText, W / 2f, y0 + slot + 34f, col(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
         }
         // survival hint for hand when empty
         if (selId == Blocks.AIR) {
@@ -3306,8 +3386,14 @@ public class GameScreen extends InkScreen {
             Color hpCol = ratio > 0.6f ? col(0.62f, 0.84f, 0.60f, 1f)
                     : (ratio > 0.3f ? col(0.93f, 0.73f, 0.38f, 1f) : col(0.90f, 0.38f, 0.31f, 1f));
             if (ratio > 0.015f) InkUI.fillRound(b, 4f, wx - bw / 2f, wy, Math.max(4f, bw * ratio), bh, hpCol, alpha);
-            String label = m.name() + "  " + (int) Math.ceil(m.hp) + "/" + (int) m.maxHp + (m.aggro ? "  · 攻击" : "");
-            float tw = InkUI.textWidth(Assets.body(14), label);
+            int hpInt = (int) Math.ceil(m.hp), maxInt = (int) m.maxHp;
+            if (m.hudLabel == null || m.hudLabelHp != hpInt || m.hudLabelMax != maxInt || m.hudLabelAggro != m.aggro || m.hudLabelBaby != m.baby) {
+                m.hudLabel = m.name() + "  " + hpInt + "/" + maxInt + (m.aggro ? "  · 攻击" : "");
+                m.hudLabelW = InkUI.textWidth(Assets.body(14), m.hudLabel);
+                m.hudLabelHp = hpInt; m.hudLabelMax = maxInt; m.hudLabelAggro = m.aggro; m.hudLabelBaby = m.baby;
+            }
+            String label = m.hudLabel;
+            float tw = m.hudLabelW;
             InkUI.fillRound(b, 9f, wx - tw / 2f - 9f, wy + bh + 5f, tw + 18f, 22f, col(0.035f, 0.05f, 0.055f, 0.64f), alpha);
             InkUI.drawText(b, Assets.body(14), label, wx, wy + bh + 16f, col(0.98f, 0.95f, 0.88f, 1f), alpha, Align.center);
         }
@@ -3328,6 +3414,14 @@ public class GameScreen extends InkScreen {
         return true;
     }
 
+    /** 1.9.6: cheap state hash for look-pill hints (battery %, facing, threshold); avoids rebuilding the string each frame. */
+    private int lookAuxKey(int id, int x, int y, int z) {
+        if (id == Blocks.BATTERY) return (int) Math.floor(world.batteryCharge.getOrDefault(World.posKey(x, y, z), 320f));
+        if (id == Blocks.THRESHOLD) return world.threatLevelAt(x, y, z);
+        if (id == Blocks.DELAY_BLOCK || id == Blocks.PISTON || id == Blocks.EMITTER || id == Blocks.INFRARED || id == Blocks.ELECTRIC_MOTOR) return world.facingAt(x, y, z);
+        return 0;
+    }
+
     /** Persistent "what am I looking at" pill below the top bar: block name, interaction hint and distance. */
     private void drawLookInfo(Batch b, float W, float H) {
         if (hit == null) return;
@@ -3337,14 +3431,21 @@ public class GameScreen extends InkScreen {
         if (d == null) return;
         float dx = hit.x + 0.5f - cam.position.x, dy = hit.y + 0.5f - cam.position.y, dz = hit.z + 0.5f - cam.position.z;
         float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-        String hint = lookHint(id, hit.x, hit.y, hit.z);
-        String mineHint;
-        int ht = Blocks.harvestTier(id);
-        if (Blocks.harvestTool(id) == Blocks.HARVEST_PICK) mineHint = "  ·  需 " + Blocks.toolTierName(ht) + " 开采";
-        else mineHint = "  ·  徒手/任意工具可采";
-        String label = d.name + (d.modded ? " · 模组" : "") + mineHint + hint
-                + String.format(java.util.Locale.US, "  ·  %.1f 格", dist);
-        float tw = InkUI.textWidth(Assets.body(16), label);
+        int d10 = (int) (dist * 10f + 0.5f);
+        int aux = lookAuxKey(id, hit.x, hit.y, hit.z);
+        if (lookLabelCache == null || lookKeyId != id || lookKeyX != hit.x || lookKeyY != hit.y || lookKeyZ != hit.z || lookKeyD10 != d10 || lookKeyAux != aux) {
+            String hint = lookHint(id, hit.x, hit.y, hit.z);
+            String mineHint;
+            int ht = Blocks.harvestTier(id);
+            if (Blocks.harvestTool(id) == Blocks.HARVEST_PICK) mineHint = "  ·  需 " + Blocks.toolTierName(ht) + " 开采";
+            else mineHint = "  ·  徒手/任意工具可采";
+            lookLabelCache = d.name + (d.modded ? " · 模组" : "") + mineHint + hint
+                    + String.format(java.util.Locale.US, "  ·  %.1f 格", d10 / 10f);
+            lookLabelW = InkUI.textWidth(Assets.body(16), lookLabelCache);
+            lookKeyId = id; lookKeyX = hit.x; lookKeyY = hit.y; lookKeyZ = hit.z; lookKeyD10 = d10; lookKeyAux = aux;
+        }
+        String label = lookLabelCache;
+        float tw = lookLabelW;
         float cx = W / 2f, cy = H - 72f;
         InkUI.fillRound(b, 14f, cx - tw / 2f - 24f, cy - 17f, tw + 48f, 34f, col(0.045f, 0.06f, 0.065f, 0.56f), 1f);
         InkUI.fillRound(b, 4f, cx - tw / 2f - 9f, cy - 4f, 8f, 8f, col(0.91f, 0.80f, 0.56f, 0.95f), 1f);
@@ -3355,9 +3456,14 @@ public class GameScreen extends InkScreen {
             String txt = world.signAt(hit.x, hit.y, hit.z);
             boolean hasText = txt != null && !txt.isEmpty();
             boolean big = id == Blocks.SIGN_LARGE;
-            String shown = hasText ? (txt.length() > 16 ? txt.substring(0, 16) + "…" : txt) : "（空告示牌 · 右键题字）";
+            if (lookSignShown == null || lookSignId != id || !sameStr(txt, lookSignSrc)) {
+                lookSignShown = hasText ? (txt.length() > 16 ? txt.substring(0, 16) + "…" : txt) : "（空告示牌 · 右键题字）";
+                lookSignW = InkUI.textWidth(big ? Assets.t24 : Assets.body(16), lookSignShown);
+                lookSignSrc = txt; lookSignId = id;
+            }
+            String shown = lookSignShown;
             com.badlogic.gdx.graphics.g2d.BitmapFont f = big ? Assets.t24 : Assets.body(16);
-            float sw = InkUI.textWidth(f, shown);
+            float sw = lookSignW;
             float bw = Math.min(W - 80f, sw + 64f);
             float sy = cy - (big ? 76f : 58f);
             float bh = big ? 56f : 38f;
@@ -3419,22 +3525,7 @@ public class GameScreen extends InkScreen {
             InkUI.fillRound(b, 14f, px, py, pw, ph, col(0.045f, 0.06f, 0.065f, 0.80f * a), 1f);
             InkUI.fillRound(b, 4f, px + 12f, py + ph - 30f, 6f, 18f, col(0.91f, 0.80f, 0.56f, 0.95f * a), 1f);
             InkUI.drawText(b, Assets.t24, "新手教程 · 山河初行", px + 26f, py + ph - 24f, col(0.97f, 0.94f, 0.86f, a), 1f, Align.left);
-            String[] tips;
-            if (mobile) {
-                tips = new String[]{
-                        "① 左下摇杆行走，推满即疾跑；右侧滑动转视角。",
-                        "② 轻点屏幕任意方块即可放置；长按任意方块直接摧毁（不再局限准星）。",
-                        "③ 右上「包」打开背包/合成，切换到工具再挖矿；自动跳跃已开启，Y 轴反转默认开启。",
-                        "④ 点「聊」输入 /help 看完整指令；/gm creative 切创造；房主可 /cheats on。"
-                };
-            } else {
-                tips = new String[]{
-                        "① WASD 行走 · 空格跳跃 · Shift 潜行/下降 · Ctrl 或 R 疾跑（手机推满摇杆）。",
-                        "② 左键挖掘/攻击（持剑触发挥墨斩击）· 右键放置方块/使用工作台 · 滚轮或 1-9 选物品。",
-                        "③ E 打开背包/合成 · T 或 Enter 聊天/指令 · F5 切换第一/第三人称 · L 光照 · F1 调试。",
-                        "④ 输入 /help 查看指令集；/cheats on|off 开关作弊（联机仅房主可开），/gm creative 随时切模式。"
-                };
-            }
+            String[] tips = mobile ? TIPS_MOBILE : TIPS_DESKTOP;
             for (int i = 0; i < tips.length; i++) {
                 InkUI.drawText(b, Assets.body(14), tips[i], px + 18f, py + ph - 58f - i * 27f, col(0.90f, 0.90f, 0.86f, 0.92f * a), 1f, Align.left);
             }
@@ -3442,12 +3533,25 @@ public class GameScreen extends InkScreen {
     }
 
     private void drawTopInfo(Batch b, float W, float H) {
-        String line = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存")
-                + "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
-                + "  ·  " + sky.weatherName + " " + sky.temperature + "°C"
-                + "  ·  " + sky.moonName
-                + "  ·  " + (game.settings.rtMode == 2 ? "光追·极致" : (game.settings.rtMode == 1 ? "光追·标准" : "光追·关闭"));
-        float tw = InkUI.textWidth(Assets.body(16), line);
+        int minute = clockMinuteNow();
+        String sname = multiplayer ? (net.serverName == null ? meta.name : net.serverName) : meta.name;
+        int rt = game.settings.rtMode;
+        int mp = multiplayer ? 1 : 0, cr = creative ? 1 : 0;
+        if (topLineCache == null || minute != topMinute || sky.season != topSeason || sky.month != topMonth || sky.dayOfMonth != topDay
+                || sky.temperature != topTempKey || rt != topRt || cr != topCreative || mp != topMulti
+                || !sameStr(sky.weatherName, topWeather) || !sameStr(sky.moonName, topMoon) || !sameStr(sky.seasonName, topSeasonName) || !sameStr(sname, topName)) {
+            topLineCache = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存")
+                    + "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
+                    + "  ·  " + sky.weatherName + " " + sky.temperature + "°C"
+                    + "  ·  " + sky.moonName
+                    + "  ·  " + (rt == 2 ? "光追·极致" : (rt == 1 ? "光追·标准" : "光追·关闭"));
+            topLineW = InkUI.textWidth(Assets.body(16), topLineCache);
+            topMinute = minute; topSeason = sky.season; topMonth = sky.month; topDay = sky.dayOfMonth;
+            topTempKey = sky.temperature; topRt = rt; topCreative = cr; topMulti = mp;
+            topWeather = sky.weatherName; topMoon = sky.moonName; topSeasonName = sky.seasonName; topName = sname;
+        }
+        String line = topLineCache;
+        float tw = topLineW;
         InkUI.fillRound(b, 10f, 16f, H - 44f, tw + 26f, 30f, col(0.05f, 0.065f, 0.07f, 0.42f), 1f);
         InkUI.drawText(b, Assets.body(16), line, 29f, H - 29f, col(0.95f, 0.92f, 0.85f, 0.92f), 1f, Align.left);
     }
@@ -3496,19 +3600,26 @@ public class GameScreen extends InkScreen {
             if (!chatOpen && chatVisibleTimer > 0f) alpha = 1f;
             if (alpha <= 0f) continue;
             String timeStr = l.time == null ? "" : l.time;
-            String body = l.system ? "· " + l.text : (l.from.startsWith("私信") ? l.text : l.text);
-            String header = l.system ? "" : l.from;
-            float timeW = 50f;
-            float headW = header.isEmpty() ? 0f : InkUI.textWidth(Assets.body(19), header) + 12f;
-            String full = (header.isEmpty() ? "" : header + "  ") + body;
-            float tw = timeW + InkUI.textWidth(Assets.body(19), full);
-            float avail = Math.max(160f, W - 88f - timeW - headW);
-            if (InkUI.textWidth(Assets.body(19), body) > avail) {
-                int maxChars = Math.max(8, (int) (avail / Math.max(1f, InkUI.textWidth(Assets.body(19), body)) * body.length()));
-                if (body.length() > maxChars) body = body.substring(0, maxChars - 1) + "…";
-                full = (header.isEmpty() ? "" : header + "  ") + body;
-                tw = timeW + InkUI.textWidth(Assets.body(19), full);
+            // 1.9.6: wrap/measure once per line & viewport width, then reuse every frame while the message is visible.
+            if (l.renderW != W) {
+                String body = l.system ? "· " + l.text : l.text;
+                String header = l.system ? "" : l.from;
+                float timeW = 50f;
+                float headW = header.isEmpty() ? 0f : InkUI.textWidth(Assets.body(19), header) + 12f;
+                String full = (header.isEmpty() ? "" : header + "  ") + body;
+                float tw = timeW + InkUI.textWidth(Assets.body(19), full);
+                float avail = Math.max(160f, W - 88f - timeW - headW);
+                float bodyW = InkUI.textWidth(Assets.body(19), body);
+                if (bodyW > avail) {
+                    int maxChars = Math.max(8, (int) (avail / Math.max(1f, bodyW) * body.length()));
+                    if (body.length() > maxChars) body = body.substring(0, maxChars - 1) + "…";
+                    full = (header.isEmpty() ? "" : header + "  ") + body;
+                    tw = timeW + InkUI.textWidth(Assets.body(19), full);
+                }
+                l.renderBody = body; l.renderFull = full; l.renderTw = tw; l.renderW = W;
             }
+            String body = l.renderBody, full = l.renderFull;
+            float tw = l.renderTw;
             float y = baseY + shown * lineH;
             float boxW = Math.min(W - 36f, tw + 26f);
             darkRect(b, 20f, y - 14f, boxW, 26f, (l.system ? 0.30f : 0.44f) * alpha);
@@ -3516,7 +3627,7 @@ public class GameScreen extends InkScreen {
             if (!timeStr.isEmpty()) {
                 InkUI.drawText(b, Assets.body(14), timeStr, x, y - 1f, col(0.80f, 0.80f, 0.74f, 0.62f * alpha), alpha, Align.left);
             }
-            x += timeW;
+            x += 50f;
             if (!l.system && l.from != null) {
                 float fw = InkUI.textWidth(Assets.body(19), l.from);
                 InkUI.drawText(b, Assets.body(19), l.from, x, y, l.from.startsWith("私信") ? col(0.98f, 0.72f, 0.56f, alpha) : col(0.96f, 0.83f, 0.60f, alpha), alpha, Align.left);

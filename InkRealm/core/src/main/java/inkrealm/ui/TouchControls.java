@@ -41,6 +41,26 @@ public class TouchControls extends Actor {
     private float lookDownX = 0, lookDownY = 0, lookIdle = 0f;
     private boolean lookMoved = false, lookLong = false, tapPlace = false;
     private static final float LONG_PRESS = 0.34f, MOVE_SLOP = 12f;
+    // 1.9.6 Android: shared immutable palette + scratch vector — draw() previously allocated ~25 Color objects every frame.
+    private static final Color C_SHADOW = new Color(0f, 0f, 0f, 0.22f);
+    private static final Color C_JOY_DARK = new Color(0.055f, 0.07f, 0.075f, 0.20f);
+    private static final Color C_WHITE10 = new Color(1f, 1f, 1f, 0.10f);
+    private static final Color C_WHITE075 = new Color(1f, 1f, 1f, 0.075f);
+    private static final Color C_WALK = new Color(1f, 1f, 1f, 0.34f);
+    private static final Color C_KNOB_SHADOW = new Color(0f, 0f, 0f, 0.25f);
+    private static final Color C_KNOB = new Color(0.96f, 0.93f, 0.86f, 0.72f);
+    private static final Color C_KNOB_CORE = new Color(InkUI.CELADON_D.r, InkUI.CELADON_D.g, InkUI.CELADON_D.b, 0.72f);
+    private static final Color C_FILL_ACTIVE = new Color(0.78f, 0.26f, 0.19f, 0.78f);
+    private static final Color C_FILL_IDLE = new Color(0.06f, 0.08f, 0.085f, 0.34f);
+    private static final Color C_FILL_ACCENT = new Color(0.31f, 0.45f, 0.39f, 0.52f);
+    private static final Color C_RING_ACTIVE = new Color(1f, 1f, 1f, 0.30f);
+    private static final Color C_RING_IDLE = new Color(1f, 1f, 1f, 0.16f);
+    private static final Color C_BTN_TEXT = new Color(0.98f, 0.95f, 0.88f, 0.94f);
+    private static final Color C_HINT_TEXT = new Color(1f, 0.97f, 0.9f, 0.72f);
+    private final Color voiceColor = new Color();
+    private static final String HINT_IDLE = "轻点放置 · 长按破坏 · 拖动转视角";
+    private static final String HINT_BREAKING = "正在长按 · 摧毁瞄准的方块…";
+    private final Vector2 tmpVec = new Vector2();
 
     public static final float SLOT = 58f, GAP = 6f, HOTBAR_Y = 14f;
     public static final float HOTBAR_TOTAL = SLOT * 9 + GAP * 8;
@@ -51,11 +71,11 @@ public class TouchControls extends Actor {
         setTouchable(Touchable.enabled);
         addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                Vector2 p = stageToLocalCoordinates(new Vector2(event.getStageX(), event.getStageY()));
+                Vector2 p = stageToLocalCoordinates(tmpVec.set(event.getStageX(), event.getStageY()));
                 return down(p.x, p.y, pointer);
             }
             @Override public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                Vector2 p = stageToLocalCoordinates(new Vector2(event.getStageX(), event.getStageY()));
+                Vector2 p = stageToLocalCoordinates(tmpVec.set(event.getStageX(), event.getStageY()));
                 drag(p.x, p.y, pointer);
             }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
@@ -157,39 +177,39 @@ public class TouchControls extends Actor {
     }
 
     private void btn(Batch batch, float cx, float cy, float r, String label, boolean active, boolean accent) {
-        Color fill = active ? new Color(0.78f, 0.26f, 0.19f, 0.78f) : new Color(0.06f, 0.08f, 0.085f, 0.34f);
-        if (accent && !active) fill = new Color(0.31f, 0.45f, 0.39f, 0.52f);
-        InkUI.circle(batch, cx, cy - 2.5f, r + 2f, new Color(0, 0, 0, 0.22f), 1f);
+        Color fill = active ? C_FILL_ACTIVE : (accent ? C_FILL_ACCENT : C_FILL_IDLE);
+        InkUI.circle(batch, cx, cy - 2.5f, r + 2f, C_SHADOW, 1f);
         InkUI.circle(batch, cx, cy, r, fill, 1f);
-        InkUI.circle(batch, cx, cy, r, new Color(1f, 1f, 1f, active ? 0.30f : 0.16f), 1f);
+        InkUI.circle(batch, cx, cy, r, active ? C_RING_ACTIVE : C_RING_IDLE, 1f);
         InkUI.circle(batch, cx, cy, r - 2.2f, fill, 1f);
-        InkUI.drawText(batch, Assets.title(24), label, cx, cy - 1f, new Color(0.98f, 0.95f, 0.88f, 0.94f), 1f, Align.center);
+        InkUI.drawText(batch, Assets.title(24), label, cx, cy - 1f, C_BTN_TEXT, 1f, Align.center);
     }
 
     @Override public void draw(Batch batch, float pa) {
         if (getWidth() <= 0) return;
         float W = getWidth(), H = getHeight();
         // joystick
-        InkUI.circle(batch, 156, 200, 94, new Color(0.055f, 0.07f, 0.075f, 0.20f), 1f);
-        InkUI.circle(batch, 156, 200, 94, new Color(1f, 1f, 1f, 0.10f), 1f);
-        InkUI.circle(batch, 156, 200, 91, new Color(0.055f, 0.07f, 0.075f, 0.20f), 1f);
-        InkUI.circle(batch, 156, 200, 78, new Color(1f, 1f, 1f, 0.075f), 1f);
-        InkUI.drawText(batch, Assets.body(14), "行走", 156, 176, new Color(1f, 1f, 1f, 0.34f), 1f, Align.center);
+        InkUI.circle(batch, 156, 200, 94, C_JOY_DARK, 1f);
+        InkUI.circle(batch, 156, 200, 94, C_WHITE10, 1f);
+        InkUI.circle(batch, 156, 200, 91, C_JOY_DARK, 1f);
+        InkUI.circle(batch, 156, 200, 78, C_WHITE075, 1f);
+        InkUI.drawText(batch, Assets.body(14), "行走", 156, 176, C_WALK, 1f, Align.center);
         float kx = 156 + joyKnobX, ky = 200 + joyKnobY;
-        InkUI.circle(batch, kx, ky - 2f, 35, new Color(0, 0, 0, 0.25f), 1f);
-        InkUI.circle(batch, kx, ky, 34, new Color(0.96f, 0.93f, 0.86f, 0.72f), 1f);
-        InkUI.circle(batch, kx, ky, 18, new Color(InkUI.CELADON_D.r, InkUI.CELADON_D.g, InkUI.CELADON_D.b, 0.72f), 1f);
+        InkUI.circle(batch, kx, ky - 2f, 35, C_KNOB_SHADOW, 1f);
+        InkUI.circle(batch, kx, ky, 34, C_KNOB, 1f);
+        InkUI.circle(batch, kx, ky, 18, C_KNOB_CORE, 1f);
 
         // action buttons
         btn(batch, W - 136, 166, 58, flying ? "升" : "跃", jumpP >= 0, false);
         if (flying) btn(batch, W - 136, 62, 34, "降", descP >= 0, false);
         if (creative) btn(batch, W - 238, 300, 36, "翔", flying, true);
         // 1.9.0 操作提示（旧的“凿/置”按钮已移除：点击放置、长按破坏）
-        String hint = breaking ? "正在长按 · 摧毁瞄准的方块…" : "轻点放置 · 长按破坏 · 拖动转视角";
-        InkUI.drawText(batch, Assets.body(15), hint, W / 2f, HOTBAR_Y + SLOT + 30, new Color(1f, 0.97f, 0.9f, 0.72f), 1f, Align.center);
+        String hint = breaking ? HINT_BREAKING : HINT_IDLE;
+        InkUI.drawText(batch, Assets.body(15), hint, W / 2f, HOTBAR_Y + SLOT + 30, C_HINT_TEXT, 1f, Align.center);
         if (voiceP >= 0) {
             float p = 0.5f + 0.5f * (float) Math.sin(pulse * 7f);
-            InkUI.drawText(batch, Assets.body(16), "● 正在传音…", W / 2f, H - 108, new Color(0.95f, 0.50f, 0.38f, 0.7f + 0.3f * p), 1f, Align.center);
+            voiceColor.set(0.95f, 0.50f, 0.38f, 0.7f + 0.3f * p);
+            InkUI.drawText(batch, Assets.body(16), "● 正在传音…", W / 2f, H - 108, voiceColor, 1f, Align.center);
         }
 
         // top-right shortcuts

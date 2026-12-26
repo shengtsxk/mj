@@ -79,6 +79,9 @@ public class InkRenderer implements Disposable {
     private final Vector3 envFar = new Vector3();
     private final Array<Chunk> visible = new Array<Chunk>();
     private final Array<Chunk> waterChunks = new Array<Chunk>();
+    /** 1.9.6: allocation-free 64-bucket counting sort scratch for back-to-front water rendering. */
+    private final int[] waterBucket = new int[64];
+    private Chunk[] waterScratch = new Chunk[64];
 
     private static final class Env {
         final Vector3 sunDir = new Vector3();
@@ -392,7 +395,7 @@ public class InkRenderer implements Disposable {
         lightCount = count;
         for (int i = 0; i < count; i++) {
             BlockDef def = Blocks.def(bestId[i]);
-            boolean cool = def != null && (def.name.contains("月") || def.key.toLowerCase().contains("moon") || def.key.toLowerCase().contains("bamboo"));
+            boolean cool = def != null && def.coolLight;
             float lum = def == null ? 1f : def.luminance;
             float inten = (0.92f + lum * 0.62f) * (0.72f + 0.38f * env.night);
             lightPos[i * 3] = bestX[i] + 0.5f; lightPos[i * 3 + 1] = bestY[i] + 0.5f; lightPos[i * 3 + 2] = bestZ[i] + 0.5f;
@@ -411,7 +414,7 @@ public class InkRenderer implements Disposable {
         if (playerLightFade < 0.02f) { totalLights = lightCount; return; }
         if (lightCount >= MAX_LIGHTS) { totalLights = lightCount; return; }
         float lum = hd == null ? 1f : hd.luminance;
-        boolean cool = hd != null && (hd.name.contains("月") || hd.key.toLowerCase().contains("soul") || hd.key.toLowerCase().contains("moon"));
+        boolean cool = hd != null && hd.coolLight;
         float flick = 0.93f + 0.07f * (float) Math.sin(opt.timeSeconds * 9.1f) * (float) Math.sin(opt.timeSeconds * 3.7f + 1.3f);
         float inten = (0.78f + lum * 0.36f) * playerLightFade * flick;
         int slot = lightCount;
@@ -434,6 +437,13 @@ public class InkRenderer implements Disposable {
             sh.setUniform3fv("u_lcol", lightCol, 0, n * 3);
             sh.setUniform1fv("u_lrad", lightRad, 0, n);
         }
+    }
+
+    /** Bucket 0 = farthest (drawn first), 63 = nearest; 16 blocks per bucket, saturating at ~1008 blocks. */
+    private static int waterBucketOf(float dist) {
+        int d = (int) (dist * 0.0625f);
+        if (d > 63) d = 63;
+        return 63 - d;
     }
 
     public void render(World world, PerspectiveCamera cam, RenderOptions opt) {
@@ -552,20 +562,29 @@ public class InkRenderer implements Disposable {
 
         // ---- ink water (sorted back to front)
         if (waterChunks.size > 0) {
-            // 1.9.5: allocation-free back-to-front insertion sort (avoids TimSort temp buffers every frame on Android)
-            for (int wi = 1; wi < waterChunks.size; wi++) {
-                Chunk wc = waterChunks.get(wi);
-                float wdx = wc.cx * 16f + 8f - cam.position.x, wdz = wc.cz * 16f + 8f - cam.position.z;
-                float wd = wdx * wdx + wdz * wdz;
-                int wj = wi - 1;
-                while (wj >= 0) {
-                    Chunk prev = waterChunks.get(wj);
-                    float pdx = prev.cx * 16f + 8f - cam.position.x, pdz = prev.cz * 16f + 8f - cam.position.z;
-                    if (pdx * pdx + pdz * pdz >= wd) break;
-                    waterChunks.set(wj + 1, prev);
-                    wj--;
+            // 1.9.6: O(n) back-to-front counting sort by 16-block distance buckets (far -> near).
+            // Replaces the 1.9.5 insertion sort whose O(n²) cost grew sharply on large lakes / long view distance.
+            int wn = waterChunks.size;
+            if (wn > 1) {
+                if (waterScratch.length < wn) waterScratch = new Chunk[wn + 16];
+                final int[] cnt = waterBucket;
+                java.util.Arrays.fill(cnt, 0);
+                final float camX = cam.position.x, camZ = cam.position.z;
+                for (int wi = 0; wi < wn; wi++) {
+                    Chunk wc = waterChunks.get(wi);
+                    float wdx = wc.cx * 16f + 8f - camX, wdz = wc.cz * 16f + 8f - camZ;
+                    float dist = (float) Math.sqrt(wdx * wdx + wdz * wdz);
+                    cnt[waterBucketOf(dist)]++;
                 }
-                waterChunks.set(wj + 1, wc);
+                int sum = 0;
+                for (int b = 0; b < 64; b++) { int c = cnt[b]; cnt[b] = sum; sum += c; }
+                for (int wi = 0; wi < wn; wi++) {
+                    Chunk wc = waterChunks.get(wi);
+                    float wdx = wc.cx * 16f + 8f - camX, wdz = wc.cz * 16f + 8f - camZ;
+                    float dist = (float) Math.sqrt(wdx * wdx + wdz * wdz);
+                    waterScratch[cnt[waterBucketOf(dist)]++] = wc;
+                }
+                for (int wi = 0; wi < wn; wi++) waterChunks.set(wi, waterScratch[wi]);
             }
             gl.glEnable(GL20.GL_BLEND);
             gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);

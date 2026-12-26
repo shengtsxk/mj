@@ -41,6 +41,8 @@ public class World implements Disposable {
     private final AtomicInteger meshJobs = new AtomicInteger();
     private volatile boolean disposed = false;
     private int lastCx = Integer.MIN_VALUE, lastCz = Integer.MIN_VALUE;
+    /** 1.9.6: chunk-gen scan runs every 4th frame — avoids ~300 boxed Long lookups per frame on Android. */
+    private int genScanTick = 0;
     private int[][] offsets = new int[0][];
     private int offsetRadius = -1;
     private final VertexAttributes vertexAttributes;
@@ -331,11 +333,14 @@ public class World implements Disposable {
             uploadedThisFrame++;
         }
 
-        // request generation in rings (limited in-flight jobs)
-        for (int[] o : offsets) {
-            int cx = pcx + o[0], cz = pcz + o[1];
-            if (!chunks.containsKey(key(cx, cz)) && !genPending.containsKey(key(cx, cz))) {
-                if (genJobs.get() < (mobileLow ? 3 : 6)) scheduleGen(cx, cz);
+        // request generation in rings (limited in-flight jobs); throttled to every 4th frame
+        if ((genScanTick++ & 3) == 0 && genJobs.get() < (mobileLow ? 3 : 6)) {
+            for (int[] o : offsets) {
+                if (genJobs.get() >= (mobileLow ? 3 : 6)) break;
+                int cx = pcx + o[0], cz = pcz + o[1];
+                if (!chunks.containsKey(key(cx, cz)) && !genPending.containsKey(key(cx, cz))) {
+                    scheduleGen(cx, cz);
+                }
             }
         }
 
@@ -392,6 +397,14 @@ public class World implements Disposable {
     }
 
     public BlockHit raycast(Vector3 origin, Vector3 dir, float maxDist) {
+        return raycast(origin, dir, maxDist, new BlockHit());
+    }
+
+    /**
+     * 1.9.6 性能：复用调用方提供的 BlockHit 实例，瞄准射线每帧不再分配新对象（安卓 GC 友好）。
+     * 返回 null 表示未命中；命中时返回传入的 out 并写入结果。
+     */
+    public BlockHit raycast(Vector3 origin, Vector3 dir, float maxDist, BlockHit out) {
         float dx = dir.x, dy = dir.y, dz = dir.z;
         int x = (int) Math.floor(origin.x), y = (int) Math.floor(origin.y), z = (int) Math.floor(origin.z);
         int stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
@@ -410,10 +423,9 @@ public class World implements Disposable {
             if (id != 0 && id != Blocks.WATER) {
                 BlockDef def = Blocks.def(id);
                 if (def != null) {
-                    BlockHit hit = new BlockHit();
-                    hit.x = x; hit.y = y; hit.z = z; hit.px = px; hit.py = py; hit.pz = pz;
-                    hit.face = face; hit.distance = t;
-                    return hit;
+                    out.x = x; out.y = y; out.z = z; out.px = px; out.py = py; out.pz = pz;
+                    out.face = face; out.distance = t;
+                    return out;
                 }
             }
             px = x; py = y; pz = z;

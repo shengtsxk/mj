@@ -38,6 +38,11 @@ public class Mob {
     public float strafePhase = 0f;
     public float grazeTimer = 0f;
     public float alertTimer = 0f;
+    /** 1.9.6 HUD cache: label text/width only rebuilt when hp/maxHp/aggro/baby state changes (no per-frame Garbage). */
+    public String hudLabel;
+    public int hudLabelHp = Integer.MIN_VALUE, hudLabelMax = Integer.MIN_VALUE;
+    public boolean hudLabelAggro, hudLabelBaby;
+    public float hudLabelW;
 
     public Mob(int type, float x, float y, float z) {
         this.type = type; this.x = x; this.y = y; this.z = z; this.tx = x; this.tz = z;

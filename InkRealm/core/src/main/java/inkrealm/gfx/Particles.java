@@ -11,7 +11,6 @@ import inkrealm.world.BlockDef;
 import inkrealm.world.Blocks;
 import inkrealm.world.World;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.Random;
 
 /** Billboard particles for breaking ink blocks and drifting plum petals. */
@@ -170,11 +169,16 @@ public class Particles {
     }
 
     public void update(float dt, World world) {
-        Iterator<P> it = list.iterator();
-        while (it.hasNext()) {
-            P p = it.next();
+        // 1.9.6: index-based backward sweep with swap-remove — no Iterator allocation every frame on Android.
+        for (int i = list.size() - 1; i >= 0; i--) {
+            P p = list.get(i);
             p.life -= dt;
-            if (p.life <= 0f) { it.remove(); continue; }
+            if (p.life <= 0f) {
+                int last = list.size() - 1;
+                if (i != last) list.set(i, list.get(last));
+                list.remove(last);
+                continue;
+            }
             p.vy += p.gravity * dt;
             p.vx *= p.drag; p.vz *= p.drag; if (p.tile == Blocks.TILE_PETAL) p.vy *= 0.985f;
             float nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt;

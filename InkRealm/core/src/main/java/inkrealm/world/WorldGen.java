@@ -3,6 +3,7 @@ package inkrealm.world;
 import inkrealm.sdk.Populator;
 import inkrealm.sdk.WorldGenView;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Deterministic ink-landscape terrain generator shared by client, server and Android. */
 public final class WorldGen {
@@ -23,6 +24,10 @@ public final class WorldGen {
         float cont, temp, moist, ridge, hill, detail;
         int biome;
     }
+    /** 1.9.6 性能：每个线程复用一份气候缓冲区，世界生成与查询不再每列 new Climate()。 */
+    private final ThreadLocal<Climate> climateScratch = new ThreadLocal<Climate>() {
+        @Override protected Climate initialValue() { return new Climate(); }
+    };
 
     public WorldGen(long seed, String type) {
         this.seed = seed;
@@ -38,7 +43,7 @@ public final class WorldGen {
 
     /** Smooth climate field shared by biome classification, height, surface and tree selection. */
     private Climate climateAt(int x, int z) {
-        Climate cl = new Climate();
+        Climate cl = climateScratch.get();
         float fx = x, fz = z;
         float bT = 0f, bM = 0f, bC = 0f;
         // 玩家所选世界类型 = 气候偏置（主色调），其余地貌仍按概率自然交错
@@ -139,10 +144,11 @@ public final class WorldGen {
 
     public static int seaLevel() { return SEA_LEVEL; }
 
-    private void fillColumn(Chunk c, int lx, int lz, int wx, int wz, int h, int hx, int hz) {
+    private void fillColumn(Chunk c, int lx, int lz, int wx, int wz, int h, int hx2, int hz2) {
+        // 1.9.6: 先取生物群系 id，后续 heightFor 使用同一线程气候缓冲区。
+        // 邻列高度 (hx2, hz2) 由 generate() 的共享高度图传入，不再每列重复采样 2 次噪声。
         Climate cl = climateAt(wx, wz);
         int bio = cl.biome;
-        int hx2 = heightAt(wx + 2, wz), hz2 = heightAt(wx, wz + 2);
         int slope = Math.max(Math.abs(hx2 - h), Math.abs(hz2 - h));
         int top, sub, deep = Blocks.STONE;
         boolean underwater = h < SEA_LEVEL;
@@ -277,11 +283,18 @@ public final class WorldGen {
         Arrays.fill(c.blocks, (short) 0);
         int baseWx = c.cx * Chunk.SX, baseWz = c.cz * Chunk.SZ;
         int[][] heights = new int[Chunk.SX][Chunk.SZ];
+        // 1.9.6 性能：一次采样 19×19 邻域高度图（含 +2 格邻列），区块生成的高度噪声计算从 768 次降到 361 次。
+        int[][] hh = new int[Chunk.SX + 3][Chunk.SZ + 3];
+        for (int z = -1; z <= Chunk.SZ + 1; z++) {
+            for (int x = -1; x <= Chunk.SX + 1; x++) {
+                hh[x + 1][z + 1] = heightAt(baseWx + x, baseWz + z);
+            }
+        }
         for (int z = 0; z < Chunk.SZ; z++) {
             for (int x = 0; x < Chunk.SX; x++) {
-                int h = heightAt(baseWx + x, baseWz + z);
+                int h = hh[x + 1][z + 1];
                 heights[x][z] = h;
-                fillColumn(c, x, z, baseWx + x, baseWz + z, h, 0, 0);
+                fillColumn(c, x, z, baseWx + x, baseWz + z, h, hh[x + 3][z + 1], hh[x + 1][z + 3]);
             }
         }
         boolean city = stampCities(c, baseWx, baseWz, heights);
@@ -584,8 +597,29 @@ public final class WorldGen {
         return Math.max(1, Math.min(6, span));
     }
 
+    /**
+     * 1.9.6 性能：古城选址缓存。cityCenter 每次要采样气候与 9 次 heightAt（噪声很重），
+     * 过去 HUD 每帧 cityNear() 会重复计算 25 个格子，区块生成也反复查询同样的格子。
+     * 结果完全由 seed + 格子坐标决定，因此用 256 槽直接映射缓存（线程安全发布，竞争时重复计算无害）。
+     */
+    private static final class CitySite {
+        final int cellX, cellZ;
+        final int[] value;
+        CitySite(int cellX, int cellZ, int[] value) { this.cellX = cellX; this.cellZ = cellZ; this.value = value; }
+    }
+    private final AtomicReferenceArray<CitySite> citySiteCache = new AtomicReferenceArray<CitySite>(256);
+
     /** Deterministic ancient Chinese city site for a region cell, or null if that cell has none. */
     public int[] cityCenter(int cellX, int cellZ) {
+        int slot = ((cellX * 73856093) ^ (cellZ * 19349663)) & 255;
+        CitySite e = citySiteCache.get(slot);
+        if (e != null && e.cellX == cellX && e.cellZ == cellZ) return e.value;
+        int[] v = computeCityCenter(cellX, cellZ);
+        citySiteCache.set(slot, new CitySite(cellX, cellZ, v));
+        return v;
+    }
+
+    private int[] computeCityCenter(int cellX, int cellZ) {
         float roll = Noise.hash2(cellX * 3 + 11, cellZ * 5 - 7, (int) (seed ^ 0x9E3779B9L));
         int bio = biomeAt(cellX * CITY_CELL + 92, cellZ * CITY_CELL + 92);
         float chance = (bio == BIOME_OCEAN || bio == BIOME_ISLANDS) ? 0.22f : (bio == BIOME_SNOW ? 0.26f : 0.44f);
@@ -607,17 +641,42 @@ public final class WorldGen {
         return new int[]{cx, cz, base, cellX, cellZ};
     }
 
-    /** Closest city center within {@code range} blocks, or null. Used for villager spawning and HUD hints. */
+    /**
+     * 1.9.6 性能：同一区域格 (c0x,c0z,span) 的候选古城集合是固定的，缓存后每帧 cityNear 只做几次减法比较，
+     * 不再触发任何噪声计算，也不再为每次查询分配临时集合。
+     */
+    private static final class CityNearSnap {
+        final int c0x, c0z, sp, count;
+        final int[][] centers; // canonical cached city arrays (never mutated by callers)
+        CityNearSnap(int c0x, int c0z, int sp, int count, int[][] centers) { this.c0x = c0x; this.c0z = c0z; this.sp = sp; this.count = count; this.centers = centers; }
+    }
+    private volatile CityNearSnap nearSnap;
+
+    /** Closest city center within {@code range} blocks, or null. Zero allocation once the cell region is cached. */
     public int[] cityNear(float x, float z, float range) {
         int fx = (int) Math.floor(x), fz = (int) Math.floor(z);
         int c0x = Math.floorDiv(fx, CITY_CELL), c0z = Math.floorDiv(fz, CITY_CELL);
         int sp = cellSpan(range);
-        int[] best = null; float bestD = range * range;
-        for (int ix = -sp; ix <= sp; ix++) for (int iz = -sp; iz <= sp; iz++) {
-            int[] ct = cityCenter(c0x + ix, c0z + iz);
-            if (ct == null) continue;
-            float dx = ct[0] - x, dz = ct[1] - z; float d = dx * dx + dz * dz;
-            if (d < bestD) { bestD = d; best = ct; }
+        CityNearSnap snap = nearSnap;
+        if (snap == null || snap.c0x != c0x || snap.c0z != c0z || snap.sp != sp) {
+            int max = (2 * sp + 1) * (2 * sp + 1);
+            int[][] arr = new int[max][];
+            int n = 0;
+            for (int ix = -sp; ix <= sp; ix++) for (int iz = -sp; iz <= sp; iz++) {
+                int[] ct = cityCenter(c0x + ix, c0z + iz);
+                if (ct != null) arr[n++] = ct;
+            }
+            snap = new CityNearSnap(c0x, c0z, sp, n, arr);
+            nearSnap = snap;
+        }
+        int[] best = null;
+        float bestD = range * range;
+        final int[][] cs = snap.centers;
+        for (int i = 0; i < snap.count; i++) {
+            int[] ct = cs[i];
+            float dx = ct[0] - x, dz = ct[1] - z;
+            float dd = dx * dx + dz * dz;
+            if (dd < bestD) { bestD = dd; best = ct; }
         }
         return best;
     }
