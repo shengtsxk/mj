@@ -144,7 +144,33 @@ public final class WorldGen {
 
     public static int seaLevel() { return SEA_LEVEL; }
 
-    private void fillColumn(Chunk c, int lx, int lz, int wx, int wz, int h, int hx2, int hz2) {
+    /**
+     * 1.10.1: y-lattice tables for the three deep-column 3D noises. Their arguments depend only on y
+     * (y*0.065, y*0.045, y*0.17+11.3), so floor / fractional parts / fade are computed once per layer
+     * and shared by all 256 columns of every chunk on this generation thread. Also pools the three
+     * Noise.Col samplers so chunk generation allocates no sampler objects at all.
+     */
+    private static final class LayerTables {
+        final int[] aYi = new int[Chunk.SY], bYi = new int[Chunk.SY], vYi = new int[Chunk.SY];
+        final float[] aYf = new float[Chunk.SY], aYf1 = new float[Chunk.SY], aV = new float[Chunk.SY];
+        final float[] bYf = new float[Chunk.SY], bYf1 = new float[Chunk.SY], bV = new float[Chunk.SY];
+        final float[] vYf = new float[Chunk.SY], vYf1 = new float[Chunk.SY], vV = new float[Chunk.SY];
+        final Noise.Col cA = new Noise.Col(), cB = new Noise.Col(), cV = new Noise.Col();
+        LayerTables() {
+            for (int k = 0; k < Chunk.SY; k++) {
+                int y = Chunk.MIN_Y + k;
+                float a = y * 0.065f; int ai = (int) Math.floor(a); float ayf = a - ai;
+                aYi[k] = ai; aYf[k] = ayf; aYf1[k] = ayf - 1f; aV[k] = Noise.fade(ayf);
+                float b = y * 0.045f; int bi = (int) Math.floor(b); float byf = b - bi;
+                bYi[k] = bi; bYf[k] = byf; bYf1[k] = byf - 1f; bV[k] = Noise.fade(byf);
+                float v = y * 0.17f + 11.3f; int vi = (int) Math.floor(v); float vyf = v - vi;
+                vYi[k] = vi; vYf[k] = vyf; vYf1[k] = vyf - 1f; vV[k] = Noise.fade(vyf);
+            }
+        }
+    }
+    private static final ThreadLocal<LayerTables> LAYER_TABLES = ThreadLocal.withInitial(LayerTables::new);
+
+    private void fillColumn(Chunk c, int lx, int lz, int wx, int wz, int h, int hx2, int hz2, LayerTables lt) {
         // 1.9.6: 先取生物群系 id，后续 heightFor 使用同一线程气候缓冲区。
         // 邻列高度 (hx2, hz2) 由 generate() 的共享高度图传入，不再每列重复采样 2 次噪声。
         Climate cl = climateAt(wx, wz);
@@ -239,12 +265,17 @@ public final class WorldGen {
         if (Noise.hash2(wx + 17, wz - 29, 1307) < 0.28f) c.set(lx, by0 + 4, lz, Blocks.BEDROCK);
 
         // 1.9.8: pre-fold the constant x/z terms of the three 3D cave/ore noises once per column; per layer only y varies.
-        Noise.Col caveA = cave.column(wx * 0.042f, wz * 0.042f);
-        Noise.Col caveB = cave.column(wx * 0.026f + 50f, wz * 0.026f - 20f);
-        Noise.Col veinC = cave.column(wx * 0.115f + 31.7f, wz * 0.115f - 17.1f);
+        // 1.10.1: samplers are pooled per generation thread and y-lattice values come from LayerTables.
+        Noise.Col caveA = lt.cA; caveA.reset(cave, wx * 0.042f, wz * 0.042f);
+        Noise.Col caveB = lt.cB; caveB.reset(cave, wx * 0.026f + 50f, wz * 0.026f - 20f);
+        Noise.Col veinC = lt.cV; veinC.reset(cave, wx * 0.115f + 31.7f, wz * 0.115f - 17.1f);
 
         // ---- 1.9.0 deep column: 300 blocks from bedrock up to the surface, caves + depth-gated ores
-        for (int y = by0 + 3; y <= h; y++) {
+        // 1.10.1: write straight into the column stride (Chunk.index stride per y = SZ*SX = 256), skipping
+        // per-layer bounds checks in Chunk.set, and feed precomputed per-layer y-lattice values into samplePre.
+        int colIdx = ((by0 + 3 - Chunk.MIN_Y) * Chunk.SZ + lz) * Chunk.SX + lx;
+        for (int y = by0 + 3; y <= h; y++, colIdx += 256) {
+            int k = y - Chunk.MIN_Y;
             int b;
             if (y == h) b = top;
             else if (y >= h - 3) b = sub;
@@ -252,14 +283,14 @@ public final class WorldGen {
             else b = deep;
             // worm-like caves, kept well below the surface and above the bedrock
             if (y >= by0 + 6 && y <= h - 5) {
-                float n = caveA.sample(y * 0.065f);
-                if (Math.abs(n) < 0.052f && caveB.sample(y * 0.045f) > 0.02f) {
+                float n = caveA.samplePre(lt.aYi[k], lt.aYf[k], lt.aYf1[k], lt.aV[k]);
+                if (Math.abs(n) < 0.052f && caveB.samplePre(lt.bYi[k], lt.bYf[k], lt.bYf1[k], lt.bV[k]) > 0.02f) {
                     b = 0;
                 }
             }
             // 1.9.0 mineral veins: depth-based rarity, so every layer down to bedrock has its own ores
             if (b != 0 && y >= by0 + 4 && y <= h - 4) {
-                float vein = veinC.sample(y * 0.17f + 11.3f);
+                float vein = veinC.samplePre(lt.vYi[k], lt.vYf[k], lt.vYf1[k], lt.vV[k]);
                 if (vein > 0.54f) {
                     float r = Noise.hash2(wx * 7 + y * 131, wz * 13 - y * 71, 1301);
                     int depth = h - y;
@@ -275,11 +306,12 @@ public final class WorldGen {
                     else b = Blocks.COAL_ORE;
                 }
             }
-            c.set(lx, y, lz, b);
+            c.blocks[colIdx] = (short) b;
         }
         // water
         if (h < SEA_LEVEL) {
-            for (int y = h + 1; y <= SEA_LEVEL; y++) c.set(lx, y, lz, Blocks.WATER);
+            int wi = ((h + 1 - Chunk.MIN_Y) * Chunk.SZ + lz) * Chunk.SX + lx;
+            for (int y = h + 1; y <= SEA_LEVEL; y++, wi += 256) c.blocks[wi] = (short) Blocks.WATER;
         }
         c.surface[lz * Chunk.SX + lx] = h;
     }
@@ -295,11 +327,12 @@ public final class WorldGen {
                 hh[x + 1][z + 1] = heightAt(baseWx + x, baseWz + z);
             }
         }
+        LayerTables lt = LAYER_TABLES.get();
         for (int z = 0; z < Chunk.SZ; z++) {
             for (int x = 0; x < Chunk.SX; x++) {
                 int h = hh[x + 1][z + 1];
                 heights[x][z] = h;
-                fillColumn(c, x, z, baseWx + x, baseWz + z, h, hh[x + 3][z + 1], hh[x + 1][z + 3]);
+                fillColumn(c, x, z, baseWx + x, baseWz + z, h, hh[x + 3][z + 1], hh[x + 1][z + 3], lt);
             }
         }
         boolean city = stampCities(c, baseWx, baseWz, heights);

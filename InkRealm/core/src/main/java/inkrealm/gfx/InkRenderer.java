@@ -113,6 +113,10 @@ public class InkRenderer implements Disposable {
     private final float[] lightPos = new float[MAX_LIGHTS * 3];
     private final float[] lightCol = new float[MAX_LIGHTS * 3];
     private final float[] lightRad = new float[MAX_LIGHTS];
+    /** 1.10.1: 1/lightRad uploaded as u_linvr so the world/water shaders skip a division per light per pixel. */
+    private final float[] lightInvRad = new float[MAX_LIGHTS];
+    /** Per-frame upload copy of light colors with the world-shader flicker already folded in on the CPU. */
+    private final float[] lightColUp = new float[MAX_LIGHTS * 3];
     private final int[] lightIds = new int[MAX_LIGHTS];
     private int lightCount = 0;
     private int totalLights = 0;
@@ -405,6 +409,7 @@ public class InkRenderer implements Disposable {
             if (cool) { lightCol[i * 3] = 0.66f * inten; lightCol[i * 3 + 1] = 0.82f * inten; lightCol[i * 3 + 2] = 1.02f * inten; }
             else { lightCol[i * 3] = 1.00f * inten; lightCol[i * 3 + 1] = 0.64f * inten; lightCol[i * 3 + 2] = 0.32f * inten; }
             lightRad[i] = (mobileGpu ? 11f : 12f) + lum * 4.5f;
+            lightInvRad[i] = 1f / lightRad[i];
         }
     }
 
@@ -427,18 +432,27 @@ public class InkRenderer implements Disposable {
         if (cool) { lightCol[slot * 3] = 0.62f * inten; lightCol[slot * 3 + 1] = 0.82f * inten; lightCol[slot * 3 + 2] = 1.05f * inten; }
         else { lightCol[slot * 3] = 1.00f * inten; lightCol[slot * 3 + 1] = 0.68f * inten; lightCol[slot * 3 + 2] = 0.36f * inten; }
         lightRad[slot] = 10.5f + lum * 2.8f;
+        lightInvRad[slot] = 1f / lightRad[slot];
         totalLights = lightCount + 1;
     }
 
     private final Vector3 tempLightPos = new Vector3();
 
-    private void setLightUniforms(ShaderProgram sh) {
+    private void setLightUniforms(ShaderProgram sh, float timeSeconds) {
         int n = Math.min(MAX_LIGHTS, totalLights);
         sh.setUniformf("u_lnum", (float) n);
         if (n > 0) {
             sh.setUniform3fv("u_lpos", lightPos, 0, n * 3);
-            sh.setUniform3fv("u_lcol", lightCol, 0, n * 3);
-            sh.setUniform1fv("u_lrad", lightRad, 0, n);
+            // 1.10.1: fixed lights carry the shader's old flicker factor (0.90 + 0.10*sin(t*2.7 + i*1.9))
+            // baked into their RGB here; the player-carried light slot already has its own flicker.
+            for (int i = 0; i < n; i++) {
+                float f = i < lightCount ? 0.90f + 0.10f * (float) Math.sin(timeSeconds * 2.7f + i * 1.9f) : 1f;
+                lightColUp[i * 3] = lightCol[i * 3] * f;
+                lightColUp[i * 3 + 1] = lightCol[i * 3 + 1] * f;
+                lightColUp[i * 3 + 2] = lightCol[i * 3 + 2] * f;
+            }
+            sh.setUniform3fv("u_lcol", lightColUp, 0, n * 3);
+            sh.setUniform1fv("u_linvr", lightInvRad, 0, n);
         }
     }
 
@@ -517,7 +531,7 @@ public class InkRenderer implements Disposable {
         worldShader.setUniformi("u_tex", 0);
         refreshLights(world, cam.position, opt.deltaSeconds);
         updatePlayerLight(cam.position, cam, opt);
-        setLightUniforms(worldShader);
+        setLightUniforms(worldShader, opt.timeSeconds);
         // 1.9.7: 地下（y < 0）洞穴几何在进入地下/低露天度时按需流式构建；地表视角不构建也不绘制这 ~80% 的面片。
         boolean drawDeep = cam.position.y < 20f || opt.skyExposure < 0.4f;
         world.setWantDeep(drawDeep);
@@ -624,7 +638,7 @@ public class InkRenderer implements Disposable {
             waterShader.setUniformf("u_dusk", env.dusk);
             waterShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
             waterShader.setUniformi("u_tex", 0);
-            setLightUniforms(waterShader);
+            setLightUniforms(waterShader, opt.timeSeconds);
             for (int i = 0; i < waterChunks.size; i++) {
                 Mesh m = waterChunks.get(i).waterMesh;
                 if (m != null) m.render(waterShader, GL20.GL_TRIANGLES);

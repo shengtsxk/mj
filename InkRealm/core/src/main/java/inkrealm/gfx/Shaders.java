@@ -47,7 +47,7 @@ public final class Shaders {
             "uniform float u_lnum;\n" +
             "uniform vec3 u_lpos[10];\n" +
             "uniform vec3 u_lcol[10];\n" +
-            "uniform float u_lrad[10];\n" +
+            "uniform float u_linvr[10];\n" +
             "uniform float u_time;\n" +
             "varying vec2 v_uv;\n" +
             "varying vec4 v_color;\n" +
@@ -62,15 +62,16 @@ public final class Shaders {
             "  vec3 lamp = vec3(0.0);\n" +
             "  if (u_lnum > 0.5) {\n" +
             "    vec3 albedo = t.rgb * v_color.rgb * u_tint * tuned;\n" +
+            "    // 1.10.1: flicker is folded into u_lcol on the CPU and 1/radius arrives precomputed (u_linvr),\n" +
+            "    // removing a sin() and a division per light per fragment on phones.\n" +
             "    for (int i = 0; i < 10; i++) {\n" +
             "      if (float(i) >= u_lnum) break;\n" +
             "      vec3 d = u_lpos[i] - v_wpos;\n" +
             "      float dist = length(d);\n" +
-            "      float att = clamp(1.0 - dist / u_lrad[i], 0.0, 1.0);\n" +
+            "      float att = clamp(1.0 - dist * u_linvr[i], 0.0, 1.0);\n" +
             "      att = att * att * (0.62 + 0.38 * att);\n" +
-            "      float flick = 0.90 + 0.10 * sin(u_time * 2.7 + float(i) * 1.9);\n" +
             "      float up = 0.72 + 0.28 * max(d.y / max(dist, 0.001), 0.0);\n" +
-            "      lamp += u_lcol[i] * att * flick * up;\n" +
+            "      lamp += u_lcol[i] * att * up;\n" +
             "    }\n" +
             "    base += albedo * lamp;\n" +
             "  }\n" +
@@ -99,7 +100,7 @@ public final class Shaders {
             "uniform float u_lnum;\n" +
             "uniform vec3 u_lpos[10];\n" +
             "uniform vec3 u_lcol[10];\n" +
-            "uniform float u_lrad[10];\n" +
+            "uniform float u_linvr[10];\n" +
             "varying vec2 v_uv;\n" +
             "varying vec4 v_color;\n" +
             "varying vec3 v_wpos;\n" +
@@ -132,7 +133,7 @@ public final class Shaders {
             "      if (float(i) >= u_lnum) break;\n" +
             "      vec3 d = u_lpos[i] - v_wpos;\n" +
             "      float dist = length(d);\n" +
-            "      float att = clamp(1.0 - dist / u_lrad[i], 0.0, 1.0);\n" +
+            "      float att = clamp(1.0 - dist * u_linvr[i], 0.0, 1.0);\n" +
             "      float band = 0.55 + 0.45 * sin(v_uv.x * 30.0 + float(i) * 2.1 + u_time * 1.4);\n" +
             "      float glint = pow(max(dot(normalize(vec3(d.x, 0.35, d.z)), viewDir), 0.0), 6.0);\n" +
             "      col += u_lcol[i] * att * att * band * (0.22 + 0.38 * glint);\n" +

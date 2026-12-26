@@ -16,7 +16,7 @@ public final class Noise {
         for (int i = 0; i < 512; i++) p[i] = perm[i & 255];
     }
 
-    private static float fade(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    static float fade(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
     private static float lerp(float t, float a, float b) { return a + t * (b - a); }
     private static float grad(int hash, float x, float y) {
         switch (hash & 7) {
@@ -72,15 +72,18 @@ public final class Noise {
      * 每次 sample(y) 只做 y 方向的 8 个梯度查表，结果与 noise3(x,y,z) 完全一致（同一运算顺序）。
      */
     public static final class Col {
-        private final int[] p;
-        private final int Z, pX, pX1;
-        private final float xf, xf1, zf, zf1, u, w;
+        private int[] p;
+        private int Z, pX, pX1;
+        private float xf, xf1, zf, zf1, u, w;
         // 1.9.8: cache the 8 corner gradient coefficients for the current y lattice cell. Consecutive layers
         // usually share the same y cell (ore noise ~6 layers, cave noise ~15 layers), so the 12 perm lookups
         // and 24 gradient-table lookups are skipped on most calls while producing bit-identical values.
         private final float[] gc = new float[24];
         private int lastYi = Integer.MIN_VALUE;
-        public Col(Noise n, float x, float z) {
+        /** 1.10.1: reusable empty sampler for thread-local pooling (call reset before use). */
+        public Col() {}
+        public Col(Noise n, float x, float z) { reset(n, x, z); }
+        public void reset(Noise n, float x, float z) {
             p = n.p;
             int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
             xf = x - xi; xf1 = xf - 1f; zf = z - zi; zf1 = zf - 1f;
@@ -88,6 +91,7 @@ public final class Noise {
             Z = zi & 255;
             pX = p[X]; pX1 = p[X + 1];
             u = fade(xf); w = fade(zf);
+            lastYi = Integer.MIN_VALUE;
         }
         private void loadCell(int Y) {
             int A = pX + Y, AA = p[A] + Z, AB = p[A + 1] + Z;
@@ -108,7 +112,15 @@ public final class Noise {
         }
         public float sample(float y) {
             int yi = (int) Math.floor(y);
-            float yf = y - yi, yf1 = yf - 1f, v = fade(yf);
+            float yf = y - yi;
+            return samplePre(yi, yf, yf - 1f, fade(yf));
+        }
+        /**
+         * 1.10.1: same arithmetic as sample(y), but the y-lattice floor / fractions / fade arrive precomputed.
+         * WorldGen precomputes them once per layer for all 256 columns of a chunk (the noise argument depends
+         * only on y), so floor()+fade() are no longer repeated ~172k times per chunk.
+         */
+        public float samplePre(int yi, float yf, float yf1, float v) {
             if (yi != lastYi) { lastYi = yi; loadCell(yi & 255); }
             float[] g = gc;
             float n000 = g[0] * xf  + g[1] * yf  + g[2] * zf;
