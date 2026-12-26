@@ -112,6 +112,22 @@ public final class ChunkMesher {
                     final int idx = rowBase + x;
                     int id = snap[idx] & 0xFFFF;
                     if (id == 0) continue;
+                    // 1.10.2: reject fully buried opaque cubes BEFORE any BlockDef lookup or special-shape dispatch.
+                    // Every special-shape block (torch/bed/campfire/signs/plants/crops) is non-opaque, so this is
+                    // bit-identical; deep rock layers (~70% of a chunk) now cost 1 array load + 6 table lookups per cell.
+                    if (Blocks.isOpaque(id)) {
+                        boolean buried;
+                        if (innerY) {
+                            buried = Blocks.isOpaque(snap[idx + 1] & 0xFFFF) && Blocks.isOpaque(snap[idx - 1] & 0xFFFF)
+                                    && Blocks.isOpaque(snap[idx + SNAP2] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP2] & 0xFFFF)
+                                    && Blocks.isOpaque(snap[idx + SNAP] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP] & 0xFFFF);
+                        } else {
+                            buried = Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
+                                    && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
+                                    && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1));
+                        }
+                        if (buried) continue;
+                    }
                     BlockDef def = Blocks.def(id);
                     if (def == null) continue;
                     if (def.liquid) {
@@ -223,20 +239,6 @@ public final class ChunkMesher {
                         // 1.9.2: 3D voxel crops (stalks, leaves, grain heads/tubers) — crossed paper planes removed
                         emitCrop3D(op, def, id, x, y, z, worldOx, worldOz);
                         continue;
-                    }
-                    // Fast path: deeply buried solid stone (the 300-block bedrock column) emits no faces at all.
-                    if (Blocks.isOpaque(id)) {
-                        boolean buried;
-                        if (innerY) {
-                            buried = Blocks.isOpaque(snap[idx + 1] & 0xFFFF) && Blocks.isOpaque(snap[idx - 1] & 0xFFFF)
-                                    && Blocks.isOpaque(snap[idx + SNAP2] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP2] & 0xFFFF)
-                                    && Blocks.isOpaque(snap[idx + SNAP] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP] & 0xFFFF);
-                        } else {
-                            buried = Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
-                                    && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
-                                    && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1));
-                        }
-                        if (buried) continue;
                     }
                     float vary = 0.94f + 0.06f * Noise.hash2(x + cx * 16, z + cz * 16 + y * 131, id * 17 + 5);
                     for (int f = 0; f < 6; f++) {

@@ -274,6 +274,7 @@ public final class WorldGen {
         // 1.10.1: write straight into the column stride (Chunk.index stride per y = SZ*SX = 256), skipping
         // per-layer bounds checks in Chunk.set, and feed precomputed per-layer y-lattice values into samplePre.
         int colIdx = ((by0 + 3 - Chunk.MIN_Y) * Chunk.SZ + lz) * Chunk.SX + lx;
+        short[] blocks = c.blocks; // 1.10.2: hoist array ref so the per-layer store skips the field reload
         for (int y = by0 + 3; y <= h; y++, colIdx += 256) {
             int k = y - Chunk.MIN_Y;
             int b;
@@ -306,12 +307,12 @@ public final class WorldGen {
                     else b = Blocks.COAL_ORE;
                 }
             }
-            c.blocks[colIdx] = (short) b;
+            blocks[colIdx] = (short) b;
         }
         // water
         if (h < SEA_LEVEL) {
             int wi = ((h + 1 - Chunk.MIN_Y) * Chunk.SZ + lz) * Chunk.SX + lx;
-            for (int y = h + 1; y <= SEA_LEVEL; y++, wi += 256) c.blocks[wi] = (short) Blocks.WATER;
+            for (int y = h + 1; y <= SEA_LEVEL; y++, wi += 256) blocks[wi] = (short) Blocks.WATER;
         }
         c.surface[lz * Chunk.SX + lx] = h;
     }
