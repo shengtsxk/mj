@@ -119,9 +119,18 @@ public final class ChunkMesher {
         final float tvt = 1f / Blocks.ATLAS_ROWS;
         final float inset = 0.0012f;
 
+        // 1.10.6: vertices are emitted layer by layer in ascending y. Blocks at y<=-2 always produce vertex.y<0
+        // (deep) and blocks at y>=0 always produce vertex.y>=0 (surface); only the single layer y==-1 can mix
+        // (its top faces sit at y=0.0). Remember where those two layers start so the deep/surface split only
+        // scans that one layer instead of every vertex in the chunk.
+        int minus1Start = -1, zeroStart = -1;
         for (int yi = 0; yi < Chunk.SY; yi++) {
             final int y = yi + Chunk.MIN_Y;
             if (!withDeep && y < DEEP_CUTOFF) continue;
+            if (withDeep) {
+                if (y == -1) minus1Start = op.n;
+                else if (y == 0) zeroStart = op.n;
+            }
             // 1.9.10: rows are contiguous in the 18x428x18 snapshot; inner layers can index neighbours directly
             // (idx +/- 1, +/- SNAP, +/- SNAP2) with no bounds checks or index multiplies - 300 buried rock
             // layers per column no longer pay 7 snapAt() calls each.
@@ -312,7 +321,7 @@ public final class ChunkMesher {
                             }
                         }
                         // 1.10.5: one capacity check for the whole quad instead of six, then direct writes.
-                        op.ensure(FLOATS_PER_VERTEX * 6);
+                        if (op.n + FLOATS_PER_VERTEX * 6 > op.a.length) op.ensure(FLOATS_PER_VERTEX * 6);
                         float[] oa = op.a;
                         int on = op.n;
                         for (int q = 0; q < 6; q++) {
@@ -334,17 +343,23 @@ public final class ChunkMesher {
         float[] deep = null;
         if (withDeep && opa != null) {
             int totalV = opa.length / 9;
-            int dV = 0;
-            for (int i = 1; i < opa.length; i += 9) if (opa[i] < DEEP_CUTOFF) dV++;
+            if (minus1Start < 0) minus1Start = 0;
+            if (zeroStart < 0) zeroStart = minus1Start;
+            // Only [minus1Start, zeroStart) (the y==-1 layer) can mix deep and surface vertices.
+            int mixedDeep = 0;
+            for (int i = minus1Start; i < zeroStart; i += 9) if (opa[i + 1] < DEEP_CUTOFF) mixedDeep++;
+            int dV = (minus1Start / 9) + mixedDeep;
             if (dV == totalV) { deep = opa; opa = null; }
             else if (dV > 0) {
                 float[] surf = new float[(totalV - dV) * 9];
                 deep = new float[dV * 9];
-                int si = 0, di = 0;
-                for (int i = 0; i < opa.length; i += 9) {
+                if (minus1Start > 0) System.arraycopy(opa, 0, deep, 0, minus1Start);
+                int si = 0, di = minus1Start;
+                for (int i = minus1Start; i < zeroStart; i += 9) {
                     if (opa[i + 1] < DEEP_CUTOFF) { System.arraycopy(opa, i, deep, di, 9); di += 9; }
                     else { System.arraycopy(opa, i, surf, si, 9); si += 9; }
                 }
+                if (zeroStart < opa.length) System.arraycopy(opa, zeroStart, surf, si, opa.length - zeroStart);
                 opa = surf;
             }
         }
