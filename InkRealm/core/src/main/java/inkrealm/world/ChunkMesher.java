@@ -41,6 +41,11 @@ public final class ChunkMesher {
     private static final int[] FACE_OFF = new int[6];
     private static final int[][] AO_D1 = new int[6][4], AO_D2 = new int[6][4], AO_DC = new int[6][4];
     private static final float[][] CDX = new float[6][4], CDY = new float[6][4], CDZ = new float[6][4];
+    /** 1.10.10: exact per-id seed part of Noise.hash2(x+cx*16, z+cz*16+y*131, id*17+5). */
+    private static final int HASH_C1 = 374761393, HASH_C2 = 668265263, HASH_C3 = 1274126177;
+    private static final int[] HASH_ID = new int[Blocks.MAX_BLOCKS];
+    /** 1.10.10: 1-byte prop kind per block id so normal cubes skip the torch/bed/campfire/... compare chain. */
+    private static final byte[] SPECIAL_KIND = new byte[Blocks.MAX_BLOCKS];
     /** 1.10.8: precomputed atlas UV per tile index (col * 1/8 + inset etc.); removes 2 integer divisions per face. */
     private static final int TILE_UV_MAX = 1024;
     private static final float[] TILE_U0 = new float[TILE_UV_MAX], TILE_U1 = new float[TILE_UV_MAX];
@@ -52,6 +57,16 @@ public final class ChunkMesher {
             TILE_U0[t] = col * txt0 + ins0; TILE_U1[t] = (col + 1) * txt0 - ins0;
             TILE_VT[t] = row * tvt0 + ins0; TILE_VB[t] = (row + 1) * tvt0 - ins0;
         }
+        for (int i = 0; i < HASH_ID.length; i++) HASH_ID[i] = (i * 17 + 5) * HASH_C3;
+        SPECIAL_KIND[Blocks.TORCH] = 1;
+        SPECIAL_KIND[Blocks.BED] = 2;
+        SPECIAL_KIND[Blocks.CAMPFIRE] = 3;
+        SPECIAL_KIND[Blocks.PRESSURE_PLATE] = 4;
+        SPECIAL_KIND[Blocks.SIGN_LARGE] = 5;
+        SPECIAL_KIND[Blocks.SIGN_SMALL] = 5;
+        SPECIAL_KIND[Blocks.SUNFLOWER] = 6;
+        SPECIAL_KIND[Blocks.INK_ROSE] = 7;
+        SPECIAL_KIND[Blocks.ORCHID_POT] = 8;
         for (int f = 0; f < 6; f++) {
             FACE_OFF[f] = NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP;
             for (int vi = 0; vi < 4; vi++) {
@@ -129,6 +144,10 @@ public final class ChunkMesher {
         final float tvt = 1f / Blocks.ATLAS_ROWS;
         final float inset = 0.0012f;
         final boolean[] opq = Blocks.OPAQUE;
+        // 1.10.10: hoist the world x / z terms of the per-block paint variation hash. As x advances the hash
+        // grows by HASH_C1, so the hot x loop replaces two integer multiplies with one add (same mod-2^32 math).
+        final int hashWx = (cx * Chunk.SX) * HASH_C1;
+        final int yHashStep = 131 * HASH_C2;
 
         // 1.10.6: vertices are emitted layer by layer in ascending y. Blocks at y<=-2 always produce vertex.y<0
         // (deep) and blocks at y>=0 always produce vertex.y>=0 (surface); only the single layer y==-1 can mix
@@ -138,6 +157,7 @@ public final class ChunkMesher {
         for (int yi = 0; yi < Chunk.SY; yi++) {
             final int y = yi + Chunk.MIN_Y;
             if (!withDeep && y < DEEP_CUTOFF) continue;
+            final int hashY = y * yHashStep;
             if (withDeep) {
                 if (y == -1) minus1Start = op.n;
                 else if (y == 0) zeroStart = op.n;
@@ -148,6 +168,7 @@ public final class ChunkMesher {
             final boolean innerY = yi > 0 && yi < Chunk.SY - 1;
             for (int z = 0; z < Chunk.SZ; z++) {
                 final int rowBase = (yi * SNAP + (z + 1)) * SNAP + 1;
+                final int hashZ = hashWx + (z + cz * Chunk.SZ) * HASH_C2 + hashY;
                 for (int x = 0; x < Chunk.SX; x++) {
                     final int idx = rowBase + x;
                     int id = snap[idx] & 0xFFFF;
@@ -179,7 +200,9 @@ public final class ChunkMesher {
                         }
                         continue;
                     }
-                    if (id == Blocks.TORCH) {
+                    int kind = SPECIAL_KIND[id];
+                    if (kind != 0) switch (kind) {
+                    case 1: {
                         // 1.9.2: fully volumetric 3D torch — stone foot, timber shaft, iron bands, brazier cup and a 3D flame crown
                         emitBox(op, x, y, z, worldOx, worldOz, 0.33f, 0.67f, 0.00f, 0.12f, 0.33f, 0.67f, 3, 0.0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.41f, 0.59f, 0.08f, 0.60f, 0.41f, 0.59f, 5, 0.0f);
@@ -195,7 +218,7 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.39f, 0.61f, 0.82f, 0.98f, 0.73f, 0.84f, def.topTile, 1.0f);
                         continue;
                     }
-                    if (id == Blocks.BED) {
+                    case 2: {
                         // 1.9.2: genuine 3D bed — four legs, timber frame, mattress, pillow and folded blanket
                         emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.18f, 0.00f, 0.16f, 0.08f, 0.18f, 5, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.82f, 0.92f, 0.00f, 0.16f, 0.08f, 0.18f, 5, 0f);
@@ -208,7 +231,7 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.10f, 0.90f, 0.48f, 0.50f, 0.80f, 0.92f, 21, 0f);
                         continue;
                     }
-                    if (id == Blocks.CAMPFIRE) {
+                    case 3: {
                         // 1.9.2: 3D log teepee + stone ring + stacked ember/flame volumes
                         emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.92f, 0.00f, 0.13f, 0.32f, 0.46f, 5, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.08f, 0.92f, 0.00f, 0.13f, 0.54f, 0.68f, 5, 0f);
@@ -221,12 +244,12 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.47f, 0.53f, 0.62f, 0.78f, 0.47f, 0.53f, def.topTile, 1f);
                         continue;
                     }
-                    if (id == Blocks.PRESSURE_PLATE) {
+                    case 4: {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.06f, 0.94f, 0.00f, 0.10f, 0.06f, 0.94f, def.topTile, def.luminance);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.84f, 0.10f, 0.13f, 0.16f, 0.84f, def.topTile, def.luminance);
                         continue;
                     }
-                    if (id == Blocks.SIGN_LARGE || id == Blocks.SIGN_SMALL) {
+                    case 5: {
                         // 1.9.2: 3D wooden signboard (post + thick board + top cap + foot)
                         boolean lg = id == Blocks.SIGN_LARGE;
                         float bx0 = lg ? 0.05f : 0.14f, bx1 = lg ? 0.95f : 0.86f;
@@ -238,7 +261,7 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, bx0 + 0.04f, bx1 - 0.04f, by1, by1 + 0.05f, 0.34f, 0.54f, 19, 0f);
                         continue;
                     }
-                    if (id == Blocks.SUNFLOWER) {
+                    case 6: {
                         // 1.9.2: 3D voxel sunflower — stem, leaves and a thick layered bloom
                         emitBox(op, x, y, z, worldOx, worldOz, 0.45f, 0.55f, 0.00f, 0.72f, 0.45f, 0.55f, 7, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.45f, 0.28f, 0.36f, 0.44f, 0.56f, 7, 0f);
@@ -251,7 +274,7 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.43f, 0.57f, 0.72f, 0.86f, 0.26f, 0.74f, 130, 0.06f);
                         continue;
                     }
-                    if (id == Blocks.INK_ROSE) {
+                    case 7: {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.45f, 0.55f, 0.00f, 0.66f, 0.45f, 0.55f, 7, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.20f, 0.45f, 0.26f, 0.34f, 0.44f, 0.56f, 7, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.55f, 0.80f, 0.38f, 0.46f, 0.44f, 0.56f, 7, 0f);
@@ -262,7 +285,7 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.42f, 0.58f, 0.63f, 0.75f, 0.28f, 0.72f, 21, 0f);
                         continue;
                     }
-                    if (id == Blocks.ORCHID_POT) {
+                    case 8: {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.18f, 0.82f, 0.00f, 0.08f, 0.18f, 0.82f, 3, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.16f, 0.84f, 0.08f, 0.34f, 0.16f, 0.84f, 12, 0f);
                         emitBox(op, x, y, z, worldOx, worldOz, 0.12f, 0.88f, 0.34f, 0.42f, 0.12f, 0.88f, 23, 0f);
@@ -275,23 +298,29 @@ public final class ChunkMesher {
                         emitBox(op, x, y, z, worldOx, worldOz, 0.66f, 0.76f, 0.86f, 0.98f, 0.44f, 0.56f, def.topTile, 0.04f);
                         continue;
                     }
+                    }
                     if (id >= Blocks.WHEAT_0 && id <= Blocks.POTATO_2) {
                         // 1.9.2: 3D voxel crops (stalks, leaves, grain heads/tubers) — crossed paper planes removed
                         emitCrop3D(op, def, id, x, y, z, worldOx, worldOz);
                         continue;
                     }
-                    float vary = 0.94f + 0.06f * Noise.hash2(x + cx * 16, z + cz * 16 + y * 131, id * 17 + 5);
+                    // 1.10.10: bit-identical to Noise.hash2(x+cx*16, z+cz*16+y*131, id*17+5).
+                    int h = hashZ + x * HASH_C1 + HASH_ID[id];
+                    h = (h ^ (h >>> 13)) * HASH_C3;
+                    h = h ^ (h >>> 16);
+                    float vary = 0.94f + 0.06f * ((h & 0x7fffffff) / (float) 0x7fffffff);
+                    final float em = def.luminance;
+                    final boolean flat = em >= 0.5f;
+                    final int[] faceTiles = def.faceTiles;
                     for (int f = 0; f < 6; f++) {
                         int nIdx = innerY ? idx + FACE_OFF[f] : 0;
                         int nb = innerY ? (snap[nIdx] & 0xFFFF)
                                 : snapAt(snap, x + NX[f], yi + NY[f], z + NZ[f]);
                         if (opq[nb]) continue;
-                        int tile = def.faceTiles[f];
+                        int tile = faceTiles[f];
                         float u0 = TILE_U0[tile], u1 = TILE_U1[tile];
                         float vt = TILE_VT[tile], vb = TILE_VB[tile];
                         float shade = SHADE[f];
-                        float em = def.luminance;
-                        boolean flat = em >= 0.5f;
                         float[] cdx = CDX[f], cdy = CDY[f], cdz = CDZ[f];
                         // 1.10.5: AO neighbour cells are read straight from the snapshot with precomputed index
                         // deltas for inner layers (y in 1..SY-2 always keeps yi+/-1 in range). Previously each of
