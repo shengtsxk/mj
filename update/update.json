@@ -1,9 +1,10 @@
 {
   "version": "1.9.1",
-  "build": 194,
+  "build": 195,
   "title": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板",
   "releasedAt": "2026-12-26",
   "notes": [
+    "紧急修复：桌面版启动崩溃（u_cloudQ 着色器 uniform 被驱动优化后报 No uniform），并让缺失 uniform 不再导致闪退；云品质设置现已实际影响高云与云层细节",
     "统一账号互通：手机/新设备登录自动向山河中枢验证已注册账号并本机建档，同一账号全设备通用原密码登录",
     "设置新增「云与细节」页：云品质/云层距离/双层高云/天气半径/可视树叶/平滑光照/群系过渡/实体渲染距离/实体阴影/晕影/区块淡入/Mipmap/高光溢光",
     "物品栏重做为 MC 创造式分类标签 + 9 列灰框格子，手机新增右上角「包」按钮；新增 12 种古建方块与 80+ 新物品（名茶名点/神兵材料等）",
@@ -20,7 +21,7 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "115dd5e893d71f41e65d14a0f09701e4e4847a1009ec759a4cfbe8d769ea1f0e",
+      "sha256": "9389cd7ee1204b9378fa41938f082c28c2fa3e4abc48b8c06c2f3545419ac4b6",
       "size": 476807,
       "hot": false
     },
@@ -41,21 +42,21 @@
     {
       "path": "lib/inkrealm-core-1.9.1.jar",
       "url": "files/lib/inkrealm-core-1.9.1.jar",
-      "sha256": "1f04374d1b6864a2677ed1a922ac7b5f6dff8758a589f31cb0314eaa77c91edf",
-      "size": 9104748,
+      "sha256": "5bdadfe0b06d9560c9e97e2bdcdaf1072a557d4d5c0538b3f04e9dc377fa160a",
+      "size": 9104804,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "61ecd36045ea70eb75b72ab079829f8d78b635cfa1c90138af3c3c8d2a6413ed",
+      "sha256": "1df77c63bb5530d4daaa320bfe42ef4bb5a75bd713c1c929045de6e16f89991e",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "69550104d291282835b2fad1b4c64ec9363866c2dfffef1f7ce782c012b131ae",
+      "sha256": "02acb15ca50b997d4dbc9b87625eaee7e16cc6c4d1d21c1b302e3f82430afedd",
       "size": 1040,
       "hot": true
     },
