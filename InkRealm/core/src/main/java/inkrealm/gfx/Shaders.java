@@ -56,7 +56,7 @@ public final class Shaders {
             "void main() {\n" +
             "  vec4 t = texture2D(u_tex, v_uv);\n" +
             "  if (t.a < 0.35) discard;\n" +
-            "  vec3 tuned = mix(vec3(1.0), u_seasonTint, 0.55) * mix(1.0, 0.86, u_wet);\n" +
+            "  vec3 tuned = mix(vec3(1.0), u_seasonTint, 0.32) * mix(1.0, 0.86, u_wet);\n" +
             "  vec3 base = t.rgb * v_color.rgb * u_light * u_tint * tuned;\n" +
             "  // ---- lantern point lights (warm/cool pools of light that breathe and flicker)\n" +
             "  vec3 lamp = vec3(0.0);\n" +
@@ -112,7 +112,7 @@ public final class Shaders {
             "  float nx = sin(v_uv.x * 22.0 + v_uv.y * 9.0 + u_time * 1.5) * 0.09 + sin(v_uv.y * 37.0 - u_time * 1.1) * 0.05;\n" +
             "  float nz = cos(v_uv.y * 19.0 - v_uv.x * 11.0 + u_time * 1.2) * 0.09 + cos(v_uv.x * 41.0 + u_time * 0.8) * 0.05;\n" +
             "  vec3 n = normalize(vec3(nx, 1.0, nz));\n" +
-            "  vec3 col = base * v_color.r * u_light * 1.06 * mix(vec3(1.0), u_seasonTint, 0.35);\n" +
+            "  vec3 col = base * v_color.r * u_light * 1.06 * mix(vec3(1.0), u_seasonTint, 0.22);\n" +
             "  col = mix(col, vec3(0.20, 0.46, 0.78) * u_light, 0.22);\n" +
             "  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);\n" +
             "  col = mix(col, u_fogColor * 1.04, fres * 0.34);\n" +
@@ -180,6 +180,7 @@ public final class Shaders {
             "uniform float u_thunder;\n" +
             "uniform float u_fogAmt;\n" +
             "uniform float u_moonPhase;\n" +
+            "uniform float u_moonBlood;\n" +
             "uniform sampler2D u_moonTex;\n" +
             "uniform float u_season;\n" +
             "uniform float u_lightning;\n" +
@@ -284,10 +285,12 @@ public final class Shaders {
             "  vec2 mp = vec2(dot(dir, moonT1), dot(dir, moonT2)) * 34.0;\n" +
             "  float mr = length(mp);\n" +
             "  float moonUp = smoothstep(-0.04, 0.10, mdir.y);\n" +
-            "  float moonHalo = pow(md, 160.0) * 0.42 + pow(md, 16.0) * 0.12;\n" +
-            "  vec3 moonTint = vec3(0.74, 0.83, 0.98);\n" +
+            "  float moonIllum = 0.5 - 0.5 * cos(u_moonPhase * 6.2831853);\n" +
+            "  float moonShow = smoothstep(0.0, 0.04, moonIllum);\n" +
+            "  float moonHalo = (pow(md, 160.0) * 0.42 + pow(md, 16.0) * 0.12) * moonShow;\n" +
+            "  vec3 moonTint = mix(vec3(0.74, 0.83, 0.98), vec3(1.0, 0.30, 0.20), u_moonBlood);\n" +
             "  sky += moonTint * moonHalo * night * moonUp * (1.0 - cloudOccl * 0.85);\n" +
-            "  float moonDisc = smoothstep(1.05, 0.95, mr) * step(0.0, dot(dir, mdir)) * moonUp;\n" +
+            "  float moonDisc = smoothstep(1.05, 0.95, mr) * step(0.0, dot(dir, mdir)) * moonUp * step(0.001, moonShow);\n" +
             "  if (moonDisc > 0.001) {\n" +
             "    float nz = sqrt(max(1.0 - mr * mr * 0.96, 0.0));\n" +
             "    float phaseAng = u_moonPhase * 6.2831853;\n" +
@@ -300,8 +303,9 @@ public final class Shaders {
             "    float rmUse = step(0.55, rm.a);\n" +
             "    vec3 mcol = mix(procCol, pow(rm.rgb, vec3(1.12)) * 1.10, rmUse);\n" +
             "    mcol *= mix(0.72 + 0.36 * nz, 0.86 + 0.22 * nz, rmUse);\n" +
-            "    sky += moonTint * moonDisc * (1.0 - lit) * 0.045 * night;\n" +
-            "    sky = mix(sky, mcol * (0.55 + 0.65 * night), moonDisc * lit * night * (1.0 - cloudOccl * 0.82));\n" +
+            "    mcol = mix(mcol, mcol * vec3(1.42, 0.25, 0.14) + vec3(0.09, 0.006, 0.0), u_moonBlood);\n" +
+            "    sky += moonTint * moonDisc * (1.0 - lit) * 0.045 * night * moonShow;\n" +
+            "    sky = mix(sky, mcol * (0.55 + 0.65 * night) * (1.0 + 0.28 * u_moonBlood), moonDisc * lit * night * (1.0 - cloudOccl * 0.82));\n" +
             "  }\n" +
             // 1.9.1: rainbow ring opposite the sun + volumetric golden shafts
             "  float rAng = acos(clamp(dot(dir, sdir), -1.0, 1.0));\n" +
@@ -600,7 +604,6 @@ public final class Shaders {
             "  col = max(col * 1.08, vec3(0.0));\n" +
             "  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);\n" +
             "  col = clamp(col * 1.10, 0.0, 1.25);\n" +
-            "  col *= mix(vec3(1.0), u_seasonTint, 0.10);\n" +
             // subtle photographic lens vignette (no paper grain, no hand-drawn outlines in the real world)
             "  float vig = smoothstep(0.95, 0.30, length((uv - 0.5) * vec2(1.05, 1.0)));\n" +
             "  float vigK = u_post < 0.5 ? 0.0 : (u_post < 1.5 ? 0.04 : (u_post < 2.5 ? 0.08 : 0.12));\n" +
@@ -665,6 +668,7 @@ public final class Shaders {
             "uniform float u_thunder;\n" +
             "uniform float u_fogAmt;\n" +
             "uniform float u_moonPhase;\n" +
+            "uniform float u_moonBlood;\n" +
             "uniform sampler2D u_moonTex;\n" +
             "uniform float u_season;\n" +
             "uniform float u_lightning;\n" +
@@ -717,21 +721,25 @@ public final class Shaders {
             "  sky = mix(sky, sunHot * 1.08, smoothstep(0.99955, 0.99985, sd) * day01 * sunUp * (1.0 - cloudNearSun * 0.85));\n" +
             "  float md = max(dot(dir, mdir), 0.0001);\n" +
             "  float moonUp = smoothstep(-0.04, 0.10, mdir.y);\n" +
-            "  float moonHalo = pow(md, 120.0) * 0.36 + pow(md, 10.0) * 0.10;\n" +
-            "  sky += vec3(0.74, 0.83, 0.98) * moonHalo * night * moonUp * (1.0 - cloudAmt * 0.85);\n" +
-            "  if (md > 0.99935) {\n" +
+            "  float moonIllum = 0.5 - 0.5 * cos(u_moonPhase * 6.2831853);\n" +
+            "  float moonShow = smoothstep(0.0, 0.04, moonIllum);\n" +
+            "  float moonHalo = (pow(md, 120.0) * 0.36 + pow(md, 10.0) * 0.10) * moonShow;\n" +
+            "  vec3 moonTint = mix(vec3(0.74, 0.83, 0.98), vec3(1.0, 0.30, 0.20), u_moonBlood);\n" +
+            "  sky += moonTint * moonHalo * night * moonUp * (1.0 - cloudAmt * 0.85);\n" +
+            "  if (md > 0.99935 && moonShow > 0.001) {\n" +
             "    vec3 mt1 = normalize(cross(mdir, vec3(0.0, 1.0, 0.0001)));\n" +
             "    vec3 mt2 = cross(mdir, mt1);\n" +
             "    vec2 mp = vec2(dot(dir, mt1), dot(dir, mt2)) * 34.0;\n" +
             "    float mr = length(mp);\n" +
-            "    float disc = smoothstep(1.05, 0.95, mr) * moonUp;\n" +
+            "    float disc = smoothstep(1.05, 0.95, mr) * moonUp * step(0.001, moonShow);\n" +
             "    float nz = sqrt(max(1.0 - mr * mr * 0.96, 0.0));\n" +
             "    float phaseAng = u_moonPhase * 6.2831853;\n" +
             "    vec3 lnorm = normalize(vec3(sin(phaseAng), 0.10, -cos(phaseAng)));\n" +
             "    float lit = smoothstep(-0.12, 0.22, dot(vec3(mp, nz), lnorm));\n" +
             "    vec4 rm = texture2D(u_moonTex, clamp(mp * 0.5 + 0.5, 0.002, 0.998));\n" +
             "    vec3 mcol = mix(vec3(0.82, 0.86, 0.92), rm.rgb * 1.08, step(0.55, rm.a));\n" +
-            "    sky = mix(sky, mcol * (0.55 + 0.65 * night), disc * lit * night * (1.0 - cloudAmt * 0.82));\n" +
+            "    mcol = mix(mcol, mcol * vec3(1.42, 0.25, 0.14) + vec3(0.09, 0.006, 0.0), u_moonBlood);\n" +
+            "    sky = mix(sky, mcol * (0.55 + 0.65 * night) * (1.0 + 0.28 * u_moonBlood), disc * lit * night * (1.0 - cloudAmt * 0.82));\n" +
             "  }\n" +
             "  float cloudAlpha = 0.0;\n" +
             "  vec3 cloudCol = vec3(0.0);\n" +
@@ -827,7 +835,6 @@ public final class Shaders {
             "  col = max(col * 1.08, vec3(0.0));\n" +
             "  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);\n" +
             "  col = clamp(col * 1.10, 0.0, 1.25);\n" +
-            "  col *= mix(vec3(1.0), u_seasonTint, 0.10);\n" +
             "  float vig = 1.0 - smoothstep(0.30, 0.95, length((uv - 0.5) * vec2(1.05, 1.0)));\n" +
             "  float vigK = u_post < 0.5 ? 0.0 : 0.07;\n" +
             "  col *= 1.0 - vigK + vigK * vig;\n" +

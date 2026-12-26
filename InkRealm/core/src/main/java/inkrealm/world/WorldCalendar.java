@@ -26,6 +26,10 @@ public final class WorldCalendar {
         public String weatherName = "晴";
         public float cloud = 0.2f, precip = 0f, snow = 0f, thunder = 0f, fog = 0.05f, wet = 0f;
         public float temperature = 16f, windAngle = 0.6f, windStrength = 0.4f, moonPhase = 0f;
+        /** 月面被照亮比例 0(初一新月)→1(十五满月)；血月时为满月。 */
+        public float moonIllum = 0f;
+        public boolean newMoon = false, fullMoon = false, bloodMoon = false;
+        public String moonName = "新月";
         public boolean forced = false;
     }
 
@@ -70,6 +74,21 @@ public final class WorldCalendar {
         out.weatherName = WEATHER_NAMES[w];
         out.forced = weatherOverride >= 0 && weatherOverride <= FOG;
 
+        // ---- 1.9.3 太阴历：初一新月（整夜无月），逐日阴晴圆缺，十五满月；每年七月十五血月
+        int dim = MONTH_DAYS[month - 1];
+        int dom = rest + 1;
+        float ph;
+        if (dom <= 1) ph = 0f;
+        else if (dom < 15) ph = 0.5f * (dom - 1) / 14f;                    // 初二→十四：由朔渐盈
+        else if (dom == 15) ph = 0.5f;                                     // 十五：望，满月
+        else ph = 0.5f + 0.5f * (dom - 15) / (float) Math.max(1, dim - 15 + 1); // 十六→月底：由盈渐亏
+        out.moonPhase = ph;
+        out.moonIllum = 0.5f - 0.5f * (float) Math.cos(ph * Math.PI * 2.0);
+        out.newMoon = dom == 1;
+        out.fullMoon = dom == 15;
+        out.bloodMoon = (month == 7 && dom == 15);
+        out.moonName = moonPhaseName(ph, out.bloodMoon);
+
         float cloud, precip, snow, thunder, fog, wet;
         switch (w) {
             case PARTLY: cloud = 0.44f; precip = 0f; snow = 0f; thunder = 0f; fog = 0.08f; break;
@@ -97,8 +116,20 @@ public final class WorldCalendar {
         float wh = Noise.hash2((int) (day & 0x7fffffffL), 17, 7711);
         out.windAngle = wh * (float) (Math.PI * 2) + timeOfDay * 0.9f;
         out.windStrength = 0.32f + 0.42f * cloud + 0.55f * precip + 0.25f * snow;
-        out.moonPhase = (((day % 30L) + clamp(timeOfDay, 0f, 1f)) / 30f) % 1f;
         return out;
+    }
+
+    /** 月相名称：朔(无月)/蛾眉月/上弦月/盈凸月/满月/亏凸月/下弦月/残月；七月十五为血月。 */
+    public static String moonPhaseName(float phase, boolean bloodMoon) {
+        if (bloodMoon) return "血月";
+        if (phase <= 0.004f) return "新月（初一·无月）";
+        if (phase < 0.22f) return "蛾眉月";
+        if (phase < 0.29f) return "上弦月";
+        if (phase < 0.47f) return "盈凸月";
+        if (phase <= 0.515f) return "满月";
+        if (phase < 0.71f) return "亏凸月";
+        if (phase < 0.78f) return "下弦月";
+        return "残月";
     }
 
     public static int naturalWeather(long day, int season, String worldType) {

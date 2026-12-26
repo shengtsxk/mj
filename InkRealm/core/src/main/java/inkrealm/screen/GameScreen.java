@@ -155,6 +155,9 @@ public class GameScreen extends InkScreen {
     private final Array<Mob> mobs = new Array<Mob>();
     private int nextMobId = 1;
     private float mobSpawnTimer = 2.2f, circuitTimer = 0f, hurtFlash = 0f, playerAttackCD = 0f;
+    /** 1.9.3 environmental weather: sky exposure (0 sheltered under roof/cave, 1 open sky) & blood-moon night tracker. */
+    private float skyExposure = 1f, skyExposureTarget = 1f;
+    private boolean bloodNightPrev = false;
     private float circuitAccum = 0f;
     private float playerHp = 100f;
     private final int[] armor = new int[4];
@@ -198,7 +201,7 @@ public class GameScreen extends InkScreen {
         }
         cam = new PerspectiveCamera(game.settings.fov, 16f / 9f, 720f);
         cam.near = 0.08f; cam.far = 640f; cam.update();
-        opt.viewDistance = mobileGpu ? Math.min(game.settings.viewDistance, 6) : game.settings.viewDistance;
+        opt.viewDistance = mobileGpu ? Math.min(game.settings.viewDistance, 6) : MathUtils.clamp(game.settings.viewDistance, 3, 64);
         opt.rtMode = mobileGpu ? 0 : game.settings.rtMode;
         opt.inkStrength = game.settings.inkStrength;
         opt.drawHand = true;
@@ -1951,8 +1954,11 @@ public class GameScreen extends InkScreen {
             // time advances in processPlaying only; if paused, keep it frozen (cinematic pause)
         }
 
-        int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, mobileGpu ? 6 : 12);
+        int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, mobileGpu ? 6 : 64);
         world.update(player.pos.x, player.pos.z, viewDist);
+        // 1.9.3: far plane scales with render distance (up to 64 chunks ≈ 1024 blocks)
+        float wantFar = Math.max(640f, (viewDist + 2) * 16f * 1.35f);
+        if (Math.abs(cam.far - wantFar) > 0.5f) { cam.far = wantFar; }
 
         // smooth fov kick
         float targetFov = game.settings.fov + (player.sprinting ? (player.flying ? 7f : 4f) : 0f);
@@ -2012,6 +2018,16 @@ public class GameScreen extends InkScreen {
         float wm = game.settings.windLevel <= 0 ? 0f : (game.settings.windLevel == 1 ? 0.55f : (game.settings.windLevel == 2 ? 1f : 1.55f));
         opt.windStrength = sky.windStrength * wm;
         opt.moonPhase = sky.moonPhase;
+        opt.bloodMoon = sky.bloodMoon;
+        skyExposure += (skyExposureTarget - skyExposure) * Math.min(1f, Math.max(0f, delta) * 6.5f);
+        if (Math.abs(skyExposure - skyExposureTarget) < 0.004f) skyExposure = skyExposureTarget;
+        opt.skyExposure = skyExposure;
+        boolean bloodNightNow = sky.bloodMoon && (world.timeOfDay < 0.23f || world.timeOfDay > 0.78f);
+        if (overlay == 0 && !chatOpen) {
+            if (bloodNightNow && !bloodNightPrev) addSystem("血月当空 · 妖物躁动：今夜刷怪概率与频率提升至 3 倍");
+            else if (!bloodNightNow && bloodNightPrev) addSystem("血月隐去 · 夜色恢复如常");
+            bloodNightPrev = bloodNightNow;
+        }
         opt.handBlockId = hotbar[selected];
         opt.handSwing = handSwing;
         opt.handBob = movingAmt;
@@ -2530,9 +2546,13 @@ public class GameScreen extends InkScreen {
     }
 
     private void maybeSpawnMob(float delta) {
+        boolean nightNow = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
+        // 1.9.3 七月十五血月之夜：刷怪频率 ×3（间隔 /3、上限 ×3、敌对妖物概率 ×3）
+        boolean bloodNight = sky.bloodMoon && nightNow;
+        int mobCap = bloodNight ? 42 : 14;
         mobSpawnTimer -= delta;
-        if (mobSpawnTimer > 0f || mobs.size >= 14) return;
-        mobSpawnTimer = 2.9f + (float) Math.random() * 3.6f;
+        if (mobSpawnTimer > 0f || mobs.size >= mobCap) return;
+        mobSpawnTimer = (2.9f + (float) Math.random() * 3.6f) / (bloodNight ? 3f : 1f);
         float ang = (float) (Math.random() * Math.PI * 2.0);
         float dist = 12f + (float) Math.random() * 12f;
         int bx = (int) Math.floor(player.pos.x + Math.cos(ang) * dist);
@@ -2543,14 +2563,23 @@ public class GameScreen extends InkScreen {
         if (surf == Blocks.AIR || Blocks.isLiquid(surf)) return;
         int above = world.getBlock(bx, h + 1, bz);
         if (above != Blocks.AIR && !Blocks.isLiquid(above)) return;
-        boolean night = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
+        boolean night = nightNow;
         int[] city = world.generator.cityNear(player.pos.x, player.pos.z, 62f);
         double r = Math.random();
         int type;
         int hostiles = 0;
         for (int mi = 0; mi < mobs.size; mi++) if (mobs.get(mi).isHostile()) hostiles++;
         boolean deep = player.pos.y < world.generator.heightAt((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.z)) - 9;
-        if (city != null && !night) {
+        if (bloodNight) {
+            // 血月：敌对生成概率 0.36×3 → 必出妖物（上限 8×3=24），优先高级妖物
+            if (hostiles < 24) {
+                double mr = Math.random();
+                if (mr < 0.24) type = Mob.INK_GHOUL;
+                else if (mr < 0.46) type = Mob.BONE_FIEND;
+                else if (mr < 0.68) type = Mob.STONE_APE;
+                else type = Mob.CRIMSON_FIEND;
+            } else type = Mob.WOLF;
+        } else if (city != null && !night) {
             if (r < 0.34) type = Mob.VILLAGER;
             else if (r < 0.50) type = Mob.MERCHANT;
             else if (r < 0.58) type = Mob.WORKER;
@@ -2837,13 +2866,18 @@ public class GameScreen extends InkScreen {
                     }
                 }
             }
-            // shade under a roof / tree canopy blocks direct sun
-            int headY = (int) Math.floor(player.pos.y + 2.2f);
-            boolean shade = false;
-            for (int yy = headY + 1; yy <= headY + 5; yy++) {
-                int b = world.getBlock(bx0, yy, bz0);
-                if (b != Blocks.AIR && b != Blocks.WATER && Blocks.isSolid(b)) { shade = true; break; }
+            // 1.9.3: scan the whole column above the player's eyes to tell whether they are exposed to the sky.
+            // The same result gives roof shade AND suppresses snow/rain screen overlay in caves and houses.
+            int eyeY = (int) Math.floor(player.pos.y + (player.sneaking ? 1.42f : Player.EYE));
+            boolean covered = player.headInWater;
+            if (!covered) {
+                for (int yy = eyeY + 1; yy < Chunk.MAX_Y; yy++) {
+                    int b = world.getBlock(bx0, yy, bz0);
+                    if (b != Blocks.AIR && !Blocks.isLiquid(b) && Blocks.isSolid(b)) { covered = true; break; }
+                }
             }
+            boolean shade = covered;
+            skyExposureTarget = covered ? 0f : 1f;
             if (shade && sky.precip < 0.3f) cool += 3.2f;
             envHeat = Math.min(28f, heat);
             envCool = Math.min(28f, cool);
@@ -2854,7 +2888,7 @@ public class GameScreen extends InkScreen {
         if (wt.contains("snow")) amb -= 10f;
         else if (wt.contains("desert")) amb += 8f;
         if (night) amb -= 4f;
-        amb -= sky.precip * 3.5f;
+        amb -= sky.precip * 3.5f * skyExposureTarget;
         float target = 50f + (amb - 18f) * 1.25f + envHeat - envCool;
         boolean fur = false;
         for (int i = 0; i < armor.length; i++) if (armor[i] == Blocks.FUR_COAT) fur = true;
@@ -3162,6 +3196,7 @@ public class GameScreen extends InkScreen {
         String line = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存")
                 + "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
                 + "  ·  " + sky.weatherName + " " + sky.temperature + "°C"
+                + "  ·  " + sky.moonName
                 + "  ·  " + (game.settings.rtMode == 2 ? "光追·极致" : (game.settings.rtMode == 1 ? "光追·标准" : "光追·关闭"));
         float tw = InkUI.textWidth(Assets.body(16), line);
         InkUI.fillRound(b, 10f, 16f, H - 44f, tw + 26f, 30f, new Color(0.05f, 0.065f, 0.07f, 0.42f), 1f);
@@ -3178,7 +3213,7 @@ public class GameScreen extends InkScreen {
                 "世界 " + world.worldType + "  seed " + world.seed + "  已载入区块 " + world.chunks.size(),
                 "时辰 " + clockText() + "  (" + String.format(java.util.Locale.US, "%.3f", world.timeOfDay) + ")  天 " + world.dayCount,
                 "历法 第" + sky.year + "年 · " + sky.seasonName + "季 · " + sky.month + "月" + sky.dayOfMonth + "日  天气 " + sky.weatherName + (sky.forced ? "(强制)" : "") + "  " + sky.temperature + "°C",
-                String.format(java.util.Locale.US, "云量 %.2f  降水 %.2f  积雪 %.2f  雾 %.2f  风速 %.2f  月相 %.2f", sky.cloud, sky.precip, sky.snow, sky.fog, sky.windStrength, sky.moonPhase),
+                String.format(java.util.Locale.US, "云量 %.2f  降水 %.2f  积雪 %.2f  雾 %.2f  风速 %.2f  月相 %.2f(%s)  露天 %.2f", sky.cloud, sky.precip, sky.snow, sky.fog, sky.windStrength, sky.moonPhase, sky.moonName, skyExposure),
                 "渲染 " + (int) (opt.renderScale * 100) + "%  视距 " + opt.viewDistance + "  内置光追 " + opt.rtMode + "  强度 " + String.format(java.util.Locale.US, "%.2f", opt.rtStrength),
                 "显卡光追 " + (opt.gpuRt > 0 ? "开(高步数)" : "关") + "  超分 " + inkrealm.core.GpuCaps.strategyName(opt.upscaler) + "  帧生成 " + (opt.frameGen ? "开" : "关") + "  抗锯齿 " + inkrealm.core.GameSettings.AA_NAMES[MathUtils.clamp(opt.aaMode, 0, 2)],
                 "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")",

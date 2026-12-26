@@ -411,6 +411,8 @@ public class MainMenuScreen extends InkScreen {
         opt.windAngle = menuSky.windAngle;
         opt.windStrength = menuSky.windStrength;
         opt.moonPhase = menuSky.moonPhase;
+        opt.bloodMoon = menuSky.bloodMoon;
+        opt.skyExposure = 1f;
         opt.timeSeconds = t;
         Assets.renderer.render(menuWorld, cam, opt);
 

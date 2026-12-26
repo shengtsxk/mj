@@ -222,7 +222,8 @@ public class SettingsPanel extends StackHolder {
         });
         add(left, superSample, 50);
 
-        viewDist = slider("视野距离", 3f, 12f, 1f, s.viewDistance, new InkUI.FloatListener() {
+        float vdMax = GameSettings.isMobilePlatform() ? 6f : 64f;
+        viewDist = slider(GameSettings.isMobilePlatform() ? "视野距离" : "视野距离（最高64）", 3f, vdMax, 1f, Math.min(s.viewDistance, vdMax), new InkUI.FloatListener() {
             @Override public void changed(float v) { s.viewDistance = Math.round(v); SettingsPanel.this.changed(); }
         });
         viewDist.suffix = " 区块";

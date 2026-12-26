@@ -51,6 +51,8 @@ public class InkRenderer implements Disposable {
     private final Texture atlas;
     private Texture moonTex;
     private boolean moonTried;
+    /** 平滑后的玩家露天系数：进山洞/房屋后雨雪屏幕叠加淡出，走出后淡入。 */
+    private float skyExposureSm = 1f;
     private final ShaderProgram worldShader, waterShader, spriteShader, skyShader, postShader;
     private final Mesh fsQuad, unitCube;
     private final ShapeRenderer shapeRenderer;
@@ -465,6 +467,7 @@ public class InkRenderer implements Disposable {
         skyShader.setUniformf("u_thunder", env.thunder);
         skyShader.setUniformf("u_fogAmt", env.fogAmt);
         skyShader.setUniformf("u_moonPhase", env.moonPhase);
+        skyShader.setUniformf("u_moonBlood", opt.bloodMoon ? 1f : 0f);
         skyShader.setUniformf("u_season", (float) MathUtils.clamp(opt.season, 0, 3));
         skyShader.setUniformf("u_lightning", env.lightning);
         fsQuad.render(skyShader, GL20.GL_TRIANGLES);
@@ -716,8 +719,12 @@ public class InkRenderer implements Disposable {
         postShader.setUniformf("u_sharpen", sharpen);
         postShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
         postShader.setUniformf("u_cloud", env.cloud);
-        postShader.setUniformf("u_precip", env.precip);
-        postShader.setUniformf("u_snow", env.snow);
+        // 1.9.3: precipitation/snow screen overlay is environmental — suppressed under roofs and in caves
+        float expTarget = MathUtils.clamp(opt.skyExposure, 0f, 1f);
+        skyExposureSm += (expTarget - skyExposureSm) * Math.min(1f, Math.max(0f, opt.deltaSeconds) * 6f);
+        if (Math.abs(skyExposureSm - expTarget) < 0.004f) skyExposureSm = expTarget;
+        postShader.setUniformf("u_precip", env.precip * skyExposureSm);
+        postShader.setUniformf("u_snow", env.snow * skyExposureSm);
         postShader.setUniformf("u_thunder", env.thunder);
         postShader.setUniformf("u_lightning", env.lightning);
         postShader.setUniformf("u_fogAmt", env.fogAmt);

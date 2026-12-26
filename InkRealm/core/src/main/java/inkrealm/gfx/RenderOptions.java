@@ -53,7 +53,11 @@ public class RenderOptions {
     public float wet = 0f;
     public float windAngle = 0.5f;
     public float windStrength = 0.4f;
-    public float moonPhase = 0.2f;
+    public float moonPhase = 0.0f;
+    /** 七月十五血月：夜空月亮与月晕染血。 */
+    public boolean bloodMoon = false;
+    /** 玩家所在位置是否露天（1=露天，0=在山洞/房屋顶下）；遮蔽时屏幕雨雪与季节屏幕滤镜归零。 */
+    public float skyExposure = 1f;
     /** Real frame delta used to animate particles (smooth on every refresh rate). */
     public float deltaSeconds = 0.016f;
     // ---- third-person player model (人物建模)

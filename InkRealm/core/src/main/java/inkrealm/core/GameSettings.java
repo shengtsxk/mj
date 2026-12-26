@@ -205,7 +205,7 @@ public class GameSettings {
     }
 
     public void normalize() {
-        viewDistance = clamp(viewDistance, 3, 12);
+        viewDistance = clamp(viewDistance, 3, 64);
         renderScale = Math.max(0.5f, Math.min(1.0f, renderScale));
         rtMode = clamp(rtMode, 0, 2);
         gpuRtChoice = clamp(gpuRtChoice, 0, 2);
