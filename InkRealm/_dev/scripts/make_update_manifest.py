@@ -47,6 +47,7 @@ NOTES = {
         "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases",
     ],
     "1.9.1": [
+        "统一账号互通：手机/新设备游戏登录界面自动向山河中枢验证已注册账号并本机建档；同一账号在所有设备与世界房间使用原密码登录，房间服务端向中枢统一验证",
         "每次启动自动检查更新：桌面启动器发现新版本自动增量热更新，启动器自身安全重启替换；手机/桌面游戏主菜单发现新版本自动弹窗并打开下载页",
         "新增账号管理：启动器与游戏内均可查看本机账号、修改密码、注销账号、退出/切换账号、自动登录状态",
         "新增好友面板：桌面启动器连接山河中枢同步账号，查看好友在线/离线与所在位置、在线旅人、按名字添加/删除好友，12 秒自动刷新",
@@ -80,7 +81,7 @@ for relpath, hot in managed_files(version):
 
 manifest = {
     "version": version,
-    "build": 192,
+    "build": 193,
     "title": TITLES.get(version, "墨境 " + version),
     "releasedAt": time.strftime("%Y-%m-%d"),
     "notes": NOTES.get(version, ["墨境 %s 更新" % version]),

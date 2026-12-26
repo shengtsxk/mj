@@ -15,6 +15,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
 import inkrealm.core.AccountManager;
+import inkrealm.core.CloudAuth;
 import inkrealm.core.Assets;
 import inkrealm.core.InkGame;
 import inkrealm.core.Session;
@@ -32,6 +33,7 @@ public class LoginScreen extends InkScreen {
     private inkrealm.ui.InkToggle rememberToggle;
     private boolean rememberLogin = true;
     private String usernameValue = "";
+    private boolean busy = false;
 
     public LoginScreen(InkGame game) {
         super(game);
@@ -143,6 +145,7 @@ public class LoginScreen extends InkScreen {
     }
 
     private void submit() {
+        if (busy) return;
         String u = userField.getText() == null ? "" : userField.getText().trim();
         String p = passField.getText() == null ? "" : passField.getText();
         usernameValue = u;
@@ -159,10 +162,86 @@ public class LoginScreen extends InkScreen {
             return;
         }
         if (!r.ok) {
+            if (!registerMode && errorLabel != null && (r.message.contains("账号不存在") || r.message.contains("密码不正确"))) {
+                // 本机没有这个账号（或本机密码不同）：去山河中枢验证已注册账号，成功后在本地自动建档
+                startCloudLogin(u, p, r.message);
+                return;
+            }
             errorLabel.setText(r.message);
             if (Assets.audio != null) Assets.audio.sfx("open", 0.8f, 0.5f);
             return;
         }
+        if (registerMode) syncCloudQuietly(u, p);
+        finishLogin(u, p);
+    }
+
+    private void startCloudLogin(final String u, final String p, final String fallback) {
+        busy = true;
+        if (errorLabel != null) { errorLabel.setColor(InkUI.TEXT_MUTED); errorLabel.setText("正在向山河中枢验证账号，请稍候…"); }
+        final String lastLobby = game.settings.lastLobby, lastServer = game.settings.lastServer;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                java.util.List<String> list = CloudAuth.candidates(lastLobby, lastServer);
+                for (int i = 0; i < list.size(); i++) {
+                    CloudAuth.Result cr = CloudAuth.loginOrRegister(list.get(i), u, p);
+                    if (cr.ok) {
+                        final CloudAuth.Result okr = cr;
+                        Gdx.app.postRunnable(new Runnable() { @Override public void run() { onCloudDone(okr, u, p); } });
+                        return;
+                    }
+                    if (cr.reachable) {
+                        final String msg = (cr.message == null || cr.message.isEmpty()) ? "账号或密码错误" : cr.message;
+                        Gdx.app.postRunnable(new Runnable() { @Override public void run() { onCloudFail(msg, fallback); } });
+                        return;
+                    }
+                }
+                Gdx.app.postRunnable(new Runnable() { @Override public void run() { onCloudFail(fallback, fallback); } });
+            }
+        }, "InkCloudLogin");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void onCloudFail(String msg, String fallback) {
+        busy = false;
+        if (errorLabel != null) {
+            errorLabel.setColor(InkUI.VERMILION);
+            errorLabel.setText(msg == null || msg.isEmpty() ? fallback : msg);
+        }
+        if (Assets.audio != null) Assets.audio.sfx("open", 0.8f, 0.5f);
+    }
+
+    private void onCloudDone(CloudAuth.Result cr, String u, String p) {
+        busy = false;
+        AccountManager.Result pr = AccountManager.provisionCloud(cr.name, p);
+        if (!pr.ok) { onCloudFail(pr.message, pr.message); return; }
+        String canonical = (pr.message == null || pr.message.isEmpty()) ? cr.name : pr.message;
+        try {
+            game.settings.lastLobby = CloudAuth.hostPort(cr.base);
+            game.settings.save();
+        } catch (Throwable ignored) {}
+        if (userField != null) userField.setText(canonical);
+        if (errorLabel != null) { errorLabel.setColor(InkUI.VERMILION); errorLabel.setText(" "); }
+        finishLogin(canonical, p);
+    }
+
+    /** 注册成功后后台同步到山河中枢，失败不影响本机注册；之后各房间会自动向中枢同步。 */
+    private void syncCloudQuietly(final String u, final String p) {
+        final String lastLobby = game.settings.lastLobby, lastServer = game.settings.lastServer;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                java.util.List<String> list = CloudAuth.candidates(lastLobby, lastServer);
+                for (int i = 0; i < list.size(); i++) {
+                    CloudAuth.Result cr = CloudAuth.loginOrRegister(list.get(i), u, p);
+                    if (cr.ok || cr.reachable) return;
+                }
+            }
+        }, "InkCloudSync");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void finishLogin(String u, String p) {
         try {
             game.settings.autoLogin = rememberLogin;
             Session.rememberByDefault = rememberLogin;

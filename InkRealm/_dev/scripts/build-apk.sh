@@ -51,7 +51,7 @@ sed -i -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$BUILD\"/; s/a
 "$BT/aapt2" compile --dir "$AND/res" -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/base.apk" -I "$PLATFORM" --manifest "$AND/AndroidManifest.xml" -R "$B/res.zip" \
   -A "$B/assets" --java "$B/gen" --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 192 --version-name "$VERSION" --auto-add-overlay --no-compress
+  --version-code "$BUILD" --version-name "$VERSION" --auto-add-overlay --no-compress
 
 # 4) compile Android glue + shared core against the Android backend
 JNIGEN="$ROOT/desktop/target/lib/gdx-jnigen-loader-2.5.2.jar"

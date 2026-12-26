@@ -1,9 +1,10 @@
 {
   "version": "1.9.1",
-  "build": 192,
+  "build": 193,
   "title": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板",
   "releasedAt": "2026-12-26",
   "notes": [
+    "统一账号互通：手机/新设备游戏登录界面自动向山河中枢验证已注册账号并本机建档；同一账号在所有设备与世界房间使用原密码登录，房间服务端向中枢统一验证",
     "每次启动自动检查更新：桌面启动器发现新版本自动增量热更新，启动器自身安全重启替换；手机/桌面游戏主菜单发现新版本自动弹窗并打开下载页",
     "新增账号管理：启动器与游戏内均可查看本机账号、修改密码、注销账号、退出/切换账号、自动登录状态",
     "新增好友面板：桌面启动器连接山河中枢同步账号，查看好友在线/离线与所在位置、在线旅人、按名字添加/删除好友，12 秒自动刷新",
@@ -17,7 +18,7 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "cf620ff54546aa75d35514781b6e2508128859c43b8bbf8cdc93fe55fb13f64d",
+      "sha256": "3ffe0a1e5001d81d2ff6a8ee10a3e6690dbfa945847c84e60adddf86e02d8114",
       "size": 476807,
       "hot": false
     },
@@ -38,21 +39,21 @@
     {
       "path": "lib/inkrealm-core-1.9.1.jar",
       "url": "files/lib/inkrealm-core-1.9.1.jar",
-      "sha256": "51eef3d1bb5cefc47bc7ec551e8663cfd5afa9ca8c0cb80d993eab2ec2e6b687",
-      "size": 9064554,
+      "sha256": "eb2c20547e745755810f2f04d0542c01bc61b2661020a4e3f1d29e4a0f56dc62",
+      "size": 9076353,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "453ae477ac8fc794e6af88b02eb1d5f34cd7695025c1f95eea9b1ca751aca26f",
+      "sha256": "8af174dcc1a3ab8a249e567ebd9788a92dc5890842e09b824eb38ed9079b986d",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "9a7126f3da928d3421d8841872fad6f38ba43558f6c94fa0e0bc8ace78d278c6",
+      "sha256": "9da6209f6eb547a192d45cfff6d9243c0f5e0fad36211fb0723bfa28245bb596",
       "size": 1040,
       "hot": true
     },

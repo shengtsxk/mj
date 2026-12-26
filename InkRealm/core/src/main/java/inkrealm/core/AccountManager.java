@@ -88,6 +88,32 @@ public final class AccountManager {
         }
     }
 
+    /** 已通过山河中枢验证的账号：在本机新建或更新密码档案（保留已有本地资料），返回规范化后的账号名。 */
+    public static synchronized Result provisionCloud(String name, String pass) {
+        name = name == null ? "" : name.trim();
+        if (name.length() < 2 || name.length() > 16) return new Result(false, "账号长度需为 2–16 个字符");
+        if (pass == null || pass.length() < 4) return new Result(false, "密码至少 4 位");
+        try {
+            Map<String, JsonValue> users = loadUsers();
+            String existingKey = findUserName(users, name);
+            String canonical = existingKey == null ? name : existingKey;
+            JsonValue obj = existingKey == null ? null : users.get(existingKey);
+            if (obj == null) obj = new com.badlogic.gdx.utils.JsonValue(JsonValue.ValueType.object);
+            byte[] salt = new byte[16];
+            RNG.nextBytes(salt);
+            byte[] hash = pbkdf2(pass.toCharArray(), salt, ITER, 32);
+            obj.remove("salt"); obj.remove("hash"); obj.remove("tokenHash"); obj.remove("tokenIssuedAt");
+            obj.addChild("salt", new JsonValue(B64.encode(salt)));
+            obj.addChild("hash", new JsonValue(B64.encode(hash)));
+            if (!obj.has("created")) obj.addChild("created", new JsonValue(System.currentTimeMillis()));
+            users.put(canonical, obj);
+            saveUsers(users);
+            return new Result(true, canonical);
+        } catch (Throwable t) {
+            return new Result(false, "本机账号建档失败: " + t.getMessage());
+        }
+    }
+
     private static Map<String, JsonValue> loadUsers() {
         Map<String, JsonValue> map = new LinkedHashMap<String, JsonValue>();
         try {
