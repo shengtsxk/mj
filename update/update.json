@@ -1,15 +1,14 @@
 {
-  "version": "1.10.2",
-  "build": 210,
-  "title": "1.10.2 幽谷回响 · 列采样器标量字段 / 埋藏方块前置剔除",
+  "version": "1.10.3",
+  "build": 211,
+  "title": "1.10.3 流光澈影 · 安卓 GPU 着色减负 / 整数次幂乘法链",
   "releasedAt": "2026-12-27",
   "notes": [
-    "列采样器标量字段化：Noise.Col 缓存的 8 个格点角 × 3 梯度系数由 float[24] 改为 24 个标量字段，去掉数组头与越界检查、JIT 可直接放进寄存器；实测同场交替单区块世界生成 3.73~3.76ms → 3.49~3.51ms（再快约 6~7%）",
-    "建网前置剔除埋藏不透明方块：把「六邻域全是不透明实心方块」的判断提到 BlockDef 读取与火把/床/篝火/告示牌/花草/作物等特殊方块分发链之前，深部约 70% 的岩石格每格只需 1 次数组读 + 6 次不透明查表；所有特殊形状方块均为非不透明，因此输出逐位一致",
-    "同场交替实测完整区块建网（表层+深层）4.09~4.16ms → 3.77~3.95ms（再快约 8%）；纯表层表层建网持平（0.52~0.55ms）",
-    "逐位一致校验：世界生成 GenHash 6db6e6d6a80775cc（42 区块）、网格 MESHHASH 541dc87b06ad57a4（surfaceVerts=281718 waterVerts=54）、Col 采样对比 worst=0.0 全部与 1.10.1 完全相同",
-    "生成列直写区块数组时提升 blocks 数组引用到局部变量，深部每层写入少一次字段重载",
-    "安卓端受益：区块生成与背景建网线程耗时再降约 7~8%，新区块加载更顺滑、主线程卡顿更少",
+    "安卓 GPU 着色减负（天空 + 水面）：GLSL 的 pow(x, N) 在手机 GPU 上走 exp2/log2 超越函数管线，本轮把所有整数次幂全部替换为乘法链——天空：太阳光晕 ^180/^18/^4、月晕 ^120/^10 共 5 次 pow 改为平方链，每天空像素再省 2 次向量 normalize（太阳/月亮方向在 computeEnv 早已归一化）",
+    "水面着色器（手机与电脑共用）：菲涅尔 ^3、日高光 ^70、月高光 ^90 与每个点光源的水面反光 ^6 全部改为乘法链，每水面像素省 4 次 pow，每个被照亮的点光源再省 1 次 pow；同时去掉逐像素的 normalize(u_sunDir)",
+    "水面与安卓天空合计每帧可省下数百万次超越函数运算，海面、湖面、平原大天空场景的 GPU 片元耗时下降，高分辨率手机帧率更稳",
+    "画面一致性：SkyCheck 天空占比 upSky=0.08640625 / downSky=3.4722223E-5 与 1.10.2 完全相同，glError=0；LITE_COMPILE sky=true post=true、WORLD_COMPILED=true water=true",
+    "完整的区块生成 / 网格逐位一致与 CPU 冒烟保持通过（GENHASH 6db6e6d6a80775cc、MESHHASH 541dc87b06ad57a4）",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -18,64 +17,64 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "65726c7ee724ae865c8a09f0f23da1914f50399d5ea6eae328d8d8ebfc3178b2",
-      "size": 476809,
+      "sha256": "cb318afc5ce763b16f9b006f0c27f0cf8e123e73ddd7f283ac86c5231c85eeff",
+      "size": 476813,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "4f7e0f8c090b1cf266e0c478b51f0f067e12bb4de04d33cf5efed77041aec246",
+      "sha256": "c9272ef64fb08ab7ab0faeb22423ffa8ed38b43d72e35f4a4744737d5233b2e0",
       "size": 8195003,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "8842a49e7489cde04f8425220ea9d214143a2b19053a4c3c44b596c93ae683e1",
+      "sha256": "7d9af75740fa34694e0b64124d957abda47b2c489d4101ceb38865884a59399b",
       "size": 32980,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.2.jar",
-      "url": "files/lib/inkrealm-core-1.10.2.jar",
-      "sha256": "0ca64816dd9ef059559d08093a49f3acadbbfedf41b44809b1642b67637c62c0",
-      "size": 13515532,
+      "path": "lib/inkrealm-core-1.10.3.jar",
+      "url": "files/lib/inkrealm-core-1.10.3.jar",
+      "sha256": "194f52c746eb14a9167763fc4c125ec481f0a95d409b49dde102b9ef0c79aa01",
+      "size": 13516354,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "ae1573e3ab1baa98f15a0c21fab86239f81f7edd7cbf1b356d9e36d10a889645",
+      "sha256": "9f11b5989aa6a2168d2872bda07083127dc49ce7c55c7e90d2486f100858f2b6",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "4b3842b1c1e37bf424060a7e20fd1647e08d67f37eaf32f109b4d44efd2ca417",
+      "sha256": "a02c9ea1cc804596177f863437331c81b098ce2bae547ddaa9a0d658535d2286",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "2955e2c3301ffd253be90a558ab7370f06a0fae420045451661dfeced11f2e2e",
-      "size": 4930,
+      "sha256": "3be423ff8c09b0d9babba49a5957cc4170bc2f283331915fbd910ed0e713fa22",
+      "size": 5204,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "b97a10556334aa1c251b74332ad510177dce07837ea62667b802ae5d1bf2a400",
-      "size": 106,
+      "sha256": "db32bf55910f00b9d8664903d74ca1555ee7fd219030f4252381adbad2151e38",
+      "size": 105,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "a566929adc7cdd26ab40ab664fca3fd3db4664c96b5112d732618a71360f59a8",
-      "size": 185,
+      "sha256": "ea3ad22c44756d8dba54f36c660792a511c8421a3e83bbba67ec0dfe3ae1e03f",
+      "size": 223,
       "hot": true
     }
   ]

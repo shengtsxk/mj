@@ -115,16 +115,24 @@ public final class Shaders {
             "  vec3 n = normalize(vec3(nx, 1.0, nz));\n" +
             "  vec3 col = base * v_color.r * u_light * 1.06 * mix(vec3(1.0), u_seasonTint, 0.22);\n" +
             "  col = mix(col, vec3(0.20, 0.46, 0.78) * u_light, 0.22);\n" +
-            "  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);\n" +
+            "  float f1 = 1.0 - max(dot(n, viewDir), 0.0);\n" +
+            "  float fres = f1 * f1 * f1;\n" +
             "  col = mix(col, u_fogColor * 1.04, fres * 0.34);\n" +
             "  // rolling highlight bands\n" +
             "  float rip = smoothstep(0.60, 0.97, sin(v_uv.x * 16.0 + u_time * 1.1 + v_uv.y * 20.0) * 0.5 + sin(v_uv.y * 28.0 - u_time * 0.8) * 0.5 + 0.5);\n" +
             "  col = mix(col, vec3(0.86, 0.94, 1.0) * u_light, rip * 0.24);\n" +
             "  // sun glint by day, cool moon path at night\n" +
-            "  vec3 sdir = normalize(u_sunDir);\n" +
+            "  vec3 sdir = u_sunDir;\n" + // 1.10.3: env.sunDir is already unit length (normalized once on CPU)
             "  vec3 reflS = reflect(-sdir, n);\n" +
-            "  float sunSpec = pow(max(dot(reflS, viewDir), 0.0), 70.0);\n" +
-            "  float moonSpec = pow(max(dot(reflect(sdir, n), viewDir), 0.0), 90.0);\n" +
+            "  // 1.10.3: integer-exponent pow() replaced by multiply chains (mobile GPUs emulate pow via exp2/log2)\n" +
+            "  float sdot = max(dot(reflS, viewDir), 0.0);\n" +
+            "  float s2 = sdot * sdot; float s4 = s2 * s2; float s8 = s4 * s4; float s16 = s8 * s8;\n" +
+            "  float sunSpec = s16 * s16 * s16 * s16 * s4 * s2;\n" + // sdot^70 = ^64 * ^4 * ^2
+            "  float mdot = max(dot(reflect(sdir, n), viewDir), 0.0);\n" +
+            "  float m2 = mdot * mdot; float m4 = m2 * m2; float m8 = m4 * m4; float m16 = m8 * m8;\n" +
+            "  float m32 = m16 * m16; float m64 = m32 * m32;\n" +
+            "  float moonSpec = m64 * m16 * m8 * m2;\n" + // mdot^90 = ^64 * ^16 * ^8 * ^2
+
             "  col += u_sunColor * sunSpec * (0.55 + 0.55 * u_dusk) * u_day01;\n" +
             "  col += vec3(0.70, 0.82, 0.98) * moonSpec * (1.0 - u_day01) * 0.46;\n" +
             "  // lanterns reflecting on the water surface\n" +
@@ -135,7 +143,9 @@ public final class Shaders {
             "      float dist = length(d);\n" +
             "      float att = clamp(1.0 - dist * u_linvr[i], 0.0, 1.0);\n" +
             "      float band = 0.55 + 0.45 * sin(v_uv.x * 30.0 + float(i) * 2.1 + u_time * 1.4);\n" +
-            "      float glint = pow(max(dot(normalize(vec3(d.x, 0.35, d.z)), viewDir), 0.0), 6.0);\n" +
+            "      float gd = max(dot(normalize(vec3(d.x, 0.35, d.z)), viewDir), 0.0);\n" +
+            "      float g2 = gd * gd;\n" +
+            "      float glint = g2 * g2 * g2;\n" +
             "      col += u_lcol[i] * att * att * band * (0.22 + 0.38 * glint);\n" +
             "    }\n" +
             "  }\n" +
@@ -218,8 +228,9 @@ public final class Shaders {
             "  vec3 dir = normalize(far4.xyz / far4.w - u_camPos);\n" +
             "  float elev = dir.y;\n" +
             "  float az = atan(dir.x, dir.z);\n" +
-            "  vec3 sdir = normalize(u_sunDir);\n" +
-            "  vec3 mdir = normalize(u_moonDir);\n" +
+            "  // 1.10.3: env.sunDir / env.moonDir arrive unit length from computeEnv; skip two per-pixel normalizes\n" +
+            "  vec3 sdir = u_sunDir;\n" +
+            "  vec3 mdir = u_moonDir;\n" +
             "  float day01 = smoothstep(0.10, 0.42, u_day);\n" +
             "  float night = 1.0 - day01;\n" +
             "  float sunset = clamp(1.0 - abs(sdir.y) * 2.4, 0.0, 1.0) * smoothstep(-0.22, 0.05, sdir.y);\n" +
@@ -727,7 +738,10 @@ public final class Shaders {
             "  float sd = max(dot(dir, sdir), 0.0001);\n" +
             "  float sunUp = smoothstep(-0.10, 0.03, sdir.y);\n" +
             "  vec3 sunHot = mix(vec3(1.0, 0.66, 0.38), vec3(1.0, 0.98, 0.93), smoothstep(0.0, 0.40, sdir.y));\n" +
-            "  float corona = pow(sd, 180.0) * 0.58 + pow(sd, 18.0) * 0.10 + pow(sd, 4.0) * 0.025;\n" +
+            "  float sd2 = sd * sd; float sd4 = sd2 * sd2; float sd8 = sd4 * sd4; float sd16 = sd8 * sd8;\n" +
+            "  float sd32 = sd16 * sd16; float sd64 = sd32 * sd32; float sd128 = sd64 * sd64;\n" +
+            "  float corona = sd128 * sd32 * sd16 * sd4 * 0.58 + (sd16 * sd2) * 0.10 + sd4 * 0.025;\n" + // ^180, ^18, ^4
+
             "  float cloudNearSun = cloudAmt * (0.55 + 0.45 * smoothstep(0.3, 1.0, cloudAmt));\n" +
             "  sky += sunHot * corona * day01 * sunUp * (1.0 - cloudNearSun * 0.80) * (1.0 - u_precip * 0.35);\n" +
             "  sky = mix(sky, sunHot * 1.08, smoothstep(0.99955, 0.99985, sd) * day01 * sunUp * (1.0 - cloudNearSun * 0.85));\n" +
@@ -735,7 +749,10 @@ public final class Shaders {
             "  float moonUp = smoothstep(-0.04, 0.10, mdir.y);\n" +
             "  float moonIllum = 0.5 - 0.5 * cos(u_moonPhase * 6.2831853);\n" +
             "  float moonShow = smoothstep(0.0, 0.04, moonIllum);\n" +
-            "  float moonHalo = (pow(md, 120.0) * 0.36 + pow(md, 10.0) * 0.10) * moonShow;\n" +
+            "  float md2 = md * md; float md4 = md2 * md2; float md8 = md4 * md4; float md16 = md8 * md8;\n" +
+            "  float md32 = md16 * md16; float md64 = md32 * md32;\n" +
+            "  float moonHalo = ((md64 * md32 * md16 * md8) * 0.36 + (md8 * md2) * 0.10) * moonShow;\n" + // ^120, ^10
+
             "  vec3 moonTint = mix(vec3(0.74, 0.83, 0.98), vec3(1.0, 0.30, 0.20), u_moonBlood);\n" +
             "  sky += moonTint * moonHalo * night * moonUp * (1.0 - cloudAmt * 0.85);\n" +
             "  if (md > 0.99935 && moonShow > 0.001) {\n" +
