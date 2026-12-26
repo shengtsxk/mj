@@ -3359,8 +3359,11 @@ public class GameScreen extends InkScreen {
 
     // ====================================================================== 1.3.0 experience HUD (mob hp / look block / fps)
     /** Projects every visible mob into HUD space and draws a compact name + health bar above its head. */
+    private int barVisFrame = 0;
+
     private void drawMobHealth(Batch b, float W, float H) {
         if (mobs.size == 0) return;
+        int barVisTick = (barVisFrame++ >> (mobileGpu ? 2 : 1));
         int vx = viewport.getScreenX(), vy = viewport.getScreenY();
         int vw = Math.max(1, viewport.getScreenWidth()), vh = Math.max(1, viewport.getScreenHeight());
         for (int i = 0; i < mobs.size; i++) {
@@ -3372,7 +3375,13 @@ public class GameScreen extends InkScreen {
             if (dist > 26f || dist < 0.6f) continue;
             float facing = dx * cam.direction.x + dy * cam.direction.y + dz * cam.direction.z;
             if (facing <= 0.35f) continue;
-            if (!mobVisible(m)) continue;
+            // 1.9.10: the 12-step voxel line-of-sight test is only refreshed every 4 frames (2 on desktop);
+            // at blood moon (42 mobs) this cuts ~500 getBlock ray steps/frame on phones with no visible lag.
+            if (m.barVisTick != barVisTick) {
+                m.barVisTick = barVisTick;
+                m.barVis = mobVisible(m);
+            }
+            if (!m.barVis) continue;
             hudProj.set(m.x, topY, m.z);
             cam.project(hudProj, vx, vy, vw, vh);
             if (hudProj.z < -1f || hudProj.z > 1f) continue;

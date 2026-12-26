@@ -26,6 +26,9 @@ public class Mob {
     public boolean alive = true;
     /** Population cap / despawn distance are managed by GameScreen. */
     public int id;
+    /** 1.9.10: HUD line-of-sight cache (re-evaluated every few frames instead of every frame per mob). */
+    public int barVisTick = -1;
+    public boolean barVis = true;
     /** 1.6.0: a WORKER hired with silver follows the player and brings gathered resources. */
     public boolean hired = false;
     public float workTimer = 12f;

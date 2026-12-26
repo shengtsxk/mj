@@ -1,13 +1,13 @@
 {
-  "version": "1.9.9",
-  "build": 207,
-  "title": "1.9.9 松烟疾影 · 网格零分配建网 / 快照按层拷贝 / 安卓后处理采样减半",
+  "version": "1.10.0",
+  "build": 208,
+  "title": "1.10.0 青竹疾行 · 不透明查表建网 / 生物矩阵缓存 / 血条射线节流",
   "releasedAt": "2026-12-27",
   "notes": [
-    "区块网格构建再提速（安卓 GC 友好）：普通方块每个面的 4 个角点只计算一次环境光遮蔽（每面遮挡判断 18→12 次），并用线程复用数组替代逐面、逐水面的临时数组分配；十字花草也去掉逐株矩阵分配。实测纯建网耗时再降约 10%，内存分配大幅减少",
-    "区块网格快照改用按层连续内存拷贝：18×428×18 邻域快照从列优先跨步写入改为按行 arraycopy，实测表层快照 0.205ms→0.047ms（约 4.4 倍）、含地下深层 0.646ms→0.089ms（约 7.3 倍），放方块/破坏方块后的画面更新延迟明显降低",
-    "安卓后处理合并采样：轻量后处理中的抗锯齿与锐化原本各自采样 4 个邻接像素，现在共用同一次四邻采样；手机每像素纹理采样从 9 次降到 5 次，帧缓冲带宽近乎减半，画面效果保持一致",
-    "世界生成结果、网格顶点、地下深层流式加载与 300 块光源索引等均通过逐位一致校验与全量冒烟测试",
+    "区块建网再提速约 12~15%：新增方块不透明度平面查表（isOpaque 是网格器最热调用，原为两次对象字段读取），并把 18x428x18 快照改为按行连续索引——内部层直接做 idx±1 / ±18 / ±324 邻域访问，彻底去掉 300 层埋藏岩石每格 7 次 snapAt 的边界判断与乘法索引，AO 遮挡查询也去掉多余的 x/z 边界分支；网格顶点与 1.9.9 逐位一致",
+    "生物合批渲染：每只生物、村民、远程玩家与第三人称自身的基础矩阵（相机 x 位置 x 缩放 x 朝向）只算一次并缓存，每个方块部件仅乘局部平移/旋转/缩放，零旋转部件跳过旋转矩阵乘法；血月 42 只怪约 600 个部件时每帧少算约 600 次完整 4x4 矩阵乘",
+    "生物血条节流：血条上方的 12 步体素视线遮挡检测改为手机每 4 帧、电脑每 2 帧刷新一次，血月大量怪物时每帧减少约 400~500 次 getBlock 调用；被墙和树冠遮挡时血条仍会隐藏",
+    "世界生成结果、网格顶点与 300 步光源索引等通过逐位一致校验与全量冒烟测试",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
@@ -16,64 +16,64 @@
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "6cc9a43618df77a03d2d2e03823b8710157d7b20963e3d8e3a899ab684c23005",
-      "size": 476807,
+      "sha256": "a3c56468557fc491bd9a336fe220cd01d939d81c86ba8bf1bedb2a95edc547bf",
+      "size": 476811,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "a8b6a9f84719ebd87a4196b8310cea434fb34206ce1531297a34594572abf8da",
-      "size": 8195001,
+      "sha256": "3fba83b856295785b36a6ba642ba8b68f9821956c704734d75246e3a7a6127c1",
+      "size": 8195000,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "ce71e6a34d1cb655bde024ea137498974a413ee33ec176ffffa7716b734f3388",
+      "sha256": "800e8f3c93dcc13ad697fbf781bdcf6174bf9757af2c3e024b479aaf14a12c42",
       "size": 32978,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.9.9.jar",
-      "url": "files/lib/inkrealm-core-1.9.9.jar",
-      "sha256": "2e2a131902a37edaf1b5fbc60b148dbd63c6d4332a050beb1fa3a6791ed62752",
-      "size": 13512198,
+      "path": "lib/inkrealm-core-1.10.0.jar",
+      "url": "files/lib/inkrealm-core-1.10.0.jar",
+      "sha256": "b6d259f83800f75604fcce044ea5e217a6991589f135724f19340c70d556210b",
+      "size": 13512988,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "be885fd069f5d44ba881b6271f3a7f5eeea2f6ff98f320dc98f9399b19d55933",
+      "sha256": "2e97f90659aeb569c05a0c8f8cda7f83bc39c3b42d84c015ea9a215c5b47b30d",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "c1c25c5497ce7c41b9385e8cb62443cc81322ad593a3324582a26465a3d62bbb",
+      "sha256": "89ac15f42f0906d8b47ce05b15d5eeb67b4383bdc7b98a7fb47a871255432270",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "929eae37dab6aab4b17c69dd3851b145822e059185b0eb6a57f926cd2214297d",
-      "size": 4137,
+      "sha256": "1dfa287576eea2c79b174001d79ff914701d1cca7b71885e55c87acceb404942",
+      "size": 4379,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "5cecb68cf585242d818bf911108980ab45464d352abccf319841f68969d390d5",
-      "size": 120,
+      "sha256": "7cfeab151f461705c0be9fa0d5106fc08280316e1d5de269ada7ebd99373ffbe",
+      "size": 107,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "fc7e7cbce7c68f185bbc28f2d0eb71f891e233cbbab28efbe10c99bba8c42de7",
-      "size": 227,
+      "sha256": "71f841a11bfefd8d1e22f61c9898d6fadf37d95908389dfcace9933b2fa01496",
+      "size": 222,
       "hot": true
     }
   ]

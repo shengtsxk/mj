@@ -6,6 +6,7 @@ import java.util.Arrays;
 public final class ChunkMesher {
     public static final int FLOATS_PER_VERTEX = 9; // pos3, uv2, color4 (rgb shade, a emission)
     private static final int SNAP = 18;
+    private static final int SNAP2 = SNAP * SNAP;
     /** 1.9.2 Android: lighter 3D prop/crop geometry (still real cuboids, just fewer hidden/duplicate parts). */
     public static volatile boolean liteProps = false;
     /**
@@ -70,10 +71,10 @@ public final class ChunkMesher {
 
     private ChunkMesher() {}
 
+    /** 1.9.10: x/z always lie in [-1..16] (18x18 padded grid) for every caller, so only the y bounds can fail. */
     private static int snapAt(short[] snap, int x, int yi, int z) {
         if (yi < 0 || yi >= Chunk.SY) return 0;
-        if (x < -1 || x > 16 || z < -1 || z > 16) return 0;
-        return snap[(yi * SNAP + (z + 1)) * SNAP + (x + 1)] & 0xFFFF;
+        return snap[yi * SNAP2 + (z + 1) * SNAP + x + 1] & 0xFFFF;
     }
 
     private static boolean occl(short[] snap, int x, int yi, int z) {
@@ -101,16 +102,22 @@ public final class ChunkMesher {
         for (int yi = 0; yi < Chunk.SY; yi++) {
             final int y = yi + Chunk.MIN_Y;
             if (!withDeep && y < DEEP_CUTOFF) continue;
+            // 1.9.10: rows are contiguous in the 18x428x18 snapshot; inner layers can index neighbours directly
+            // (idx +/- 1, +/- SNAP, +/- SNAP2) with no bounds checks or index multiplies - 300 buried rock
+            // layers per column no longer pay 7 snapAt() calls each.
+            final boolean innerY = yi > 0 && yi < Chunk.SY - 1;
             for (int z = 0; z < Chunk.SZ; z++) {
+                final int rowBase = (yi * SNAP + (z + 1)) * SNAP + 1;
                 for (int x = 0; x < Chunk.SX; x++) {
-                    int id = snapAt(snap, x, yi, z);
+                    final int idx = rowBase + x;
+                    int id = snap[idx] & 0xFFFF;
                     if (id == 0) continue;
                     BlockDef def = Blocks.def(id);
                     if (def == null) continue;
                     if (def.liquid) {
                         for (int f = 0; f < 6; f++) {
-                            int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
-                            int nb = snapAt(snap, nx, nyi, nz);
+                            int nb = innerY ? (snap[idx + NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP] & 0xFFFF)
+                                    : snapAt(snap, x + NX[f], yi + NY[f], z + NZ[f]);
                             if (nb != 0) continue; // water only shows against air
                             emitWater(wa, def, x, y, z, f, txt, tvt, inset, worldOx, worldOz);
                         }
@@ -218,14 +225,23 @@ public final class ChunkMesher {
                         continue;
                     }
                     // Fast path: deeply buried solid stone (the 300-block bedrock column) emits no faces at all.
-                    if (Blocks.isOpaque(id)
-                            && Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
-                            && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
-                            && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1))) continue;
+                    if (Blocks.isOpaque(id)) {
+                        boolean buried;
+                        if (innerY) {
+                            buried = Blocks.isOpaque(snap[idx + 1] & 0xFFFF) && Blocks.isOpaque(snap[idx - 1] & 0xFFFF)
+                                    && Blocks.isOpaque(snap[idx + SNAP2] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP2] & 0xFFFF)
+                                    && Blocks.isOpaque(snap[idx + SNAP] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP] & 0xFFFF);
+                        } else {
+                            buried = Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
+                                    && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
+                                    && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1));
+                        }
+                        if (buried) continue;
+                    }
                     float vary = 0.94f + 0.06f * Noise.hash2(x + cx * 16, z + cz * 16 + y * 131, id * 17 + 5);
                     for (int f = 0; f < 6; f++) {
                         int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
-                        int nb = snapAt(snap, nx, nyi, nz);
+                        int nb = innerY ? (snap[idx + NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP] & 0xFFFF) : snapAt(snap, nx, nyi, nz);
                         if (Blocks.isOpaque(nb)) continue;
                         int tile = def.tileForFace(f);
                         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;

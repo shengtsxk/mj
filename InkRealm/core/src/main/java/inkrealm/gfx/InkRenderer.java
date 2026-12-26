@@ -878,13 +878,24 @@ public class InkRenderer implements Disposable {
 
     /** 1.7.0: uniform scale applied to box figures while drawing (0.64 for baby villagers, 1 otherwise). */
     private float mobScale = 1f;
+    /** 1.9.10: per-figure base matrix cache — consecutive drawPartRaw calls of one mob share wx/wy/wz/yaw/scale. */
+    private final Matrix4 partBase = new Matrix4();
+    private boolean partBaseValid = false;
+    private float partBaseWx, partBaseWy, partBaseWz, partBaseYaw, partBaseScale;
 
     private void drawPartRaw(PerspectiveCamera cam, float wx, float wy, float wz, float yaw,
                              float lx, float ly, float lz, float rotX, float offsetY,
                              float sx, float sy, float sz, float[] col) {
-        partMatrix.set(cam.combined).translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, yaw - 180f)
-                .translate(lx, ly, lz).rotate(Vector3.X, (float) Math.toDegrees(rotX)).translate(0f, offsetY, 0f)
-                .scale(sx, sy, sz);
+        float baseYaw = yaw - 180f;
+        if (!partBaseValid || wx != partBaseWx || wy != partBaseWy || wz != partBaseWz
+                || baseYaw != partBaseYaw || mobScale != partBaseScale) {
+            partBase.set(cam.combined).translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, baseYaw);
+            partBaseWx = wx; partBaseWy = wy; partBaseWz = wz; partBaseYaw = baseYaw; partBaseScale = mobScale;
+            partBaseValid = true;
+        }
+        partMatrix.set(partBase).translate(lx, ly, lz);
+        if (rotX != 0f) partMatrix.rotate(Vector3.X, (float) Math.toDegrees(rotX));
+        partMatrix.translate(0f, offsetY, 0f).scale(sx, sy, sz);
         // 1.9.7: bake the transformed box (world position + face shade × part tint) into the shared figure buffer.
         appendCube(partMatrix, col[0], col[1], col[2]);
     }
@@ -926,6 +937,7 @@ public class InkRenderer implements Disposable {
         boolean hasMobs = opt.mobs != null && opt.mobs.size > 0;
         if (!hasRemotes && !hasSelf && !hasMobs) return;
         figureN = 0;
+        partBaseValid = false; // camera matrix changes every frame -> base cache must rebuild once per frame
         if (hasRemotes) appendRemotes(cam, opt);
         if (hasSelf) appendSelf(cam, opt);
         if (hasMobs) appendMobs(cam, opt);

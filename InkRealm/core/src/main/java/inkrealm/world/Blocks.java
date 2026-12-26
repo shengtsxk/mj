@@ -79,6 +79,8 @@ public final class Blocks {
             TILE_JADE_BRICK = 27, TILE_PINE_LANTERN = 28, TILE_CLOUD_PLANK = 29, TILE_INK_SPLAT = 30, TILE_PETAL = 31;
 
     private static final BlockDef[] DEFS = new BlockDef[MAX_BLOCKS];
+    /** 1.9.10: flat lookup for isOpaque (hottest call in the mesher: ~19 per solid block + 12 AO tests per face). */
+    private static final boolean[] OPAQUE = new boolean[MAX_BLOCKS];
     private static final Map<String, Integer> BY_KEY = new LinkedHashMap<String, Integer>();
     private static final Array<BlockDef> ALL = new Array<BlockDef>();
     private static final Map<Integer, ItemDef> ITEMS = new HashMap<Integer, ItemDef>();
@@ -442,6 +444,7 @@ public final class Blocks {
         BlockDef d = new BlockDef(id, key, name, tile, tile, tile, 0f, 0.3f, false, false, false, false);
         d.placeable = false; d.hidden = false;
         DEFS[id] = d; BY_KEY.put(key, id); ALL.add(d);
+        OPAQUE[id] = d.solid && !d.liquid;
         ITEMS.put(id, new ItemDef(id, key, name, tile, type, tier, speed, damage, armorSlot, armorPoints, foodHeal));
     }
 
@@ -457,6 +460,7 @@ public final class Blocks {
                             float lum, float hard, boolean solid, boolean liquid, boolean breakable) {
         BlockDef d = new BlockDef(id, key, name, top, side, bottom, lum, hard, solid, liquid, breakable, false);
         DEFS[id] = d; BY_KEY.put(key, id); ALL.add(d);
+        OPAQUE[id] = d.solid && !d.liquid;
         return d;
     }
 
@@ -475,6 +479,7 @@ public final class Blocks {
         BlockDef d = new BlockDef(id, key, spec.name, top, spec.tile, bottom, spec.luminance, spec.hardness,
                 spec.solid, spec.liquid, spec.breakable, true);
         DEFS[id] = d; BY_KEY.put(key, id); ALL.add(d);
+        OPAQUE[id] = d.solid && !d.liquid;
         return id;
     }
 
@@ -489,8 +494,7 @@ public final class Blocks {
     }
 
     public static boolean isOpaque(int id) {
-        BlockDef d = def(id);
-        return d != null && d.solid && !d.liquid;
+        return id > 0 && id < MAX_BLOCKS && OPAQUE[id];
     }
 
     public static boolean isSolid(int id) { BlockDef d = def(id); return d != null && d.solid; }
