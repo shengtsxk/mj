@@ -98,7 +98,7 @@ public final class ChunkMesher {
     }
 
     private static boolean occl(short[] snap, int x, int yi, int z) {
-        return Blocks.isOpaque(snapAt(snap, x, yi, z));
+        return Blocks.OPAQUE[snapAt(snap, x, yi, z)];
     }
 
     /** snap must be 18 x SY x 18 (16-bit ids), ordered (yi * 18 + (z+1)) * 18 + (x+1). */
@@ -118,6 +118,7 @@ public final class ChunkMesher {
         final float txt = 1f / Blocks.ATLAS_COLS;
         final float tvt = 1f / Blocks.ATLAS_ROWS;
         final float inset = 0.0012f;
+        final boolean[] opq = Blocks.OPAQUE;
 
         // 1.10.6: vertices are emitted layer by layer in ascending y. Blocks at y<=-2 always produce vertex.y<0
         // (deep) and blocks at y>=0 always produce vertex.y>=0 (surface); only the single layer y==-1 can mix
@@ -144,16 +145,16 @@ public final class ChunkMesher {
                     // 1.10.2: reject fully buried opaque cubes BEFORE any BlockDef lookup or special-shape dispatch.
                     // Every special-shape block (torch/bed/campfire/signs/plants/crops) is non-opaque, so this is
                     // bit-identical; deep rock layers (~70% of a chunk) now cost 1 array load + 6 table lookups per cell.
-                    if (Blocks.isOpaque(id)) {
+                    if (opq[id]) {
                         boolean buried;
                         if (innerY) {
-                            buried = Blocks.isOpaque(snap[idx + 1] & 0xFFFF) && Blocks.isOpaque(snap[idx - 1] & 0xFFFF)
-                                    && Blocks.isOpaque(snap[idx + SNAP2] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP2] & 0xFFFF)
-                                    && Blocks.isOpaque(snap[idx + SNAP] & 0xFFFF) && Blocks.isOpaque(snap[idx - SNAP] & 0xFFFF);
+                            buried = opq[snap[idx + 1] & 0xFFFF] && opq[snap[idx - 1] & 0xFFFF]
+                                    && opq[snap[idx + SNAP2] & 0xFFFF] && opq[snap[idx - SNAP2] & 0xFFFF]
+                                    && opq[snap[idx + SNAP] & 0xFFFF] && opq[snap[idx - SNAP] & 0xFFFF];
                         } else {
-                            buried = Blocks.isOpaque(snapAt(snap, x + 1, yi, z)) && Blocks.isOpaque(snapAt(snap, x - 1, yi, z))
-                                    && Blocks.isOpaque(snapAt(snap, x, yi + 1, z)) && Blocks.isOpaque(snapAt(snap, x, yi - 1, z))
-                                    && Blocks.isOpaque(snapAt(snap, x, yi, z + 1)) && Blocks.isOpaque(snapAt(snap, x, yi, z - 1));
+                            buried = opq[snapAt(snap, x + 1, yi, z)] && opq[snapAt(snap, x - 1, yi, z)]
+                                    && opq[snapAt(snap, x, yi + 1, z)] && opq[snapAt(snap, x, yi - 1, z)]
+                                    && opq[snapAt(snap, x, yi, z + 1)] && opq[snapAt(snap, x, yi, z - 1)];
                         }
                         if (buried) continue;
                     }
@@ -274,7 +275,7 @@ public final class ChunkMesher {
                         int nIdx = innerY ? idx + FACE_OFF[f] : 0;
                         int nb = innerY ? (snap[nIdx] & 0xFFFF)
                                 : snapAt(snap, x + NX[f], yi + NY[f], z + NZ[f]);
-                        if (Blocks.isOpaque(nb)) continue;
+                        if (opq[nb]) continue;
                         int tile = def.tileForFace(f);
                         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
                         float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
@@ -290,9 +291,9 @@ public final class ChunkMesher {
                         if (!flat && innerY) {
                             int[] d1a = AO_D1[f], d2a = AO_D2[f], dca = AO_DC[f];
                             for (int vi = 0; vi < 4; vi++) {
-                                boolean s1 = Blocks.isOpaque(snap[nIdx + d1a[vi]] & 0xFFFF);
-                                boolean s2 = Blocks.isOpaque(snap[nIdx + d2a[vi]] & 0xFFFF);
-                                boolean c = Blocks.isOpaque(snap[nIdx + dca[vi]] & 0xFFFF);
+                                boolean s1 = opq[snap[nIdx + d1a[vi]] & 0xFFFF];
+                                boolean s2 = opq[snap[nIdx + d2a[vi]] & 0xFFFF];
+                                boolean c = opq[snap[nIdx + dca[vi]] & 0xFFFF];
                                 int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
                                 int pi = 4 + vi * 3;
                                 ftmp[pi] = x + cdx[vi] + worldOx;

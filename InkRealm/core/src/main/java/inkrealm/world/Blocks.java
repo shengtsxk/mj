@@ -80,7 +80,9 @@ public final class Blocks {
 
     private static final BlockDef[] DEFS = new BlockDef[MAX_BLOCKS];
     /** 1.9.10: flat lookup for isOpaque (hottest call in the mesher: ~19 per solid block + 12 AO tests per face). */
-    private static final boolean[] OPAQUE = new boolean[MAX_BLOCKS];
+    // 1.10.7: 16-bit lookup table (64 KB). Snapshot ids are already masked with & 0xFFFF, so the mesher can
+    // index it directly; with length 65536 the JIT proves `x & 0xFFFF` is in range and drops the bounds check.
+    static final boolean[] OPAQUE = new boolean[65536];
     private static final Map<String, Integer> BY_KEY = new LinkedHashMap<String, Integer>();
     private static final Array<BlockDef> ALL = new Array<BlockDef>();
     private static final Map<Integer, ItemDef> ITEMS = new HashMap<Integer, ItemDef>();
