@@ -35,6 +35,26 @@ public final class ChunkMesher {
     private static final int[] VB = {-1, -1, 1, 1};
     private static final float[] AO = {0.50f, 0.68f, 0.84f, 1.0f};
     private static final int[] QUAD = {0, 1, 2, 2, 3, 0};
+    // 1.10.5: per-face / per-corner constants hoisted out of the inner loop. FACE_OFF is the snapshot index
+    // delta to the face-adjacent cell; AO_D1/D2/DC are the index deltas to the three AO occluder cells;
+    // CDX/CDY/CDZ are the corner offsets from the block origin (replacing per-corner ternaries).
+    private static final int[] FACE_OFF = new int[6];
+    private static final int[][] AO_D1 = new int[6][4], AO_D2 = new int[6][4], AO_DC = new int[6][4];
+    private static final float[][] CDX = new float[6][4], CDY = new float[6][4], CDZ = new float[6][4];
+    static {
+        for (int f = 0; f < 6; f++) {
+            FACE_OFF[f] = NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP;
+            for (int vi = 0; vi < 4; vi++) {
+                int a = VA[vi], b = VB[vi];
+                int d1 = a * (UX[f] + UY[f] * SNAP2 + UZ[f] * SNAP);
+                int d2 = b * (VX[f] + VY[f] * SNAP2 + VZ[f] * SNAP);
+                AO_D1[f][vi] = d1; AO_D2[f][vi] = d2; AO_DC[f][vi] = d1 + d2;
+                CDX[f][vi] = BX[f] + (a > 0 ? UX[f] : 0) + (b > 0 ? VX[f] : 0);
+                CDY[f][vi] = BY[f] + (a > 0 ? UY[f] : 0) + (b > 0 ? VY[f] : 0);
+                CDZ[f][vi] = BZ[f] + (a > 0 ? UZ[f] : 0) + (b > 0 ? VZ[f] : 0);
+            }
+        }
+    }
 
     public static final class MeshData {
         public final int cx, cz, version;
@@ -242,45 +262,70 @@ public final class ChunkMesher {
                     }
                     float vary = 0.94f + 0.06f * Noise.hash2(x + cx * 16, z + cz * 16 + y * 131, id * 17 + 5);
                     for (int f = 0; f < 6; f++) {
-                        int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
-                        int nb = innerY ? (snap[idx + NX[f] + NY[f] * SNAP2 + NZ[f] * SNAP] & 0xFFFF) : snapAt(snap, nx, nyi, nz);
+                        int nIdx = innerY ? idx + FACE_OFF[f] : 0;
+                        int nb = innerY ? (snap[nIdx] & 0xFFFF)
+                                : snapAt(snap, x + NX[f], yi + NY[f], z + NZ[f]);
                         if (Blocks.isOpaque(nb)) continue;
                         int tile = def.tileForFace(f);
                         int col = tile % Blocks.ATLAS_COLS, row = (tile / Blocks.ATLAS_COLS) % Blocks.ATLAS_ROWS;
                         float u0 = col * txt + inset, u1 = (col + 1) * txt - inset;
                         float vt = row * tvt + inset, vb = (row + 1) * tvt - inset;
-                        float baseX = x + BX[f], baseY = y + BY[f], baseZ = z + BZ[f];
                         float shade = SHADE[f];
                         float em = def.luminance;
                         boolean flat = em >= 0.5f;
-                        int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
-                        // 1.9.9: compute ambient occlusion + corner positions ONCE for the 4 face corners instead of
-                        // once per emitted vertex (the 6 vertices only repeat corners 0/1/2), and drop the
-                        // per-face float[8] uv array allocation. Output is bit-identical to 1.9.8.
-                        for (int vi = 0; vi < 4; vi++) {
-                            int a = VA[vi], b = VB[vi];
-                            float sc = 1f;
-                            if (!flat) {
-                                boolean s1 = occl(snap, nx + a * ux, nyi + a * uy, nz + a * uz);
-                                boolean s2 = occl(snap, nx + b * vx, nyi + b * vy, nz + b * vz);
-                                boolean c = occl(snap, nx + a * ux + b * vx, nyi + a * uy + b * vy, nz + a * uz + b * vz);
+                        float[] cdx = CDX[f], cdy = CDY[f], cdz = CDZ[f];
+                        // 1.10.5: AO neighbour cells are read straight from the snapshot with precomputed index
+                        // deltas for inner layers (y in 1..SY-2 always keeps yi+/-1 in range). Previously each of
+                        // the 12 AO lookups per face went through non-inlined occl()->snapAt() with a y bounds
+                        // check and index multiplies. Output is bit-identical to 1.10.4.
+                        if (!flat && innerY) {
+                            int[] d1a = AO_D1[f], d2a = AO_D2[f], dca = AO_DC[f];
+                            for (int vi = 0; vi < 4; vi++) {
+                                boolean s1 = Blocks.isOpaque(snap[nIdx + d1a[vi]] & 0xFFFF);
+                                boolean s2 = Blocks.isOpaque(snap[nIdx + d2a[vi]] & 0xFFFF);
+                                boolean c = Blocks.isOpaque(snap[nIdx + dca[vi]] & 0xFFFF);
                                 int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
-                                sc = shade * vary * AO[lvl];
+                                int pi = 4 + vi * 3;
+                                ftmp[pi] = x + cdx[vi] + worldOx;
+                                ftmp[pi + 1] = y + cdy[vi];
+                                ftmp[pi + 2] = z + cdz[vi] + worldOz;
+                                ftmp[vi] = shade * vary * AO[lvl];
                             }
-                            int pi = 4 + vi * 3;
-                            ftmp[pi] = baseX + (a > 0 ? ux : 0) + (b > 0 ? vx : 0) + worldOx;
-                            ftmp[pi + 1] = baseY + (a > 0 ? uy : 0) + (b > 0 ? vy : 0);
-                            ftmp[pi + 2] = baseZ + (a > 0 ? uz : 0) + (b > 0 ? vz : 0) + worldOz;
-                            ftmp[vi] = sc;
+                        } else {
+                            int nx = x + NX[f], nyi = yi + NY[f], nz = z + NZ[f];
+                            for (int vi = 0; vi < 4; vi++) {
+                                int a = VA[vi], b = VB[vi];
+                                float sc = 1f;
+                                if (!flat) {
+                                    int ux = UX[f], uy = UY[f], uz = UZ[f], vx = VX[f], vy = VY[f], vz = VZ[f];
+                                    boolean s1 = occl(snap, nx + a * ux, nyi + a * uy, nz + a * uz);
+                                    boolean s2 = occl(snap, nx + b * vx, nyi + b * vy, nz + b * vz);
+                                    boolean c = occl(snap, nx + a * ux + b * vx, nyi + a * uy + b * vy, nz + a * uz + b * vz);
+                                    int lvl = (s1 && s2) ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0));
+                                    sc = shade * vary * AO[lvl];
+                                }
+                                int pi = 4 + vi * 3;
+                                ftmp[pi] = x + cdx[vi] + worldOx;
+                                ftmp[pi + 1] = y + cdy[vi];
+                                ftmp[pi + 2] = z + cdz[vi] + worldOz;
+                                ftmp[vi] = sc;
+                            }
                         }
+                        // 1.10.5: one capacity check for the whole quad instead of six, then direct writes.
+                        op.ensure(FLOATS_PER_VERTEX * 6);
+                        float[] oa = op.a;
+                        int on = op.n;
                         for (int q = 0; q < 6; q++) {
                             int vi = QUAD[q];
                             int pi = 4 + vi * 3;
                             float sc = ftmp[vi];
                             float uu = (vi == 1 || vi == 2) ? u1 : u0;
                             float vv = vi >= 2 ? vt : vb;
-                            op.vertex(ftmp[pi], ftmp[pi + 1], ftmp[pi + 2], uu, vv, sc, sc, sc, em);
+                            oa[on++] = ftmp[pi]; oa[on++] = ftmp[pi + 1]; oa[on++] = ftmp[pi + 2];
+                            oa[on++] = uu; oa[on++] = vv;
+                            oa[on++] = sc; oa[on++] = sc; oa[on++] = sc; oa[on++] = em;
                         }
+                        op.n = on;
                     }
                 }
             }
@@ -297,13 +342,8 @@ public final class ChunkMesher {
                 deep = new float[dV * 9];
                 int si = 0, di = 0;
                 for (int i = 0; i < opa.length; i += 9) {
-                    if (opa[i + 1] < DEEP_CUTOFF) {
-                        for (int k = 0; k < 9; k++) deep[di + k] = opa[i + k];
-                        di += 9;
-                    } else {
-                        for (int k = 0; k < 9; k++) surf[si + k] = opa[i + k];
-                        si += 9;
-                    }
+                    if (opa[i + 1] < DEEP_CUTOFF) { System.arraycopy(opa, i, deep, di, 9); di += 9; }
+                    else { System.arraycopy(opa, i, surf, si, 9); si += 9; }
                 }
                 opa = surf;
             }
