@@ -14,7 +14,7 @@ public final class DesktopLauncher {
         DesktopPlatform platform = new DesktopPlatform();
         PlatformHost.set(platform);
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
-        config.setTitle("墨境 · InkRealm");
+        config.setTitle("云昭·曦月 · InkRealm");
         config.setWindowedMode(1280, 720);
         config.setWindowSizeLimits(960, 540, -1, -1);
         config.setResizable(true);

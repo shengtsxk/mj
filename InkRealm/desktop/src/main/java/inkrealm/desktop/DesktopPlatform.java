@@ -60,7 +60,7 @@ public class DesktopPlatform implements Platform {
         try {
             Frame owner = null;
             for (Frame f : Frame.getFrames()) { if (f.isVisible()) { owner = f; break; } }
-            FileDialog fd = new FileDialog(owner, "选择墨境模组 (.jar)", FileDialog.LOAD);
+            FileDialog fd = new FileDialog(owner, "选择云昭·曦月模组 (.jar)", FileDialog.LOAD);
             fd.setFilenameFilter(new java.io.FilenameFilter() {
                 @Override public boolean accept(File dir, String name) {
                     String n = name.toLowerCase();
@@ -82,7 +82,7 @@ public class DesktopPlatform implements Platform {
         try {
             Frame owner = null;
             for (Frame f : Frame.getFrames()) { if (f.isVisible()) { owner = f; break; } }
-            FileDialog fd = new FileDialog(owner, "选择墨境资源包 / 光影包 (.zip / pack.json)", FileDialog.LOAD);
+            FileDialog fd = new FileDialog(owner, "选择云昭·曦月资源包 / 光影包 (.zip / pack.json)", FileDialog.LOAD);
             fd.setFilenameFilter(new java.io.FilenameFilter() {
                 @Override public boolean accept(File dir, String name) {
                     String n = name.toLowerCase();
@@ -133,7 +133,7 @@ public class DesktopPlatform implements Platform {
             log.getParentFile().mkdirs();
             ProcessBuilder pb = new ProcessBuilder(javaExe(), "-Dfile.encoding=UTF-8", "-jar", jar.getAbsolutePath(),
                     "--port", String.valueOf(port), "--data", new File(home, "server-data").getAbsolutePath(),
-                    "--name", "墨境 · 本地房间");
+                    "--name", "云昭·曦月 · 本地房间");
             pb.directory(jar.getParentFile());
             pb.redirectErrorStream(true);
             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));

@@ -126,7 +126,7 @@ public final class Blocks {
         reg(CELADON, "celadon", "青瓷", 23, 23, 23, 0f, 0.8f, true, false, true);
         // ---- 1.2.0 real-world electronics, tools & plants (tiles 40..49)
         reg(COPPER_WIRE, "copper_wire", "铜导线", 40, 40, 40, 0f, 0.35f, true, false, true);
-        reg(CIRCUIT_BOARD, "circuit_board", "墨境电路板", 41, 41, 41, 0.12f, 0.5f, true, false, true);
+        reg(CIRCUIT_BOARD, "circuit_board", "云昭电路板", 41, 41, 41, 0.12f, 0.5f, true, false, true);
         reg(MICROCHIP, "microchip", "微芯片", 42, 42, 42, 0.20f, 0.5f, true, false, true);
         reg(BLADE_SWITCH, "blade_switch", "闸刀开关", 43, 43, 43, 0.38f, 0.6f, true, false, true);
         reg(TUNGSTEN_BULB, "tungsten_bulb", "钨丝灯泡", 44, 44, 44, 1.0f, 0.35f, true, false, true);

@@ -1,4 +1,4 @@
-# 墨境 · InkRealm 联机服务器部署指南
+# 云昭·曦月 · InkRealm 联机服务器部署指南
 
 > 适用版本：InkServer 1.6.0 ｜ 支持 Linux（systemd）、Windows、Docker、云服务器公网部署。
 > 一台 1 核 1G 的云服务器即可流畅承载数十位旅人同游。服务端只依赖 Java 17+ 与一个 `lib/gdx-1.14.2.jar`。
@@ -20,14 +20,14 @@ deploy/Dockerfile、docker-compose.yml  容器化部署
 deploy/nginx.conf.example    域名反向代理示例
 ```
 
-> 如果你下载的是独立的《墨境服务端》压缩包，解压后目录结构完全相同，直接执行下述命令即可。
+> 如果你下载的是独立的《云昭·曦月服务端》压缩包，解压后目录结构完全相同，直接执行下述命令即可。
 
 ## 二、Linux 一键部署（推荐，systemd）
 
 ```bash
 # 1. 解压（示例目录 /opt/InkRealm）
-# 上传发行包到服务器后（例：/root/墨境InkRealm-1.6.0.zip），解压得到 /opt/InkRealm
-sudo mkdir -p /opt && cd /opt && sudo unzip -q ~/墨境InkRealm-1.6.0.zip
+# 上传发行包到服务器后（例：/root/云昭·曦月InkRealm-1.6.0.zip），解压得到 /opt/InkRealm
+sudo mkdir -p /opt && cd /opt && sudo unzip -q ~/云昭·曦月InkRealm-1.6.0.zip
 cd /opt/InkRealm
 
 # 2. 一键安装为开机自启服务（自动探测自带 runtime 或系统 Java 17）
@@ -66,15 +66,15 @@ sudo bash deploy/bin/uninstall-systemd.sh   # 卸载服务（保留存档）
 cd /opt/InkRealm
 bash deploy/bin/start.sh
 # 或指定内存与临时参数（命令行参数优先于配置文件）
-INKREALM_SERVER_MEM=2G bash deploy/bin/start.sh --port 25570 --name "墨境 · 云上房间"
+INKREALM_SERVER_MEM=2G bash deploy/bin/start.sh --port 25570 --name "云昭·曦月 · 云上房间"
 ```
 
-看到 `墨境 · InkRealm 联机服务器 v1.6.0`、`监听端口 : 25570`、`状态接口 : http://0.0.0.0:8788/health` 即启动成功。按 `Ctrl+C` 安全保存并退出。
+看到 `云昭·曦月 · InkRealm 联机服务器 v1.6.0`、`监听端口 : 25570`、`状态接口 : http://0.0.0.0:8788/health` 即启动成功。按 `Ctrl+C` 安全保存并退出。
 
 ## 四、Windows 部署
 
 1. 安装 Java 17（如 Eclipse Temurin / Oracle JDK 17）。
-2. 解压发行包，双击 `墨境启动器.bat` 可临时开本地房间；长期开服请双击 `deploy\bin\start.bat`。
+2. 解压发行包，双击 `云昭·曦月启动器.bat` 可临时开本地房间；长期开服请双击 `deploy\bin\start.bat`。
 3. 放行 Windows 防火墙入站 TCP 25570：`netsh advfirewall firewall add rule name="InkRealm" dir=in action=allow protocol=TCP localport=25570,8788`。
 4. 如需开机自启，可用「任务计划程序」在开机时运行 `deploy\bin\start.bat`。
 
@@ -99,7 +99,7 @@ docker compose -f deploy/docker-compose.yml down
 | `port` | `25570` | 联机游戏端口（TCP） |
 | `http-port` | `8788` | 状态页/健康检查端口，`0` 关闭 |
 | `data` | `server-data` | 存档目录，相对路径以服务器根目录为基准 |
-| `name` | `墨境 · 山水方界` | 房间名，显示在客户端联机进房提示与状态页 |
+| `name` | `云昭·曦月 · 山水方界` | 房间名，显示在客户端联机进房提示与状态页 |
 | `motd` | `松风入画，墨起山河…` | 迎宾卷首语，显示在状态页与 `/motd` |
 | `seed` | `20261222` | 世界种子；首次生成后以 `world.json` 为准 |
 | `world-type` | `shanshui` | `shanshui` 青绿山水 / `bamboo` 墨竹幽林 / `snow` 寒江雪岭 / `islands` 云梦群岛 |

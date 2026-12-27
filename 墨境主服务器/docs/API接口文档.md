@@ -1,4 +1,4 @@
-# 墨境主服务器 · API 接口文档（v1.5.0）
+# 云昭·曦月主服务器 · API 接口文档（v1.5.0）
 
 - 基地址：`http://<主机>:8790`（本机 `http://127.0.0.1:8790`）
 - 所有接口返回 JSON（下载接口返回文件字节），统一带 `"ok": true|false`；失败时 `error` 为中文原因。
@@ -96,7 +96,7 @@ curl 'http://127.0.0.1:8790/api/chat?limit=20'
 # 创建并启动一个江南水乡生存世界
 curl -X POST http://127.0.0.1:8790/api/rooms -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"墨境 · 江南烟雨","worldType":"jiangnan","mode":"survival","motd":"小桥流水，烟雨江南。","autoStart":true}'
+  -d '{"name":"云昭·曦月 · 江南烟雨","worldType":"jiangnan","mode":"survival","motd":"小桥流水，烟雨江南。","autoStart":true}'
 
 # 获取某个世界的联机地址（返回形如 "127.0.0.1:25603"）
 curl -X POST http://127.0.0.1:8790/api/rooms/r-1003/join -H "Authorization: Bearer $TOKEN"
@@ -147,7 +147,7 @@ curl -OJ http://127.0.0.1:8790/api/resources/res-1001/download
 
 ## 7. 人物模型工坊 `/api/models`
 
-模型 JSON 与《墨境》启动器「人物建模」的 `config/character.json` 完全一致，可通过启动器「导入自定义模型(.json)」直接使用。
+模型 JSON 与《云昭·曦月》启动器「人物建模」的 `config/character.json` 完全一致，可通过启动器「导入自定义模型(.json)」直接使用。
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |

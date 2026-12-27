@@ -39,7 +39,7 @@ public final class InkServer {
     // ---------------- config / state
     private int port = 25570;
     private File dataDir = new File("server-data");
-    private String serverName = "墨境 · 本地房间";
+    private String serverName = "云昭·曦月 · 本地房间";
     private String motd = "松风入画，墨起山河。愿君在此方寸天地，筑亭听雨。";
     private long seed = 20261222L;
     private String worldType = "shanshui";
@@ -185,7 +185,7 @@ public final class InkServer {
             System.exit(1);
         }
         System.out.println("==============================================");
-        System.out.println(" 墨境 · InkRealm 联机服务器 v" + version);
+        System.out.println(" 云昭·曦月 · InkRealm 联机服务器 v" + version);
         System.out.println(" 房间名称 : " + serverName);
         System.out.println(" 监听端口 : " + port + " (TCP 联机协议)");
         System.out.println(" 状态接口 : " + (httpPort > 0 ? "http://0.0.0.0:" + httpPort + "/health  /status" : "已关闭"));
@@ -265,11 +265,11 @@ public final class InkServer {
             writeHttp(out, 200, "text/plain; charset=utf-8", "HEAD".equals(method) ? new byte[0] : body);
         } else if ("/".equals(path) || "/index.html".equals(path)) {
             String html = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                    + "<title>墨境 · InkRealm 服务器</title><style>body{margin:0;background:#f2ebdd;color:#1b2122;font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif}"
+                    + "<title>云昭·曦月 · InkRealm 服务器</title><style>body{margin:0;background:#f2ebdd;color:#1b2122;font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif}"
                     + ".wrap{max-width:640px;margin:8vh auto;padding:34px 38px;background:#faf5ea;border-radius:18px;box-shadow:0 12px 40px rgba(20,30,30,.14)}"
                     + "h1{font-size:30px;margin:0 0 6px}p{color:#626b68;line-height:1.7}.tag{display:inline-block;padding:3px 10px;border-radius:99px;background:#3f5f55;color:#faf5ea;font-size:13px}"
                     + "code{background:#e9e0cf;padding:2px 7px;border-radius:6px}</style></head><body><div class=\"wrap\"><span class=\"tag\">● 运行中 · v" + esc(version) + "</span>"
-                    + "<h1>墨境 · " + esc(serverName) + "</h1><p>" + esc(motd) + "</p><p>当前在线 <b>" + online.size() + "</b> 位旅人 ｜ 世界："
+                    + "<h1>云昭·曦月 · " + esc(serverName) + "</h1><p>" + esc(motd) + "</p><p>当前在线 <b>" + online.size() + "</b> 位旅人 ｜ 世界："
                     + esc(worldType) + " / " + esc(mode) + " ｜ 房间改动 " + edits.size() + " 处</p>"
                     + "<p>游戏内联机地址：<code>服务器IP:" + port + "</code><br>健康检查：<code>GET /health</code> ｜ 详细状态：<code>GET /status</code></p></div></body></html>";
             writeHttp(out, 200, "text/html; charset=utf-8", "HEAD".equals(method) ? new byte[0] : html.getBytes(StandardCharsets.UTF_8));

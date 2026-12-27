@@ -8,7 +8,7 @@ import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import inkrealm.core.InkGame;
 import inkrealm.core.PlatformHost;
 
-/** Android launcher activity for 墨境 · InkRealm. */
+/** Android launcher activity for 云昭·曦月 · InkRealm. */
 public class MainActivity extends AndroidApplication {
     /** 可能是内置 AndroidPlatform（Object 类型），也可能是热更包内通过独立 ClassLoader 加载的平台实例。 */
     private Object platform;

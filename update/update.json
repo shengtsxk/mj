@@ -1,92 +1,91 @@
 {
-  "version": "1.10.16",
-  "build": 224,
-  "title": "1.10.16 松风疾转 · 区块预加载防卡顿 / 转向跟手优化 / 后台网格快照 / 预加载限速上传",
+  "version": "1.10.17",
+  "build": 225,
+  "title": "1.10.17 云昭·曦月 · 品牌焕新 / 全界面改名",
   "releasedAt": "2026-12-27",
   "notes": [
-    "新增「预加载区块」选项：位于设置 → 画面设置 → 视野距离下方，可选 关闭 / 1 / 2 / 3 / 4 / 6 / 8 圈（电脑默认 4 圈、安卓默认 2 圈，旧配置升级自动套用一次）",
-    "预加载真正生效：在渲染视距之外提前生成并后台建网区块；前进或转头时新进入视野的区块早已就绪，不再临时生成/上传导致掉帧、画面抖动、转不动",
-    "预加载区不参与绘制（渲染器按视距圆剔除），网格上传每帧最多 1 块且约 2ms 预算；视距内的网格始终优先上传，保证主画面流畅",
-    "区块网格快照拷贝（约 82KB/块）移出渲染线程交给网格线程，派发网格时主线程不再卡顿；同时修复网格构建异常可能占用并发额度的问题",
-    "「丝滑镜头阻尼」开关真正生效：关闭后完全 1:1 跟手；电脑端阻尼跟随提速到 60/s，单帧超过 120ms 直接对齐输入，消除卡顿后镜头拖尾晃动",
+    "游戏正式更名为「云昭·曦月」：主菜单书法标题、设置页/启动画面/关于页、F3 调试信息、通行证、联机大厅与全部游戏内提示统一焕新",
+    "启动器窗口标题、登录页、启动按钮、账号/好友/联机/热更新对话框，以及 Windows 启动器 exe 与 Linux/macOS 启动脚本全部更名为「云昭·曦月」",
+    "安卓 APK 应用名改为「云昭·曦月」（安装新 APK 后桌面图标名称更新）；联机服务器房名、控制台与状态页统一新品牌",
+    "1.10.16「松风疾转」的预加载区块、后台网格构建、视距优先上传与丝滑转向优化全部保留",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "63ba6d0e24dd79c3e9f72f4768573c5597434bb35daa81c8791be56da2277f56",
-  "androidHotSize": 3332509,
-  "androidHotVersion": "1.10.16",
-  "androidHotBuild": 224,
+  "androidHotSha256": "e086b6d2f046aed6e2f5e804895e06fea521c5bfa9d4db7a46b32174c3664162",
+  "androidHotSize": 3332572,
+  "androidHotVersion": "1.10.17",
+  "androidHotBuild": 225,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "4aaf9d2083a152badac36f97060e15dcae7eac0b8ac48eb656058817ea15646a",
-      "size": 477764,
+      "sha256": "614c7b8336f2fe9b4e9917133e3376b29197ea50419d42e8b4fe6d432cf32af7",
+      "size": 477788,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "7b3b29c7006e3e9e43989ececd11897d6e3435ec2785d7d795206bc31754e32f",
-      "size": 8195003,
+      "sha256": "54cdb8344e5f54e856c7ac82b6fc706aeafdf448e013d470fdf05adb8b5c2e51",
+      "size": 8195133,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "e6079a2dd4eb78ada5d140f75fe8c7bbd0033bc567be8df89f19449b7b8d1d05",
-      "size": 32981,
+      "sha256": "85d51bac8aa615fe556b12f132f9464d64e06f12d91645b18ca1defdc362b90b",
+      "size": 32993,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.16.jar",
-      "url": "files/lib/inkrealm-core-1.10.16.jar",
-      "sha256": "967510b5e40e08ec7cf4a4f9dcb7e0b2061ab6ab7344b87ba0018f3c83cca06d",
-      "size": 13848519,
+      "path": "lib/inkrealm-core-1.10.17.jar",
+      "url": "files/lib/inkrealm-core-1.10.17.jar",
+      "sha256": "7df16a2a9fdff8b50bf292759f2c456647a02d877a1053610abb798db20e4e77",
+      "size": 13848684,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.16.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.16.jar",
-      "sha256": "78c2b8ace298f5840b4665408ca1bd8d0f11949092aef9166957d61da7320505",
+      "path": "lib/inkrealm-sdk-1.10.17.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.17.jar",
+      "sha256": "b6d9b35fcf91e36860b7f7b157f8d240b355fbb2d0f5d56e390b9b367fc2655b",
       "size": 3601,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "b79d44575f4e8afcc2ac0ecc99f0a63dba47171aef23f5f45b41ae8ac92e88e7",
+      "sha256": "c8c75d9d8772795829e12987f4df4a3ee6c151e500cd7a449d9995532d474484",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "9b25a6ab6432c2421d79d6f055043da532fe52536da30b731493bce047998456",
-      "size": 1040,
+      "sha256": "2f207e8b7af3f7aafdafa5ca5641261d40de60f585bc1e7c66fd73e65bad4e96",
+      "size": 1047,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "2ce14de8c5957383a49aa91d3008bff9ed7cdffa7adeaf3fb88984c4617856c9",
-      "size": 9902,
+      "sha256": "9fbc9264272a0b7071442d99c3a8be7a25fe25f22e9157dcf5290229b63c15d9",
+      "size": 10134,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "67b75efabc304cbcc40070330ff65bc694202adf5e08692250f33ef27286d8d5",
-      "size": 125,
+      "sha256": "a25f605da8eae2169adeaaab7c5404019e60ce7b3f5b559053d317d739db5699",
+      "size": 110,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "60054631d3d82a00c1d1e6d3dd0102858487f05ff01ffb76e2b50561f4ec8370",
-      "size": 513,
+      "sha256": "c6d4c41902382f99d20187eb357d07c841ae11d4e72dd8d92e50b8b6f4de6930",
+      "size": 383,
       "hot": true
     }
   ]

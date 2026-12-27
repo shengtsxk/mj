@@ -1,4 +1,4 @@
-# 墨境联机服务器 · Nginx 反向代理示例
+# 云昭·曦月联机服务器 · Nginx 反向代理示例
 # 1) HTTP 状态页 / 健康检查（80 → 8788）
 # 2) 联机 TCP 25570 透传（需要 nginx 带 stream 模块；也可直接放行 25570 端口）
 # 将 server_name 换成你的域名，然后 nginx -t && systemctl reload nginx

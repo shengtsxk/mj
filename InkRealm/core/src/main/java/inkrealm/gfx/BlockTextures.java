@@ -65,7 +65,7 @@ public final class BlockTextures {
                 }
             }
         }
-        // 41 墨境电路板 — dark green PCB with celadon-gold traces and a central chip
+        // 41 云昭电路板 — dark green PCB with celadon-gold traces and a central chip
         noiseFill(p, 41, rgb(0.07f, 0.17f, 0.14f), rgb(0.10f, 0.22f, 0.18f), 0.35f, 411);
         for (int i = 1; i < 15; i++) {
             px(p, 41, i, 2, rgb(0.28f, 0.56f, 0.45f));

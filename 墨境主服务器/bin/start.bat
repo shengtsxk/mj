@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title 墨境 · 主服务器
+title 云昭·曦月 · 主服务器
 cd /d "%~dp0.."
 set "ROOT=%~dp0.."
 if exist "%ROOT%\runtime-win\bin\java.exe" (set "JAVA=%ROOT%\runtime-win\bin\java.exe") else (set "JAVA=java")

@@ -84,7 +84,7 @@ public final class UpdateService {
                     JsonValue root = new JsonReader().parse(json);
                     if (root == null) throw new IllegalStateException("更新清单为空");
                     String rv = root.getString("version", "").trim();
-                    String rt = root.getString("title", "墨境新版本");
+                    String rt = root.getString("title", "云昭·曦月新版本");
                     int rb = root.getInt("build", 0);
                     StringBuilder notes = new StringBuilder();
                     JsonValue ns = root.get("notes");

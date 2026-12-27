@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境联机服务器 · 卸载 systemd 服务（保留所有存档）
+# 云昭·曦月联机服务器 · 卸载 systemd 服务（保留所有存档）
 set -e
 if [ "$(id -u)" -ne 0 ]; then echo "[提示] 需要管理员权限： sudo bash deploy/bin/uninstall-systemd.sh"; exit 1; fi
 SERVICE="inkrealm-server"

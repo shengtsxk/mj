@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境联机服务器 · Linux 一键安装为 systemd 开机自启服务
+# 云昭·曦月联机服务器 · Linux 一键安装为 systemd 开机自启服务
 # 用法： sudo bash deploy/bin/install-systemd.sh
 set -e
 if [ "$(id -u)" -ne 0 ]; then
@@ -29,7 +29,7 @@ fi
 
 cat > "$UNIT" <<UNIT_EOF
 [Unit]
-Description=InkRealm Multiplayer Server (墨境联机服务器)
+Description=InkRealm Multiplayer Server (云昭·曦月联机服务器)
 After=network-online.target
 Wants=network-online.target
 
@@ -55,7 +55,7 @@ systemctl enable "$SERVICE" >/dev/null
 systemctl restart "$SERVICE"
 sleep 1
 echo "=============================================================="
-echo " 墨境联机服务器已安装并启动（系统服务名：${SERVICE}）"
+echo " 云昭·曦月联机服务器已安装并启动（系统服务名：${SERVICE}）"
 echo "  运行用户 : ${SERVICE_USER}"
 echo "  根目录   : ${ROOT}"
 echo "  游戏端口 : TCP 25570  （云服务器请在安全组放行）"

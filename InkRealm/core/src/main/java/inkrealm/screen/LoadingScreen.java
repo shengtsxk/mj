@@ -158,7 +158,7 @@ public class LoadingScreen extends InkScreen {
         float cxz = W / 2f;
         InkUI.drawText(batch, Assets.b19, "正 在 铺 展 山 河", cxz, H * 0.69f, new Color(0.86f, 0.82f, 0.72f, 0.9f), 1f, Align.center);
         InkUI.drawText(batch, Assets.b14, client != null ? "联机世界 · " + title : "卷宗 · " + title, cxz, H * 0.665f, new Color(0.86f, 0.83f, 0.76f, 0.66f), 1f, Align.center);
-        InkUI.drawText(batch, Assets.t96, title == null ? "墨 境" : title, cxz, H * 0.56f, InkUI.PAPER_HI, 1f, Align.center);
+        InkUI.drawText(batch, Assets.t96, title == null ? "云昭·曦月" : title, cxz, H * 0.56f, InkUI.PAPER_HI, 1f, Align.center);
         ImageBrush: {
             float bw = 560f, bx = cxz - bw / 2f, by = H * 0.43f;
             InkUI.fillRound(batch, 6f, bx, by, bw, 10f, new Color(1f, 1f, 1f, 0.16f), 1f);

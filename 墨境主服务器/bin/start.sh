@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境主服务器 · 前台启动（Ctrl+C 停止；适合调试 / systemd / 容器）
+# 云昭·曦月主服务器 · 前台启动（Ctrl+C 停止；适合调试 / systemd / 容器）
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

@@ -54,7 +54,7 @@ public final class HotUpdater {
         Manifest m = new Manifest();
         m.raw = root;
         m.version = MiniJson.str(root.get("version"), "");
-        m.title = MiniJson.str(root.get("title"), "墨境热更新 " + m.version);
+        m.title = MiniJson.str(root.get("title"), "云昭·曦月热更新 " + m.version);
         Object notesObj = root.get("notes");
         if (notesObj instanceof List) {
             for (Object n : MiniJson.list(notesObj)) m.notes.add(MiniJson.str(n, ""));

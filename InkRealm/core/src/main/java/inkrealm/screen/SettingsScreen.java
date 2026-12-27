@@ -57,7 +57,7 @@ public class SettingsScreen extends InkScreen {
             @Override public void run() { close(); }
         });
         root.add(panel).width(SettingsPanel.PANEL_W).height(SettingsPanel.PANEL_H).top().padTop(2).row();
-        root.add(InkUI.label("墨境 " + PlatformHost.get().getAppVersion() + "  ·  设置即时生效并自动保存", Assets.b14, InkUI.TEXT_MUTED)).expandY().top().padTop(10);
+        root.add(InkUI.label("云昭·曦月 " + PlatformHost.get().getAppVersion() + "  ·  设置即时生效并自动保存", Assets.b14, InkUI.TEXT_MUTED)).expandY().top().padTop(10);
 
         root.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int keycode) {

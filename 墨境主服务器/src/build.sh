@@ -1,5 +1,5 @@
 #!/bin/bash
-# 重新编译墨境主服务器 InkMaster.jar（需要 JDK 17+；默认优先用 ../runtime 之外的系统 JDK）
+# 重新编译云昭·曦月主服务器 InkMaster.jar（需要 JDK 17+；默认优先用 ../runtime 之外的系统 JDK）
 # 用法：bash src/build.sh
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,4 +15,4 @@ rm -rf "$BUILD"; mkdir -p "$BUILD/classes"
 printf 'Manifest-Version: 1.0\r\nMain-Class: inkrealm.master.MasterServer\r\nClass-Path: lib/gdx-1.14.2.jar lib/gdx-jnigen-loader-2.5.2.jar\r\n' > "$BUILD/MANIFEST.MF"
 "$JAR" cfm "$ROOT/InkMaster.jar" "$BUILD/MANIFEST.MF" -C "$BUILD/classes" .
 rm -rf "$BUILD"
-echo "[墨境] 编译完成：$ROOT/InkMaster.jar（重启主服务器后生效）"
+echo "[云昭·曦月] 编译完成：$ROOT/InkMaster.jar（重启主服务器后生效）"

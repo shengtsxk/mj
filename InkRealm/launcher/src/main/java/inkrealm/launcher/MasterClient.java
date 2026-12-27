@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 桌面启动器访问「墨境 · 山河中枢」主服务器（InkMaster HTTP 8790）的轻量客户端：
+ * 桌面启动器访问「云昭·曦月 · 山河中枢」主服务器（InkMaster HTTP 8790）的轻量客户端：
  * 账号自动同步、在线状态心跳、好友列表/添加/删除、在线旅人列表。
  */
 public final class MasterClient {

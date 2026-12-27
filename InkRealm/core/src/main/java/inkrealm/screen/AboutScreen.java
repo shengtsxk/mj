@@ -38,7 +38,7 @@ public class AboutScreen extends InkScreen {
         });
         header.add(back).width(116).height(42).padRight(20).bottom();
         Table tt = new Table();
-        tt.add(InkUI.label("关 于 墨 境", Assets.t46, InkUI.TEXT)).left();
+        tt.add(InkUI.label("关 于 云昭·曦月", Assets.t46, InkUI.TEXT)).left();
         tt.row();
         tt.add(InkUI.label("水墨体素沙盒 · Java 桌面与 Android 跨端同游", Assets.b16, InkUI.TEXT_MUTED)).left();
         header.add(tt).left().expandX();
@@ -53,7 +53,7 @@ public class AboutScreen extends InkScreen {
         Table b = new Table();
         b.top().left(); b.pad(28, 32, 26, 32);
         b.add(new Image(icon)).size(112).padBottom(10).left().row();
-        b.add(InkUI.label("墨 境", Assets.t96, InkUI.PAPER_HI)).left().row();
+        b.add(InkUI.label("云昭·曦月", Assets.t64, InkUI.PAPER_HI)).left().row();
         b.add(InkUI.label("I N K R E A L   ·   山 水 方 界", Assets.b19, new Color(0.86f, 0.82f, 0.72f, 0.9f))).left().padTop(-2).padBottom(12).row();
         Image st = new Image(InkUI.brushRegion); st.setColor(InkUI.VERMILION_HI.r, InkUI.VERMILION_HI.g, InkUI.VERMILION_HI.b, 0.9f);
         b.add(st).width(170).height(10).left().padBottom(12).row();

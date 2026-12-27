@@ -61,7 +61,7 @@ public final class Packs {
             if (!tex.child("7.png").exists()) writeSample(tex.child("7.png"), 7);
             FileHandle readme = root.child("使用说明.txt");
             if (!readme.exists()) readme.writeString(
-                    "墨境 InkRealm 自定义资源包 / 光影包\n" +
+                    "云昭·曦月 InkRealm 自定义资源包 / 光影包\n" +
                     "====================================\n" +
                     "本目录下有两个文件夹：\n" +
                     "1) resourcepacks/<包名>/  —— 资源包\n" +
@@ -252,11 +252,11 @@ public final class Packs {
                     if (fs != null) for (FileHandle f : fs) if (f.name().toLowerCase().endsWith(".png")) { hasTex = true; break; }
                 }
                 if (!pj.exists() && !hasTex) {
-                    lastImportError = "不是有效的墨境资源包：需要 pack.json 或 textures/*.png";
+                    lastImportError = "不是有效的云昭·曦月资源包：需要 pack.json 或 textures/*.png";
                     return null;
                 }
             } else if (jv == null) {
-                lastImportError = "不是有效的墨境光影包：压缩包内缺少 pack.json";
+                lastImportError = "不是有效的云昭·曦月光影包：压缩包内缺少 pack.json";
                 return null;
             }
             // 起名：优先 pack.json 的 name，其次压缩包名；规避非法字符与重名

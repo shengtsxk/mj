@@ -70,7 +70,7 @@ public class GameSettings {
     public float panelOpacity = 0.78f;
     public String playerName = "";
     public String lastServer = "127.0.0.1:25570";
-    public String lastLobby = "192.168.10.8:8790";   // 1.8.0 远程联机大厅：墨境主服务器地址（InkMaster HTTP 端口）
+    public String lastLobby = "192.168.10.8:8790";   // 1.8.0 远程联机大厅：云昭·曦月主服务器地址（InkMaster HTTP 端口）
     // 1.9.0 自动连服：记住上次进入的世界，进入联机大厅后自动刷新并直连
     public boolean autoConnect = true;
     public String lastRoomId = "";

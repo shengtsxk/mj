@@ -83,7 +83,7 @@ public class GuidePanel extends StackHolder {
         KEY_DESCS.put(Blocks.GOLD_INGOT, "金锭：金矿石熔炼而成，用于仙符、诛仙剑与华美建筑。");
         KEY_DESCS.put(Blocks.DIAMOND, "钻石：地底深处稀有的蓝白宝石，用于打造高阶工具、护甲与神剑基胚。");
         KEY_DESCS.put(Blocks.BEAST_HIDE, "兽皮：狩猎动物所得，可制作兽皮大衣、青鸾羽翼。");
-        KEY_DESCS.put(Blocks.INK_CRYSTAL, "墨晶：墨晶矿石的结晶，承载墨境灵韵，是许多法宝的材料。");
+        KEY_DESCS.put(Blocks.INK_CRYSTAL, "墨晶：墨晶矿石的结晶，承载云昭·曦月灵韵，是许多法宝的材料。");
     }
 
     public void open(int t) {
@@ -244,17 +244,17 @@ public class GuidePanel extends StackHolder {
         if (k != null) return k;
         ItemDef it = Blocks.item(d.id);
         if (it != null) {
-            if (it.isTool()) return "《墨境》" + typeOf(d) + "，可在工作台/行囊合成台制作（按材料配方解锁），右键或左键使用。";
+            if (it.isTool()) return "《云昭·曦月》" + typeOf(d) + "，可在工作台/行囊合成台制作（按材料配方解锁），右键或左键使用。";
             if (it.isArmor()) return "护甲部件，空手点击行囊中的它即可穿戴，提供额外护甲并减免所受伤害。";
             if (it.type == ItemDef.FOOD) return Crafting.isCookedFood(it.id) ? "熟食，空手点击食用：补满饱食度并靠饱食缓慢回血。" : "生食材，可放入熔炉/篝火烹饪成熟食，或直接少量回复生命。";
-            return "《墨境》中的材料物品，可通过采集、怪物掉落、冶炼或合成获得。";
+            return "《云昭·曦月》中的材料物品，可通过采集、怪物掉落、冶炼或合成获得。";
         }
         if (d.liquid) return "流动的液体方块，可用桶倾倒；水与岩浆相遇会凝为玄曜石。";
         if (d.luminance > 0f) return d.name + "：会发光的方块，可在黑暗中提供照明并参与建筑装饰。";
         if (d.key != null && (d.key.contains("ore") || d.name.contains("矿"))) return d.name + "：生成于地下矿脉，用镐挖掘；金属矿需在熔炉中冶炼成锭。";
         if (d.key != null && (d.key.contains("log") || d.key.contains("leaves") || d.key.contains("blossom") || d.key.contains("bamboo"))) return d.name + "：树木/竹类自然方块，可作木材、装饰与燃料。";
         if (d.placeable) return d.name + "：可放置于世界的方块，用于建造家园、城池或机关。";
-        return d.name + "：《墨境》收录的方块/物品。";
+        return d.name + "：《云昭·曦月》收录的方块/物品。";
     }
 
     private static String recipeOf(int id) {

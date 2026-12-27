@@ -50,7 +50,7 @@ public class SplashScreen extends InkScreen {
         batch.draw(InkUI.circleRegion, ix - 12, iy - 12, size + 24, size + 24);
         batch.setColor(1f, 1f, 1f, fadeIn);
         batch.draw(icon, ix, iy, size, size);
-        InkUI.drawText(batch, Assets.t140, "墨 境", W / 2f, H * 0.44f + rise, InkUI.PAPER_HI, fadeIn, Align.center);
+        InkUI.drawText(batch, Assets.t140, "云昭·曦月", W / 2f, H * 0.44f + rise, InkUI.PAPER_HI, fadeIn, Align.center);
         InkUI.drawText(batch, Assets.b22, "一 笔 开 天 地 · 方 寸 见 山 河", W / 2f, H * 0.36f + rise, new Color(0.86f, 0.82f, 0.73f, 1f), fadeIn, Align.center);
         // brush loading bar
         float bw = 300f, bx = W / 2f - bw / 2f, by = H * 0.20f;
@@ -60,7 +60,7 @@ public class SplashScreen extends InkScreen {
         batch.draw(InkUI.brushRegion, bx - 6, by - 5, (bw + 12) * p, 16f);
         String tip = t < 0.80f ? "研墨中…" : (t < 1.35f ? "铺展宣纸…" : (Session.loggedIn && Session.autoLoginUsed ? "欢迎，" + Session.username + " · 已自动登录" : "唤醒山河…"));
         InkUI.drawText(batch, Assets.b16, tip, W / 2f, by - 28f, new Color(0.82f, 0.80f, 0.74f, 0.85f), fadeIn, Align.center);
-        InkUI.drawText(batch, Assets.b14, "墨境 " + inkrealm.core.PlatformHost.get().getAppVersion() + "  ·  INKREALM", W / 2f, H * 0.095f, new Color(0.80f, 0.78f, 0.72f, 0.55f), fadeIn, Align.center);
+        InkUI.drawText(batch, Assets.b14, "云昭·曦月 " + inkrealm.core.PlatformHost.get().getAppVersion() + "  ·  INKREALM", W / 2f, H * 0.095f, new Color(0.80f, 0.78f, 0.72f, 0.55f), fadeIn, Align.center);
         batch.setColor(Color.WHITE);
         batch.end();
         if (t > 2.05f && !leaving) {

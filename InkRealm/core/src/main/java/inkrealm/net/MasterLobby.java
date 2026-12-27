@@ -18,7 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 1.8.0 远程联机大厅：读取「墨境 · 山河中枢」主服务器（InkMaster，默认 HTTP 8790）的 /api/rooms 世界房间列表，
+ * 1.8.0 远程联机大厅：读取「云昭·曦月 · 山河中枢」主服务器（InkMaster，默认 HTTP 8790）的 /api/rooms 世界房间列表，
  * 让手机 / 电脑端无需手记每个世界的端口，刷新即可选一个世界直接加入。
  * 纯 HttpURLConnection 实现（阻塞调用，请放在后台线程），桌面与 Android 通用。
  * 1.9.0：支持自动探测 Tailscale(100.64.0.0/10) 组网地址，并给出多个候选大厅地址自动尝试。
@@ -106,7 +106,7 @@ public final class MasterLobby {
                 try { in.close(); } catch (Throwable ignored) {}
                 body = new String(bos.toByteArray(), "UTF-8");
             }
-            if (code != 200) { r.error = "大厅返回 HTTP " + code + "，请确认填的是墨境主服务器地址（默认端口 8790）"; return r; }
+            if (code != 200) { r.error = "大厅返回 HTTP " + code + "，请确认填的是云昭·曦月主服务器地址（默认端口 8790）"; return r; }
             JsonValue root = new JsonReader().parse(body);
             if (root == null) { r.error = "大厅返回了无法解析的内容：" + base; return r; }
             if (!root.getBoolean("ok", true)) { r.error = "大厅拒绝了请求：" + root.getString("error", "未知错误"); return r; }

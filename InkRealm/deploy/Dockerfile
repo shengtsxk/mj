@@ -1,4 +1,4 @@
-# 墨境联机服务器 · Docker 镜像
+# 云昭·曦月联机服务器 · Docker 镜像
 # 构建（在服务器根目录执行）：  docker build -f deploy/Dockerfile -t inkrealm-server:1.4.0 .
 FROM eclipse-temurin:17-jre
 ENV LANG=C.UTF-8 TZ=Asia/Shanghai

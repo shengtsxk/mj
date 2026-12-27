@@ -70,14 +70,14 @@ public class LoginScreen extends InkScreen {
             Table header = new Table();
             header.add(new Image(icon)).size(92).padRight(18);
             Table titles = new Table();
-            titles.add(InkUI.label("墨 境", Assets.t64, InkUI.PAPER_HI)).left();
+            titles.add(InkUI.label("云昭·曦月", Assets.t64, InkUI.PAPER_HI)).left();
             titles.row();
             titles.add(InkUI.label("一笔开天地 · 方寸见山河", Assets.b19, new Color(0.90f, 0.87f, 0.79f, 1f))).left().padTop(2);
             header.add(titles).left();
             root.add(header).padTop(70).padBottom(26).row();
             stack.setSize(cardW, 520);
             root.add(stack).width(cardW).height(500).row();
-            root.add(InkUI.label("墨境通行证 · 账号仅保存于本机并在联机时加密同步", Assets.b14, new Color(0.90f, 0.88f, 0.82f, 0.8f))).padTop(18);
+            root.add(InkUI.label("云昭·曦月通行证 · 账号仅保存于本机并在联机时加密同步", Assets.b14, new Color(0.90f, 0.88f, 0.82f, 0.8f))).padTop(18);
         } else {
             root.left().top();
             Table left = new Table();
@@ -85,11 +85,11 @@ public class LoginScreen extends InkScreen {
             left.padLeft(78).padTop(66);
             Table brand = new Table();
             brand.add(new Image(icon)).size(60).padRight(14);
-            brand.add(InkUI.label("墨 境", Assets.t64, InkUI.PAPER_HI)).left();
+            brand.add(InkUI.label("云昭·曦月", Assets.t64, InkUI.PAPER_HI)).left();
             left.add(brand).left().row();
             left.add(InkUI.label("一笔开天地，方寸见山河。", Assets.b22, new Color(0.92f, 0.88f, 0.80f, 1f))).left().padTop(8).padLeft(4).row();
             left.add(stack).width(cardW).height(478).left().padTop(26).row();
-            left.add(InkUI.label("墨境通行证 · 账号仅保存于本机 · 联机时自动同步至服务器", Assets.b14, new Color(0.86f, 0.84f, 0.78f, 0.72f))).left().padTop(16).padLeft(6);
+            left.add(InkUI.label("云昭·曦月通行证 · 账号仅保存于本机 · 联机时自动同步至服务器", Assets.b14, new Color(0.86f, 0.84f, 0.78f, 0.72f))).left().padTop(16).padLeft(6);
             root.add(left).expand().fill();
         }
         stage.addActor(root);

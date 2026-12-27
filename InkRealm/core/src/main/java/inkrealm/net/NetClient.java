@@ -44,7 +44,7 @@ public class NetClient {
     public volatile String worldType = "shanshui";
     public volatile float timeOfDay = 0.34f;
     public volatile String mode = "creative";
-    public volatile String serverName = "墨境服务器";
+    public volatile String serverName = "云昭·曦月服务器";
     public volatile String motd = "";
     public volatile String username = "";
     /** 1.9.1: true when this client is the room owner (first to enter / inherited on owner leave). */

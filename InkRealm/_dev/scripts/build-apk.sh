@@ -42,7 +42,7 @@ if [ -d "$ROOT/_dev/release/hd-pack" ]; then mkdir -p "$B/assets/hd" && cp -f "$
 CONTENT_SRC="$ROOT/_dev/release/InkRealm/content"
 if [ -d "$CONTENT_SRC" ]; then cp -f "$CONTENT_SRC"/* "$B/assets/bundled/content/"; fi
 [ -f "$B/assets/bundled/content/tips.txt" ] || printf '%s\n' '按住 V 键可向同屋旅人语音传音；按 O 打开社交面板添加好友。' > "$B/assets/bundled/content/tips.txt"
-[ -f "$B/assets/bundled/content/motd.txt" ] || printf '%s\n' '墨境 · 水墨体素沙盒' > "$B/assets/bundled/content/motd.txt"
+[ -f "$B/assets/bundled/content/motd.txt" ] || printf '%s\n' '云昭·曦月 · 水墨体素沙盒' > "$B/assets/bundled/content/motd.txt"
 [ -f "$B/assets/bundled/content/news.json" ] || printf '%s\n' '{"title":"松风入画，墨起山河","text":"青绿山水、墨竹幽岫、寒江雪岭与云梦群岛四卷山河已展开。"}' > "$B/assets/bundled/content/news.json"
 
 # 2.5) keep AndroidManifest version in sync with version.properties (aapt2 does not override explicit manifest values)

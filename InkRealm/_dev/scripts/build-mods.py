@@ -28,7 +28,7 @@ MODS = [
     {
         "file": "竹月园林.jar",
         "mod.json": {
-            "id": "zhuyue", "name": "竹月园林", "version": "1.0.0", "author": "墨境模组工坊",
+            "id": "zhuyue", "name": "竹月园林", "version": "1.0.0", "author": "云昭·曦月模组工坊",
             "description": "竹编灯、竹节板与月白灯：把竹影月色搬进自己的庭院，适合与山水世界一同使用。",
             "icon": "assets/icon.svg",
             "blocks": [

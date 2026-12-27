@@ -1,5 +1,5 @@
 #!/bin/bash
-# 一键发布《墨境 InkRealm》新版本到 GitHub：
+# 一键发布《云昭·曦月 InkRealm》新版本到 GitHub：
 #   构建 → 刷新 update/ 增量清单 → 更新主服务器 feed.json → 打包 → commit/push → 上传 GitHub Release 资产
 #
 # 用法（在仓库根目录执行）：
@@ -17,7 +17,7 @@ OWNER_REPO="shengtsxk/mj"
 PRIMARY_ROOT="${INKREALM_PRIMARY_ROOT:-/home/user/Doubao/chats/38461511629431042}"
 VERSION="${1:-$(grep -E '^version=' InkRealm/core/src/main/resources/version.properties | cut -d= -f2 | tr -d '\r ')}"
 [ -n "$VERSION" ] || { echo "无法确定版本号"; exit 1; }
-echo "== 墨境发布 v$VERSION -> https://github.com/$OWNER_REPO =="
+echo "== 云昭·曦月发布 v$VERSION -> https://github.com/$OWNER_REPO =="
 
 if [ "${SKIP_UPLOAD:-0}" != "1" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
   echo "需要设置 GITHUB_TOKEN（GitHub → Settings → Developer settings → Personal access tokens，含 repo 权限）"; exit 1
@@ -122,7 +122,7 @@ zip -r -q dist/InkRealm-Server.zip 墨境主服务器
 python3 - <<'PYEOF' > dist/RELEASE_NOTES.md
 import json
 m = json.load(open('update/update.json', encoding='utf-8'))
-print('## 墨境 InkRealm v%s · %s\n' % (m['version'], m['title']))
+print('## 云昭·曦月 v%s · %s\n' % (m['version'], m['title']))
 for n in m.get('notes', []):
     print('- ' + n)
 print('\n### 下载\n')
@@ -140,7 +140,7 @@ if [ "${SKIP_PUSH:-0}" != "1" ]; then
   if git diff --cached --quiet; then
     echo "源码无变化，跳过提交"
   else
-    git commit -q -m "release: 墨境 v$VERSION"
+    git commit -q -m "release: 云昭·曦月 v$VERSION"
     echo "已提交 $(git rev-parse --short HEAD)"
   fi
   if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -152,6 +152,6 @@ if [ "${SKIP_PUSH:-0}" != "1" ]; then
 fi
 
 if [ "${SKIP_UPLOAD:-0}" != "1" ]; then
-  python3 scripts/publish_github_release.py "$OWNER_REPO" "v$VERSION" "墨境 InkRealm v$VERSION" dist/RELEASE_NOTES.md dist/InkRealm.apk dist/InkRealm-Desktop.zip dist/InkRealm-Server.zip
+  python3 scripts/publish_github_release.py "$OWNER_REPO" "v$VERSION" "云昭·曦月 v$VERSION" dist/RELEASE_NOTES.md dist/InkRealm.apk dist/InkRealm-Desktop.zip dist/InkRealm-Server.zip
 fi
 echo "发布完成：https://github.com/$OWNER_REPO/releases/tag/v$VERSION"

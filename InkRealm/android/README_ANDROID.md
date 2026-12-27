@@ -1,4 +1,4 @@
-# 墨境 · InkRealm Android 版
+# 云昭·曦月 · InkRealm Android 版
 
 与桌面版共享 `core` 游戏代码（libGDX），手机端入口位于 `android/src/inkrealm/android/`：
 

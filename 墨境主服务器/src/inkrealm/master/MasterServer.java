@@ -58,7 +58,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * 墨境 · InkRealm 大型单机主服务器（Master Server）
+ * 云昭·曦月 · InkRealm 大型单机主服务器（Master Server）
  * ------------------------------------------------------------
  * 一台电脑上的一体化网游中枢：
  *   · 账号系统（注册 / 登录 / 令牌会话 / PBKDF2 密码哈希 / 封禁 / 角色）
@@ -101,7 +101,7 @@ public final class MasterServer {
     String bindHost = "0.0.0.0";
     int httpPort = 8790;
     String publicHost = "auto";
-    String serverName = "墨境 · 山河中枢";
+    String serverName = "云昭·曦月 · 山河中枢";
     String motd = "松风入画，墨起山河。";
     String adminUser = "admin";
     String adminPassword = "inkrealm-admin";
@@ -266,7 +266,7 @@ public final class MasterServer {
                 + "\"downloadUrl\":\"" + GITHUB_DESKTOP_URL + "\",\"apkUrl\":\"" + GITHUB_APK_URL + "\",\"sha256\":\"\",\"size\":0,\"publishedAt\":" + System.currentTimeMillis() + ",\"history\":[]}";
     }
     static String defaultAnnouncements() {
-        return "[{\"id\":\"ann-1\",\"title\":\"墨境主服务器已启动\",\"text\":\"欢迎来到墨境 · 山河中枢。更多世界正在开卷，愿君在此方寸天地筑亭听雨。\",\"ts\":" + System.currentTimeMillis() + ",\"pinned\":true,\"author\":\"system\",\"level\":\"info\"}]";
+        return "[{\"id\":\"ann-1\",\"title\":\"云昭·曦月主服务器已启动\",\"text\":\"欢迎来到云昭·曦月 · 山河中枢。更多世界正在开卷，愿君在此方寸天地筑亭听雨。\",\"ts\":" + System.currentTimeMillis() + ",\"pinned\":true,\"author\":\"system\",\"level\":\"info\"}]";
     }
 
     void loadRooms() {
@@ -283,9 +283,9 @@ public final class MasterServer {
             if (n >= 1000) roomSeq.set(Math.max(roomSeq.get(), n + 1));
         }
         if (rooms.isEmpty()) { // first run seed: two ready-to-play world shards
-            RoomCfg a = newCfg("r-" + roomSeq.getAndIncrement(), "墨境 · 山河一区", "shanshui", "creative", roomPortStart, roomHttpPortStart, 20261222L, "system");
+            RoomCfg a = newCfg("r-" + roomSeq.getAndIncrement(), "云昭·曦月 · 山河一区", "shanshui", "creative", roomPortStart, roomHttpPortStart, 20261222L, "system");
             a.motd = "松风入画，墨起山河。青绿山水世界欢迎你。";
-            RoomCfg b = newCfg("r-" + roomSeq.getAndIncrement(), "墨境 · 沧浪之滨", "ocean", "survival", roomPortStart + 1, roomHttpPortStart + 1, 20261224L, "system");
+            RoomCfg b = newCfg("r-" + roomSeq.getAndIncrement(), "云昭·曦月 · 沧浪之滨", "ocean", "survival", roomPortStart + 1, roomHttpPortStart + 1, 20261224L, "system");
             b.motd = "无垠沧浪，深海盆地与零星岛屿相连，海面下沙洲起伏。";
             rooms.put(a.id, a); rooms.put(b.id, b);
             saveRooms();
@@ -388,7 +388,7 @@ public final class MasterServer {
     }
     RoomCfg cfgFromJson(JsonValue v) {
         RoomCfg c = new RoomCfg();
-        c.id = v.getString("id", "r-0"); c.name = v.getString("name", "墨境世界");
+        c.id = v.getString("id", "r-0"); c.name = v.getString("name", "云昭·曦月世界");
         c.worldType = v.getString("worldType", "shanshui"); c.mode = v.getString("mode", "creative");
         c.motd = v.getString("motd", ""); c.owner = v.getString("owner", "system");
         c.port = v.getInt("port", roomPortStart); c.httpPort = v.getInt("httpPort", roomHttpPortStart);
@@ -1212,7 +1212,7 @@ public final class MasterServer {
                     String mode = b.getString("mode", "creative");
                     if (!"creative".equals(mode) && !"survival".equals(mode)) { json(ex, 400, "{\"ok\":false,\"error\":\"未知游戏模式\"}"); return; }
                     String name = clip(b.getString("name", "").trim(), 24);
-                    if (name.isEmpty()) name = "墨境 · " + worldName(type);
+                    if (name.isEmpty()) name = "云昭·曦月 · " + worldName(type);
                     String motd = clip(b.getString("motd", "").trim(), 80);
                     int port = allocPort();
                     if (port < 0) { json(ex, 409, "{\"ok\":false,\"error\":\"端口池已分配完\"}"); return; }

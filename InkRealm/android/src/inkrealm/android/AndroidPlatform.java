@@ -254,7 +254,7 @@ public class AndroidPlatform implements Platform {
     @Override public void shareText(final String text) {
         try {
             ClipboardManager cm = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("墨境", text));
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("云昭·曦月", text));
         } catch (Throwable ignored) {}
         toast("已复制：" + text);
     }
@@ -304,7 +304,7 @@ public class AndroidPlatform implements Platform {
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try { activity.recreate(); }
-                    catch (Throwable t) { toast("请手动关闭并重新打开墨境以应用热更新"); }
+                    catch (Throwable t) { toast("请手动关闭并重新打开云昭·曦月以应用热更新"); }
                 }
             });
         } catch (Throwable ignored) {}

@@ -1,4 +1,4 @@
-﻿# 墨境主服务器 · 启动脚本（幂等：主服务器已在运行则直接跳过）
+﻿# 云昭·曦月主服务器 · 启动脚本（幂等：主服务器已在运行则直接跳过）
 # 用法：pwsh -NoProfile -ExecutionPolicy Bypass -File D:\mj\bin\start-master.ps1
 $ErrorActionPreference = 'SilentlyContinue'
 $HomeDir = Split-Path -Parent $PSScriptRoot

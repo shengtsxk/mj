@@ -1,10 +1,10 @@
 #!/bin/bash
-# 墨境主服务器 · 后台启动（日志写入 logs/console.log）
+# 云昭·曦月主服务器 · 后台启动（日志写入 logs/console.log）
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 PIDFILE="$ROOT/logs/master.pid"
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-  echo "[墨境] 主服务器已在运行（PID $(cat "$PIDFILE")）"; exit 0
+  echo "[云昭·曦月] 主服务器已在运行（PID $(cat "$PIDFILE")）"; exit 0
 fi
 JAVA=""
 if [ -x "$ROOT/runtime/bin/java" ]; then JAVA="$ROOT/runtime/bin/java"
@@ -18,7 +18,7 @@ setsid nohup "$JAVA" -Xmx256m -Dfile.encoding=UTF-8 -Dinkrealm.master.home="$ROO
 echo $! > "$PIDFILE"
 sleep 2
 if kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-  echo "[墨境] 主服务器已后台启动（PID $(cat "$PIDFILE")）"
+  echo "[云昭·曦月] 主服务器已后台启动（PID $(cat "$PIDFILE")）"
   echo "        管理后台: http://127.0.0.1:8790/admin"
   echo "        状态接口: http://127.0.0.1:8790/api/status"
   echo "        查看日志: tail -f logs/console.log"

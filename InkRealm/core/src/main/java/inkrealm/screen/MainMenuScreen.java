@@ -96,13 +96,13 @@ public class MainMenuScreen extends InkScreen {
         Table brand = new Table();
         brand.left();
         brand.add(new Image(iconTex)).size(66).padRight(10);
-        brand.add(InkUI.label("墨 境", Assets.t96, InkUI.PAPER_HI)).left();
+        brand.add(InkUI.label("云昭·曦月", Assets.t64, InkUI.PAPER_HI)).left();
         SealActor seal = new SealActor();
         Table sealHolder = new Table();
         sealHolder.add(seal).size(54);
         brand.add(sealHolder).padLeft(10).padBottom(8).bottom();
         left.add(brand).left().row();
-        left.add(InkUI.label("一笔开天地，方寸见山河。", Assets.b22, new Color(0.93f, 0.89f, 0.81f, 1f))).left().padLeft(8).padTop(-4).row();
+        left.add(InkUI.label("一笔开天地，方寸见山河。", Assets.b22, new Color(0.93f, 0.89f, 0.81f, 1f))).left().padLeft(8).padTop(6).row();
         Image stroke = new Image(InkUI.brushRegion);
         stroke.setColor(InkUI.VERMILION_HI.r, InkUI.VERMILION_HI.g, InkUI.VERMILION_HI.b, 0.9f);
         left.add(stroke).width(230).height(13).left().padLeft(10).padTop(4).padBottom(16).row();
@@ -186,8 +186,8 @@ public class MainMenuScreen extends InkScreen {
         Table accNames = new Table();
         accNames.add(InkUI.label(unameShow, Assets.b19, InkUI.PAPER_HI)).left().height(26);
         accNames.row();
-        String accSub = Session.autoLoginUsed ? "墨境通行证 · 已自动登录"
-                : ((game.settings.autoLogin && Session.isRemembered()) ? "墨境通行证 · 自动登录已开启" : "墨境通行证 · 本次会话登录");
+        String accSub = Session.autoLoginUsed ? "云昭·曦月通行证 · 已自动登录"
+                : ((game.settings.autoLogin && Session.isRemembered()) ? "云昭·曦月通行证 · 自动登录已开启" : "云昭·曦月通行证 · 本次会话登录");
         accNames.add(InkUI.label(accSub, Assets.b14, new Color(0.80f, 0.80f, 0.74f, 0.72f))).left().padTop(3);
         accInner.add(accNames).left().padRight(18);
         final InkButton logoutBtn = new InkButton("登 出", InkButton.GHOST, 16, false, 64, 34, new Runnable() {
@@ -237,11 +237,12 @@ public class MainMenuScreen extends InkScreen {
         newsInner.top().left();
         Table newsHead = new Table();
         newsHead.add(InkUI.label("卷 首 语", Assets.t32, InkUI.TEXT)).left().expandX();
-        newsHead.add(InkUI.label("墨境 · 卷一", Assets.b14, InkUI.TEXT_MUTED)).right();
+        newsHead.add(InkUI.label("云昭·曦月 · 卷一", Assets.b14, InkUI.TEXT_MUTED)).right();
         newsInner.add(newsHead).width(342).row();
         Image nstroke = new Image(InkUI.brushRegion); nstroke.setColor(InkUI.CELADON_D.r, InkUI.CELADON_D.g, InkUI.CELADON_D.b, 0.8f);
         newsInner.add(nstroke).width(150).height(9).left().padTop(2).padBottom(8).row();
-        Label nTitle = InkUI.label(newsTitle, Assets.b22, InkUI.TEXT);
+        Label nTitle = InkUI.label(newsTitle, Assets.b22, InkUI.TEXT, true);
+        nTitle.setWidth(342);
         newsInner.add(nTitle).width(342).left().row();
         Label nText = InkUI.label(newsText, Assets.b16, InkUI.TEXT_MUTED, true);
         nText.setWidth(342);
@@ -251,7 +252,7 @@ public class MainMenuScreen extends InkScreen {
         stats.add(statBlock("" + saves.size, "世界存档")).width(112).left();
         stats.add(statBlock("" + ModLoader.enabledCount(), "启用模组")).width(112).left();
         stats.add(statBlock(rtTxt, "水墨光追")).width(112).left();
-        newsInner.add(stats).width(342).left().padTop(18).row();
+        newsInner.add(stats).width(342).left().padTop(10).row();
         news.setSize(390, 322);
         news.background(InkUI.patch22, new Color(1f, 0.985f, 0.955f, 0.93f), 1f);
         news.content(newsInner);

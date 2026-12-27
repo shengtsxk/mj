@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境服务器存档备份： tar.gz 打包 server-data 到 backups/
+# 云昭·曦月服务器存档备份： tar.gz 打包 server-data 到 backups/
 # 用法： bash deploy/bin/backup.sh        可加入 crontab： 0 4 * * * /path/deploy/bin/backup.sh
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

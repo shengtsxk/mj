@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境主服务器 · 停止（先优雅通知主服务器停掉所有世界房间，再兜底清理残留子进程）
+# 云昭·曦月主服务器 · 停止（先优雅通知主服务器停掉所有世界房间，再兜底清理残留子进程）
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PIDFILE="$ROOT/logs/master.pid"
 if [ -f "$PIDFILE" ]; then
@@ -16,4 +16,4 @@ for p in $(pgrep -f "$ROOT/InkServer.jar" 2>/dev/null); do
   [ "$p" = "$$" ] && continue
   kill "$p" 2>/dev/null || true
 done
-echo "[墨境] 主服务器与所有世界房间已停止"
+echo "[云昭·曦月] 主服务器与所有世界房间已停止"

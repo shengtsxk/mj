@@ -45,7 +45,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 墨境 • InkRealm 水墨桌面启动器.
+ * 云昭·曦月 • InkRealm 水墨桌面启动器.
  *
  * Features: one-click launch, local multiplayer room hosting, mod folder, incremental hash-verified hot updates,
  * memory / fullscreen / update-source settings, and release news. It intentionally depends only on the JDK so the
@@ -215,11 +215,11 @@ public final class LauncherMain {
         String installedVersion;
         String newsTitle = "松风入画，墨起山河";
         final List<String> newsLines = new ArrayList<String>();
-        String statusText = "准备就绪 • 点击「启动墨境」进入山河";
+        String statusText = "准备就绪 • 点击「启动云昭·曦月」进入山河";
         float progress = -1f;
         Process gameProc, serverProc;
         int serverPort = 25570;
-        String serverName = "墨境 • 本地房间";
+        String serverName = "云昭·曦月 • 本地房间";
         JDialog serverDialog;
         JLabel serverState;
         JTextArea serverLog;
@@ -245,7 +245,7 @@ public final class LauncherMain {
         InkButton loginBtn, registerBtn;
 
         LauncherFrame(File home, String updateArg) {
-            super("墨境 • InkRealm 启动器");
+            super("云昭·曦月 • InkRealm 启动器");
             this.home = home;
             this.configFile = new File(home, "config/launcher.json");
             File d = new File(home, "mods"); if (!d.exists()) d.mkdirs();
@@ -273,7 +273,7 @@ public final class LauncherMain {
             addWindowListener(new WindowAdapter() {
                 @Override public void windowClosing(WindowEvent e) {
                     if (serverProc != null && serverProc.isAlive()) {
-                        int r = JOptionPane.showConfirmDialog(LauncherFrame.this, "联机房间仍在运行，退出启动器会关闭它。继续退出？", "墨境启动器", JOptionPane.YES_NO_OPTION);
+                        int r = JOptionPane.showConfirmDialog(LauncherFrame.this, "联机房间仍在运行，退出启动器会关闭它。继续退出？", "云昭·曦月启动器", JOptionPane.YES_NO_OPTION);
                         if (r != JOptionPane.YES_OPTION) { setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE); return; }
                         serverProc.destroy();
                     }
@@ -342,7 +342,7 @@ public final class LauncherMain {
             bg.setLayout(null);
             bg.setPreferredSize(new Dimension(1200, 720));
 
-            InkButton launch = new InkButton("启 动 墨 境", title(35), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
+            InkButton launch = new InkButton("启 动 云昭·曦月", title(35), VERMILION, new Color(0xFA, 0xF3, 0xE6), false);
             launch.setBounds(96, 246, 356, 72);
             launch.addActionListener(e -> launchGame());
             bg.add(launch);
@@ -467,11 +467,11 @@ public final class LauncherMain {
             }
             File jar = new File(home, "InkRealm.jar");
             if (!jar.exists()) {
-                JOptionPane.showMessageDialog(this, "未找到 InkRealm.jar。\n请确认启动器位于完整发行包目录中。", "墨境启动器", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(this, "未找到 InkRealm.jar。\n请确认启动器位于完整发行包目录中。", "云昭·曦月启动器", JOptionPane.WARNING_MESSAGE);
                 return;
             }
             if (gameProc != null && gameProc.isAlive()) {
-                setStatus("墨境已在运行 • 请切换到游戏窗口", -1f);
+                setStatus("云昭·曦月已在运行 • 请切换到游戏窗口", -1f);
                 return;
             }
             List<String> cmd = new ArrayList<String>();
@@ -501,7 +501,7 @@ public final class LauncherMain {
                 pb.redirectErrorStream(true);
                 pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
                 gameProc = pb.start();
-                setStatus("山河已启 • 正在进入墨境（游戏日志 logs/game.log）", -1f);
+                setStatus("山河已启 • 正在进入云昭·曦月（游戏日志 logs/game.log）", -1f);
                 if (serverProc == null || !serverProc.isAlive()) {
                     // No auto host: single-player starts offline; players can open 联机大厅 for a room.
                 }
@@ -519,7 +519,7 @@ public final class LauncherMain {
                 watcher.start();
             } catch (Exception e) {
                 setStatus("启动失败：" + e.getMessage(), -1f);
-                JOptionPane.showMessageDialog(this, "无法启动游戏：\n" + e.getMessage() + "\n\n请检查 Java 17 运行时与 InkRealm.jar / lib 是否完整。", "墨境启动器", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "无法启动游戏：\n" + e.getMessage() + "\n\n请检查 Java 17 运行时与 InkRealm.jar / lib 是否完整。", "云昭·曦月启动器", JOptionPane.ERROR_MESSAGE);
             }
         }
 
@@ -640,7 +640,7 @@ public final class LauncherMain {
             }
             syncAutoLoginSetting(rememberLogin);
             showMain();
-            setStatus("欢迎，" + currentUser + " • 登录成功，点击「启动墨境」直接进入山河", -1f);
+            setStatus("欢迎，" + currentUser + " • 登录成功，点击「启动云昭·曦月」直接进入山河", -1f);
             masterUser = ""; masterToken = ""; masterSyncError = "";
             saveMasterSession();
             if (pre != null && pre.ok) {
@@ -680,7 +680,7 @@ public final class LauncherMain {
 
         void switchAccount() {
             if (gameProc != null && gameProc.isAlive()) {
-                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再切换账号。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再切换账号。", "云昭·曦月启动器", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             String prev = currentUser;
@@ -746,7 +746,7 @@ public final class LauncherMain {
         }
 
         void showModelDialog() {
-            final JDialog dlg = new JDialog(this, "墨境 • 人物建模", true);
+            final JDialog dlg = new JDialog(this, "云昭·曦月 • 人物建模", true);
             dlg.setSize(860, 620);
             dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(14, 8), 20, 22, 14, 22);
@@ -1017,7 +1017,7 @@ public final class LauncherMain {
 
         void showServerDialog() {
             if (serverDialog != null && serverDialog.isDisplayable()) { serverDialog.toFront(); refreshServerState(); return; }
-            serverDialog = new JDialog(this, "墨境 • 联机大厅", true);
+            serverDialog = new JDialog(this, "云昭·曦月 • 联机大厅", true);
             serverDialog.setSize(640, 500);
             serverDialog.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 24, 24, 20, 24);
@@ -1074,7 +1074,7 @@ public final class LauncherMain {
                 if (serverProc != null && serverProc.isAlive()) stopServer();
                 else {
                     try { serverPort = Integer.parseInt(portField.getText().trim()); } catch (Exception ex) { serverPort = 25570; }
-                    serverName = nameField.getText().trim().isEmpty() ? "墨境 • 本地房间" : nameField.getText().trim();
+                    serverName = nameField.getText().trim().isEmpty() ? "云昭·曦月 • 本地房间" : nameField.getText().trim();
                     startServer();
                 }
             });
@@ -1216,7 +1216,7 @@ public final class LauncherMain {
         }
 
         void showUpdateDialog(final HotUpdater.Manifest m, final List<HotUpdater.UpdateFile> plan, final Exception error) {
-            final JDialog dlg = new JDialog(this, "墨境 • 热更新", true);
+            final JDialog dlg = new JDialog(this, "云昭·曦月 • 热更新", true);
             dlg.setSize(640, 520); dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 24, 24, 20, 24);
             JLabel title = new JLabel("检 查 更 新");
@@ -1324,7 +1324,7 @@ public final class LauncherMain {
                                 setStatus(done, -1f);
                                 bg.repaint();
                                 if (r.pendingLauncher) {
-                                    int ans = JOptionPane.showConfirmDialog(dlg, "新版本已下载完成，启动器自身已更新。\n是否立即重启启动器使新版本生效？", "墨境 • 热更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
+                                    int ans = JOptionPane.showConfirmDialog(dlg, "新版本已下载完成，启动器自身已更新。\n是否立即重启启动器使新版本生效？", "云昭·曦月 • 热更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
                                     if (ans == JOptionPane.YES_OPTION) { dlg.dispose(); restartWithPendingUpdate(); }
                                 }
                             }
@@ -1405,14 +1405,14 @@ public final class LauncherMain {
                                     setStatus(done + " • 重启启动器后生效", 1f);
                                     int ans = JOptionPane.showConfirmDialog(LauncherFrame.this,
                                             done + "\n\n启动器自身已更新，需要重启启动器才能生效。\n是否现在立即重启启动器？",
-                                            "墨境 • 自动更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
+                                            "云昭·曦月 • 自动更新完成", JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE);
                                     if (ans == JOptionPane.YES_OPTION) restartWithPendingUpdate();
                                     else setStatus(done + " • 关闭并重新打开启动器会自动完成更新", -1f);
                                 } else {
                                     setStatus(done + " • 已即时生效", 1f);
                                     JOptionPane.showMessageDialog(LauncherFrame.this,
                                             done + "\n\n本次更新已完成并即时生效，可直接启动游戏。",
-                                            "墨境 • 自动更新完成", JOptionPane.INFORMATION_MESSAGE);
+                                            "云昭·曦月 • 自动更新完成", JOptionPane.INFORMATION_MESSAGE);
                                 }
                             }
                         });
@@ -1439,11 +1439,11 @@ public final class LauncherMain {
                 return;
             }
             if (gameProc != null && gameProc.isAlive()) {
-                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再重启启动器完成更新。\n新版本已下载，下次打开启动器会自动完成更新。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再重启启动器完成更新。\n新版本已下载，下次打开启动器会自动完成更新。", "云昭·曦月启动器", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             if (!new File(home, "InkLauncher.jar").isFile()) {
-                JOptionPane.showMessageDialog(this, "新版本已下载，当前不是从 InkLauncher.jar 启动，请重新打开启动器完成更新。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(this, "新版本已下载，当前不是从 InkLauncher.jar 启动，请重新打开启动器完成更新。", "云昭·曦月启动器", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             try {
@@ -1491,7 +1491,7 @@ public final class LauncherMain {
                 System.exit(0);
             } catch (Exception e) {
                 setStatus("自动重启失败，请手动重新打开启动器完成更新", -1f);
-                JOptionPane.showMessageDialog(this, "无法自动重启启动器：" + e.getMessage() + "\n\n新版本已下载，请关闭后重新打开启动器完成更新。", "墨境启动器", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(this, "无法自动重启启动器：" + e.getMessage() + "\n\n新版本已下载，请关闭后重新打开启动器完成更新。", "云昭·曦月启动器", JOptionPane.WARNING_MESSAGE);
             }
         }
 
@@ -1616,7 +1616,7 @@ public final class LauncherMain {
         }
 
         void showAccountDialog() {
-            final JDialog dlg = new JDialog(this, "墨境 • 账号管理", true);
+            final JDialog dlg = new JDialog(this, "云昭·曦月 • 账号管理", true);
             dlg.setSize(860, 590);
             dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 20, 24, 16, 24);
@@ -1731,7 +1731,7 @@ public final class LauncherMain {
                 } else if (target.equalsIgnoreCase(currentUser)) {
                     setStatus("当前已登录「" + currentUser + "」", -1f);
                 } else {
-                    if (JOptionPane.showConfirmDialog(LauncherFrame.this, "切换账号会先退出当前账号「" + currentUser + "」。\n是否切换到「" + target + "」？", "墨境 • 切换账号", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                    if (JOptionPane.showConfirmDialog(LauncherFrame.this, "切换账号会先退出当前账号「" + currentUser + "」。\n是否切换到「" + target + "」？", "云昭·曦月 • 切换账号", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
                         switchToAccount(target);
                     }
                 }
@@ -1747,7 +1747,7 @@ public final class LauncherMain {
                 if (i < 0 || i >= accounts.size()) return;
                 LauncherAuth.AccountInfo a = accounts.get(i);
                 if (a.current && gameProc != null && gameProc.isAlive()) {
-                    JOptionPane.showMessageDialog(dlg, "游戏正在运行，请先关闭游戏再注销当前账号。", "墨境 • 账号管理", JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(dlg, "游戏正在运行，请先关闭游戏再注销当前账号。", "云昭·曦月 • 账号管理", JOptionPane.INFORMATION_MESSAGE);
                     return;
                 }
                 promptDeleteAccount(a.name, a.current, dlg, refreshRef[0]);
@@ -1802,7 +1802,7 @@ public final class LauncherMain {
                     }
                 }
                 dlg.dispose();
-                JOptionPane.showMessageDialog(LauncherFrame.this, "「" + name + "」密码已修改成功。" + (rememberLogin ? "\n已重新保存本机自动登录。" : ""), "墨境 • 修改密码", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(LauncherFrame.this, "「" + name + "」密码已修改成功。" + (rememberLogin ? "\n已重新保存本机自动登录。" : ""), "云昭·曦月 • 修改密码", JOptionPane.INFORMATION_MESSAGE);
                 if (after != null) after.run();
             });
             foot.add(save); foot.add(cancel);
@@ -1835,7 +1835,7 @@ public final class LauncherMain {
                 String pass = new String(passF.getPassword());
                 LauncherAuth.Result r = LauncherAuth.deleteAccount(home, name, pass);
                 if (!r.ok) {
-                    JOptionPane.showMessageDialog(dlg, r.message == null ? "注销失败" : r.message, "墨境 • 注销账号", JOptionPane.WARNING_MESSAGE);
+                    JOptionPane.showMessageDialog(dlg, r.message == null ? "注销失败" : r.message, "云昭·曦月 • 注销账号", JOptionPane.WARNING_MESSAGE);
                     return;
                 }
                 dlg.dispose();
@@ -1846,7 +1846,7 @@ public final class LauncherMain {
                     showLogin();
                     if (loginStatus != null) { loginStatus.setForeground(CELADON); loginStatus.setText("账号「" + name + "」已注销，请注册新账号或登录其他账号"); }
                 } else {
-                    JOptionPane.showMessageDialog(LauncherFrame.this, "账号「" + name + "」已注销。", "墨境 • 注销账号", JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(LauncherFrame.this, "账号「" + name + "」已注销。", "云昭·曦月 • 注销账号", JOptionPane.INFORMATION_MESSAGE);
                     if (after != null) after.run();
                 }
             });
@@ -1858,7 +1858,7 @@ public final class LauncherMain {
 
         void switchToAccount(String target) {
             if (gameProc != null && gameProc.isAlive()) {
-                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再切换账号。", "墨境启动器", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(this, "游戏正在运行，请先关闭游戏再切换账号。", "云昭·曦月启动器", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             String prev = currentUser;
@@ -1885,7 +1885,7 @@ public final class LauncherMain {
             List<MasterClient.OnlinePlayer> lastOnline = new ArrayList<MasterClient.OnlinePlayer>();
 
             FriendsDialogController() {
-                dlg = new JDialog(LauncherFrame.this, "墨境 • 好友面板", true);
+                dlg = new JDialog(LauncherFrame.this, "云昭·曦月 • 好友面板", true);
                 dlg.setSize(920, 650);
                 dlg.setLocationRelativeTo(LauncherFrame.this);
                 JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 18, 24, 14, 24);
@@ -2167,7 +2167,7 @@ public final class LauncherMain {
             }
 
             void removeFriendByName(final String name) {
-                if (JOptionPane.showConfirmDialog(dlg, "确定要删除好友「" + name + "」吗？", "墨境 • 删除好友", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+                if (JOptionPane.showConfirmDialog(dlg, "确定要删除好友「" + name + "」吗？", "云昭·曦月 • 删除好友", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
                 final String server = effectiveMasterUrl(); final String token = masterToken;
                 showState("正在删除好友「" + name + "」…", MUTED);
                 Thread t = new Thread(new Runnable() {
@@ -2187,7 +2187,7 @@ public final class LauncherMain {
 
         void showFriendsDialog() {
             if (!loggedIn || currentUser == null || currentUser.trim().isEmpty()) {
-                JOptionPane.showMessageDialog(this, "请先登录后再打开好友面板。", "墨境 • 好友面板", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(this, "请先登录后再打开好友面板。", "云昭·曦月 • 好友面板", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             FriendsDialogController c = new FriendsDialogController();
@@ -2203,7 +2203,7 @@ public final class LauncherMain {
 
         // ------------------------------------------------------------ settings & helpers
         void showSettingsDialog() {
-            final JDialog dlg = new JDialog(this, "墨境 • 启动设置", true);
+            final JDialog dlg = new JDialog(this, "云昭·曦月 • 启动设置", true);
             dlg.setSize(640, 530); dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 12), 24, 24, 20, 24);
             JLabel title = new JLabel("启 动 设 置"); title.setFont(swingFont(true, 34)); title.setForeground(INK);
@@ -2259,7 +2259,7 @@ public final class LauncherMain {
         }
 
         void showGuideDialog() {
-            JDialog dlg = new JDialog(this, "墨境 • 使用说明", true);
+            JDialog dlg = new JDialog(this, "云昭·曦月 • 使用说明", true);
             dlg.setSize(680, 560); dlg.setLocationRelativeTo(this);
             JPanel root = paperPanel(new java.awt.BorderLayout(0, 10), 22, 24, 18, 24);
             JLabel title = new JLabel("使 用 说 明"); title.setFont(swingFont(true, 34)); title.setForeground(INK);
@@ -2267,7 +2267,7 @@ public final class LauncherMain {
             JTextArea ta = new JTextArea(
                     "一、登录与进入游戏\n" +
                     "  登录界面已移到启动器：首次打开先「注册」（2–16 位账号，密码至少 4 位），\n" +
-                    "  登录后点「启动墨境」直接进入主菜单；勾选「下次自动登录」下次打开免密进入。\n" +
+                    "  登录后点「启动云昭·曦月」直接进入主菜单；勾选「下次自动登录」下次打开免密进入。\n" +
                     "  右上角可「切换账号 / 登出」。手机端仍在游戏内登录/注册。\n\n" +
                     "  进入主菜单后：开启新的世界 / 继续游戏 / 联机大厅 / 模组管理 / 设置。\n\n" +
                     "二、联机同游\n" +
@@ -2380,9 +2380,10 @@ public final class LauncherMain {
                 // ---------- brand block
                 g2.setColor(INK);
                 g2.setFont(title(94));
-                g2.drawString("墨 境", 92, 132);
-                // vermilion seal
-                int sx = 344, sy = 70, ss = 54;
+                String brandTxt = "云昭·曦月";
+                g2.drawString(brandTxt, 92, 132);
+                // vermilion seal（随新标题宽度自适应定位）
+                int sx = 92 + g2.getFontMetrics().stringWidth(brandTxt) + 18, sy = 70, ss = 54;
                 g2.setColor(new Color(0xB1, 0x39, 0x2A, 235));
                 g2.fillRoundRect(sx, sy, ss, ss, 8, 8);
                 g2.setColor(new Color(0xFA, 0xF1, 0xE2, 235));
@@ -2424,7 +2425,7 @@ public final class LauncherMain {
                     g2.drawRoundRect(lx, ly, lw - 1, lh - 1, 22, 22);
                     g2.setFont(title(38));
                     g2.setColor(INK);
-                    g2.drawString("登 录 墨 境", lx + 28, ly + 48);
+                    g2.drawString("登 录 云昭·曦月", lx + 28, ly + 48);
                     g2.setFont(body(14));
                     g2.setColor(MUTED);
                     g2.drawString("启动器通行证 • 登录后直接进入山河，无需在游戏内再次登录", lx + 28, ly + 74);

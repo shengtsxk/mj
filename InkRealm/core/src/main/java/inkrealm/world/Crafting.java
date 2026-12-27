@@ -52,7 +52,7 @@ public final class Crafting {
         add("墨铁靴子", Blocks.IRON_BOOTS, 1, Blocks.IRON_INGOT, 3);
         add("精钢齿轮", Blocks.STEEL_GEAR, 1, Blocks.IRON_INGOT, 2, Blocks.COPPER_INGOT, 1);
         add("铜导线 ×2", Blocks.COPPER_WIRE, 2, Blocks.COPPER_INGOT, 1);
-        add("墨境电路板", Blocks.CIRCUIT_BOARD, 1, Blocks.COPPER_WIRE, 2, Blocks.PLANKS, 1);
+        add("云昭电路板", Blocks.CIRCUIT_BOARD, 1, Blocks.COPPER_WIRE, 2, Blocks.PLANKS, 1);
         add("微芯片", Blocks.MICROCHIP, 1, Blocks.COPPER_WIRE, 2, Blocks.INK_CRYSTAL, 1);
         add("闸刀开关", Blocks.BLADE_SWITCH, 1, Blocks.COPPER_INGOT, 2, Blocks.PLANKS, 2);
         add("信号灯", Blocks.SIGNAL_LAMP, 1, Blocks.COPPER_WIRE, 1, Blocks.INK_CRYSTAL, 1);

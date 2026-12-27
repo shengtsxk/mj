@@ -7,7 +7,7 @@ mkdir -p "$OUT"
 cat > "$OUT/一键组网并启动主服务器.bat" <<'BAT'
 @echo off
 chcp 65001 >nul
-title 墨境 · 一键组网并启动主服务器
+title 云昭·曦月 · 一键组网并启动主服务器
 net session >nul 2>&1
 if errorlevel 1 (
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
@@ -38,7 +38,7 @@ netsh advfirewall firewall delete rule name="InkRealm Master 8790" >nul 2>&1
 netsh advfirewall firewall add rule name="InkRealm Master 8790" dir=in action=allow protocol=TCP localport=8790 >nul 2>&1
 netsh advfirewall firewall delete rule name="InkRealm Rooms 25601-25620" >nul 2>&1
 netsh advfirewall firewall add rule name="InkRealm Rooms 25601-25620" dir=in action=allow protocol=TCP localport=25601-25620 >nul 2>&1
-echo [4/4] 正在启动墨境主服务器（D:\mj）...
+echo [4/4] 正在启动云昭·曦月主服务器（D:\mj）...
 if exist "D:\mj\bin\start-master.ps1" (
   powershell -NoProfile -ExecutionPolicy Bypass -File "D:\mj\bin\start-master.ps1"
 ) else if exist "%~dp0..\bin\start-master.ps1" (
@@ -50,7 +50,7 @@ echo.
 if defined TSIP (
   echo ============================================================
   echo  组网成功！本机 Tailscale 组网 IP: %TSIP%
-  echo  手机先安装 Tailscale 并用【同一账号】登录，然后打开墨境：
+  echo  手机先安装 Tailscale 并用【同一账号】登录，然后打开云昭·曦月：
   echo    - 联机大厅会自动探测组网地址、刷新房间并进入上次世界；
   echo    - 或手动在大厅地址填: %TSIP%:8790
   echo ============================================================
@@ -64,7 +64,7 @@ BAT
 cat > "$OUT/仅安装组网组件Tailscale.bat" <<'BAT'
 @echo off
 chcp 65001 >nul
-title 墨境 · 安装并登录 Tailscale 组网
+title 云昭·曦月 · 安装并登录 Tailscale 组网
 net session >nul 2>&1
 if errorlevel 1 (
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
@@ -93,13 +93,13 @@ pause
 BAT
 
 cat > "$OUT/手机端组网说明.txt" <<'TXT'
-墨境 1.9.0 · 手机异地联机组网说明
+云昭·曦月 1.9.0 · 手机异地联机组网说明
 =====================================
 
 一、为什么手机要装一次 Tailscale？
   Android 系统不允许一个普通 APK 在内部安装并登录第三方 VPN 客户端，
   所以「组网」这一步需要在手机上单独装一次 Tailscale 并登录同一账号；
-  装好之后，墨境 1.9.0 会自动识别组网地址、自动刷新房间、自动进上次的世界。
+  装好之后，云昭·曦月 1.9.0 会自动识别组网地址、自动刷新房间、自动进上次的世界。
 
 二、手机步骤（只需做一次）
   1. 安装 Tailscale（任选其一）：
@@ -107,7 +107,7 @@ cat > "$OUT/手机端组网说明.txt" <<'TXT'
      - 或在手机应用商店 / 官网下载：https://tailscale.com/download/android
   2. 打开 Tailscale，登录【与电脑一键组网时相同的账号】（邮箱 / Google / Microsoft 皆可）。
   3. 打开 Tailscale 的开关（状态栏出现 VPN 钥匙图标）。
-  4. 打开墨境 InkRealm 1.9.0 → 主菜单「联机大厅」：
+  4. 打开云昭·曦月 InkRealm 1.9.0 → 主菜单「联机大厅」：
      - 大厅地址会自动尝试你手机的 100.x 组网地址；
      - 连上后自动刷新房间列表，并自动进入上次玩过的世界；
      - 第一次进入某台主服务器会要求输入账号（2–16 位）与密码（≥4 位），用于自动开户。
@@ -122,7 +122,7 @@ cat > "$OUT/手机端组网说明.txt" <<'TXT'
 TXT
 
 cat > "$OUT/README_组网工具.txt" <<'TXT'
-墨境 1.9.0 · 组网工具（异地对战/联机）
+云昭·曦月 1.9.0 · 组网工具（异地对战/联机）
 ==========================================
 
 本目录内容：
@@ -135,7 +135,7 @@ cat > "$OUT/README_组网工具.txt" <<'TXT'
 使用顺序：
   1) 电脑右键「以管理员身份运行」一键组网并启动主服务器.bat，浏览器弹出 Tailscale 登录页时完成登录；
   2) 手机装 Tailscale 并登录【同一账号】；
-  3) 手机打开墨境 1.9.0 → 联机大厅：自动识别组网 IP → 自动刷新房间 → 自动进入上次世界。
+  3) 手机打开云昭·曦月 1.9.0 → 联机大厅：自动识别组网 IP → 自动刷新房间 → 自动进入上次世界。
 TXT
 
 # Ensure CRLF + UTF-8 BOM for .bat files so Chinese displays correctly in cmd.exe

@@ -29,7 +29,7 @@ import inkrealm.ui.StackHolder;
 /**
  * 联机大厅（1.8.0 远程联机版）：
  *  - 左侧「加入山河」：直接填服务器地址（IP:端口）+ 通行证账号密码，连接并启程（会记住上次的地址）。
- *  - 右侧「远程联机大厅」（新增）：填墨境主服务器地址（InkMaster，默认 HTTP 8790），刷新出大厅里
+ *  - 右侧「远程联机大厅」（新增）：填云昭·曦月主服务器地址（InkMaster，默认 HTTP 8790），刷新出大厅里
  *    正在运行的世界列表，点一下目标世界即自动把它的联机地址填进左侧，再点「连接并启程」即可。
  *    手机端与电脑端都能用，同一 Wi-Fi / Tailscale 组网 / 内网穿透 均可。
  */
@@ -322,7 +322,7 @@ public class MultiplayerScreen extends InkScreen {
     private void showRooms(final MasterLobby.Result res) {
         int running = 0;
         for (int i = 0; i < res.rooms.size(); i++) if (res.rooms.get(i).running()) running++;
-        String name = (res.serverName == null || res.serverName.isEmpty()) ? "墨境大厅" : res.serverName;
+        String name = (res.serverName == null || res.serverName.isEmpty()) ? "云昭·曦月大厅" : res.serverName;
         lobbyState.setColor(LOBBY_OK);
         if (res.rooms.isEmpty()) {
             lobbyState.setText("已连接「" + name + "」· 大厅里还没有世界");

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 墨境联机服务器 · 前台启动（适合手动运行 / 容器 / 调试；生产环境推荐 install-systemd.sh）
+# 云昭·曦月联机服务器 · 前台启动（适合手动运行 / 容器 / 调试；生产环境推荐 install-systemd.sh）
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
