@@ -185,6 +185,118 @@ public final class Crafting {
 
     }
 
+    // ===================== 1.10.13 MC 式库存管理 / 武器耐久 / 熟食判定 =====================
+    public static final int HOTBAR_SIZE = 9, INV_SIZE = 36;
+
+    /** MC-style stack limits: tools, weapons, armour and bows do not stack. */
+    public static int maxStack(int id) {
+        if (id == Blocks.AIR) return 0;
+        ItemDef it = Blocks.item(id);
+        if (it != null) {
+            if (it.type == ItemDef.ARMOR || it.type == ItemDef.SHIELD || it.isTool()) return 1;
+            if (it.id == Blocks.BOW) return 1;
+        }
+        return 64;
+    }
+
+    private static java.util.HashSet<String> swordKeys, cookedKeys;
+
+    private static void initMeta() {
+        if (swordKeys != null) return;
+        swordKeys = new java.util.HashSet<String>();
+        java.util.Collections.addAll(swordKeys, "sword_0", "sword_1", "sword_2", "wood_sword", "stone_sword", "iron_sword", "gold_sword", "silver_sword",
+                "diamond_sword", "emerald_sword", "tungsten_sword", "bronze_sword", "dark_iron_sword",
+                "cold_iron_sword", "meteor_sword", "peach_wood_sword");
+        cookedKeys = new java.util.HashSet<String>();
+        java.util.Collections.addAll(cookedKeys, "bread", "cooked_beef", "cooked_pork", "baked_potato", "pumpkin_pie",
+                "cake_item", "golden_apple", "enchanted_apple", "iced_tea", "osmanthus_cake", "qingtuan", "zongzi",
+                "mooncake", "tangyuan", "candied_haw", "longjing_tea", "biluochun", "pu_erh_cake", "rice_wine",
+                "nu'er_hong", "bamboo_rice", "roast_yam", "beggar_chicken", "dongpo_pork", "plain_noodle",
+                "xiaolongbao", "lotus_soup", "tremella_soup");
+    }
+
+    public static boolean isWeapon(int id) {
+        initCoreSafe();
+        initMeta();
+        if (id == Blocks.BOW) return true;
+        ItemDef it = Blocks.item(id);
+        if (it != null && it.type == ItemDef.TOOL_SWORD) return true;
+        BlockDef d = Blocks.def(id);
+        return d != null && d.key != null && swordKeys.contains(d.key);
+    }
+
+    /** 1.10.13: 各材质剑与弓的最大耐久（按 MC 风格阶梯）。 */
+    public static int maxDurability(int id) {
+        initCoreSafe();
+        initMeta();
+        if (id == Blocks.AIR) return 0;
+        if (id == Blocks.BOW) return 384;
+        BlockDef d = Blocks.def(id);
+        String k = d == null || d.key == null ? "" : d.key;
+        if ("sword_0".equals(k) || "wood_sword".equals(k) || "peach_wood_sword".equals(k)) return 80;
+        if ("sword_1".equals(k) || "stone_sword".equals(k)) return 131;
+        if ("sword_2".equals(k)) return 250;
+        if ("bronze_sword".equals(k)) return 360;
+        if ("iron_sword".equals(k)) return 250;
+        if ("dark_iron_sword".equals(k)) return 620;
+        if ("cold_iron_sword".equals(k)) return 800;
+        if ("meteor_sword".equals(k)) return 1020;
+        if ("gold_sword".equals(k)) return 32;
+        if ("silver_sword".equals(k)) return 180;
+        if ("diamond_sword".equals(k)) return 1561;
+        if ("emerald_sword".equals(k)) return 1280;
+        if ("tungsten_sword".equals(k)) return 2031;
+        ItemDef it = Blocks.item(id);
+        if (it != null && it.type == ItemDef.TOOL_SWORD) return 250 + Math.max(0, it.tier) * 180;
+        return 0;
+    }
+
+    private static void initCoreSafe() {
+        if (Blocks.count() == 0) Blocks.initCore();
+    }
+
+    /** 1.10.13: 熟食（可增加饱食度）；生肉、生粮与野果不加饱食度。 */
+    public static boolean isCookedFood(int id) {
+        initCoreSafe();
+        initMeta();
+        BlockDef d = Blocks.def(id);
+        return d != null && d.key != null && cookedKeys.contains(d.key);
+    }
+
+    public static int hungerValue(int id) {
+        if (!isCookedFood(id)) return 0;
+        ItemDef it = Blocks.item(id);
+        int heal = it == null ? 4 : it.foodHeal;
+        return Math.max(2, Math.min(12, Math.round(heal * 0.55f)));
+    }
+
+    /** Clears depleted or air slots so the UI never shows a "0" stack. */
+    public static void normalize(int[] hotbar, int[] counts, int[] dur) {
+        if (hotbar == null || counts == null) return;
+        for (int i = 0; i < hotbar.length; i++) {
+            if (hotbar[i] == Blocks.AIR || counts[i] <= 0) {
+                hotbar[i] = Blocks.AIR; counts[i] = 0;
+                if (dur != null && i < dur.length) dur[i] = 0;
+            }
+        }
+    }
+
+    /** Damages the weapon in {@code slot}; returns true if it broke and was removed. */
+    public static boolean damageWeapon(int[] hotbar, int[] counts, int[] dur, int slot, int amount) {
+        if (hotbar == null || counts == null || dur == null || slot < 0 || slot >= hotbar.length) return false;
+        int id = hotbar[slot];
+        if (!isWeapon(id)) return false;
+        int max = maxDurability(id);
+        if (max <= 0) return false;
+        if (dur[slot] <= 0 || dur[slot] > max) dur[slot] = max;
+        dur[slot] -= Math.max(1, amount);
+        if (dur[slot] <= 0) {
+            hotbar[slot] = Blocks.AIR; counts[slot] = 0; dur[slot] = 0;
+            return true;
+        }
+        return false;
+    }
+
     /** Removes up to {@code amount} of {@code id} from the hotbar; returns the number actually removed. */
     public static int take(int[] hotbar, int[] counts, int id, int amount) {
         int taken = 0;
@@ -193,6 +305,7 @@ public final class Crafting {
             if (hotbar[i] != id || counts[i] <= 0) continue;
             int t = Math.min(amount - taken, counts[i]);
             counts[i] -= t; taken += t;
+            if (counts[i] <= 0) { counts[i] = 0; hotbar[i] = Blocks.AIR; }
         }
         return taken;
     }
@@ -216,6 +329,10 @@ public final class Crafting {
     }
 
     public static boolean craft(Recipe r, int[] hotbar, int[] counts) {
+        return craft(r, hotbar, counts, null);
+    }
+
+    public static boolean craft(Recipe r, int[] hotbar, int[] counts, int[] dur) {
         if (!canCraft(r, hotbar, counts)) return false;
         for (int[] in : r.inputs) {
             int need = in[1];
@@ -223,21 +340,47 @@ public final class Crafting {
                 if (hotbar[i] != in[0] || counts[i] <= 0) continue;
                 int take = Math.min(need, counts[i]);
                 counts[i] -= take; need -= take;
+                if (counts[i] <= 0) {
+                    counts[i] = 0; hotbar[i] = Blocks.AIR;
+                    if (dur != null && i < dur.length) dur[i] = 0;
+                }
             }
         }
-        give(hotbar, counts, r.out, r.outCount);
+        int left = give(hotbar, counts, dur, r.out, r.outCount);
+        normalize(hotbar, counts, dur);
+        if (left > 0) {
+            // Inventory was full: return the excess to the player's slots only (never silently vanish).
+            give(hotbar, counts, dur, r.out, left);
+        }
         return true;
     }
 
     /** Stacks into existing slots first, then empty/depleted slots. Returns the number of leftover items. */
     public static int give(int[] hotbar, int[] counts, int id, int amount) {
+        return give(hotbar, counts, null, id, amount);
+    }
+
+    public static int give(int[] hotbar, int[] counts, int[] dur, int id, int amount) {
+        if (hotbar == null || counts == null || id == Blocks.AIR || amount <= 0) return amount;
+        initCoreSafe();
         int left = amount;
-        for (int i = 0; i < hotbar.length && left > 0; i++) {
-            if (hotbar[i] == id && counts[i] > 0) { counts[i] += left; left = 0; }
+        int max = maxStack(id);
+        if (max > 1) {
+            for (int i = 0; i < hotbar.length && left > 0; i++) {
+                if (hotbar[i] == id && counts[i] > 0 && counts[i] < max) {
+                    int add = Math.min(left, max - counts[i]);
+                    counts[i] += add; left -= add;
+                }
+            }
         }
         for (int i = 0; i < hotbar.length && left > 0; i++) {
-            if (hotbar[i] == Blocks.AIR || counts[i] <= 0) { hotbar[i] = id; counts[i] = left; left = 0; }
+            if (hotbar[i] == Blocks.AIR || counts[i] <= 0) {
+                int add = Math.min(left, max);
+                hotbar[i] = id; counts[i] = add; left -= add;
+                if (dur != null && i < dur.length) dur[i] = isWeapon(id) ? maxDurability(id) : 0;
+            }
         }
+        normalize(hotbar, counts, dur);
         return left;
     }
 }

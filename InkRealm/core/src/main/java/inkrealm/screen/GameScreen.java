@@ -71,6 +71,8 @@ public class GameScreen extends InkScreen {
     private final Vector3 tmpEye = new Vector3(), tmpDir = new Vector3(), tmpBack = new Vector3(), tmpRay = new Vector3();
     private final int[] hotbar;
     private final int[] counts;
+    /** 1.10.13: 36 槽行囊（0-8 快捷栏 + 9-35 背包）中每格武器的剩余耐久。 */
+    private final int[] durability;
     private boolean creative;
     private int selected;
     private final boolean mobile;
@@ -190,6 +192,11 @@ public class GameScreen extends InkScreen {
     private boolean bloodNightPrev = false;
     private float circuitAccum = 0f;
     private float playerHp = 100f;
+    /** 1.10.13 survival vitals: hunger 0..20 (cooked food), stamina 0..100, fall tracking. */
+    private float hunger = 20f, stamina = 100f;
+    private float hungerDrainAcc = 0f, starveTick = 0f, hungerRegenTick = 0f, staminaRegenDelay = 0f, staminaWarnCD = 0f;
+    private boolean prevJumpDown = false;
+    private float lowStaminaMsgCD = 0f;
     private final int[] armor = new int[4];
     // ---- 1.2.0 sky / calendar / weather
     private final inkrealm.world.WorldCalendar.Sample sky = new inkrealm.world.WorldCalendar.Sample();
@@ -200,14 +207,14 @@ public class GameScreen extends InkScreen {
     private static final String[] SLOT_LABELS = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
     private static final String[] TIPS_MOBILE = {
             "① 左下摇杆行走，推满即疾跑；右侧滑动转视角。",
-            "② 轻点屏幕任意方块即可放置；长按任意方块直接摧毁（不再局限准星）。",
-            "③ 右上「包」打开背包/合成，切换到工具再挖矿；自动跳跃已开启，Y 轴反转默认开启。",
+            "② 轻点方块放置、轻点生物攻击（与电脑同一套伤害/横扫/扣血）；长按方块挖掘、长按生物攻击。",
+            "③ 右上「包」打开 27 格背包 + 9 格快捷栏与合成；吃熟食补饱食度、饱食充足缓慢回血，武器有耐久。",
             "④ 点「聊」输入 /help 看完整指令；/gm creative 切创造；房主可 /cheats on。"
     };
     private static final String[] TIPS_DESKTOP = {
             "① WASD 行走 · 空格跳跃 · Shift 潜行/下降 · Ctrl 或 R 疾跑（手机推满摇杆）。",
             "② 左键挖掘/攻击（持剑触发挥墨斩击）· 右键放置方块/使用工作台 · 滚轮或 1-9 选物品。",
-            "③ E 打开背包/合成 · T 或 Enter 聊天/指令 · F5 切换第一/第三人称 · L 光照 · F1 调试。",
+            "③ E 打开 27+9 格背包与合成 · 吃熟食补饱食度 · 剑/弓有耐久 · T/Enter 聊天 · F5 视角 · L 光照。",
             "④ 输入 /help 查看指令集；/cheats on|off 开关作弊（联机仅房主可开），/gm creative 随时切模式。"
     };
     private static boolean sameStr(String a, String b) { return a == b || (a != null && a.equals(b)); }
@@ -222,6 +229,8 @@ public class GameScreen extends InkScreen {
     private int vitalsHpKey = Integer.MIN_VALUE, vitalsArmorKey = Integer.MIN_VALUE;
     private boolean vitalsShieldKey;
     private float vitalsW;
+    private String vitalsHungerCache, vitalsStaminaCache;
+    private int vitalsHungerKey = Integer.MIN_VALUE, vitalsStaminaKey = Integer.MIN_VALUE;
     private String tempLabelCache;
     private int tempLabelBodyKey = Integer.MIN_VALUE;
     private String tempLabelHintKey;
@@ -246,23 +255,32 @@ public class GameScreen extends InkScreen {
         this.multiplayer = net != null;
         this.mobile = PlatformHost.get().isMobile();
         this.mobileGpu = this.mobile;
-        if (st.hotbar == null || st.hotbar.length < 9) st.hotbar = PlayerState.creativeDefault().hotbar;
+        this.hotbar = new int[Crafting.INV_SIZE]; this.counts = new int[Crafting.INV_SIZE]; this.durability = new int[Crafting.INV_SIZE];
+        if (st.hotbar == null || st.hotbar.length < 9) {
+            st.hotbar = PlayerState.creativeDefault().hotbar;
+        }
         if (st.counts == null || st.counts.length < 9) st.counts = new int[9];
-        this.hotbar = new int[9]; this.counts = new int[9];
-        System.arraycopy(st.hotbar, 0, hotbar, 0, 9);
-        System.arraycopy(st.counts, 0, counts, 0, 9);
+        if (st.durability == null || st.durability.length < 9) st.durability = new int[9];
+        System.arraycopy(st.hotbar, 0, hotbar, 0, Math.min(9, st.hotbar.length));
+        System.arraycopy(st.counts, 0, counts, 0, Math.min(9, st.counts.length));
+        System.arraycopy(st.durability, 0, durability, 0, Math.min(9, st.durability.length));
+        // 1.10.13: 旧存档 9 格自动扩容为 36 格 MC 式行囊；第 9..35 格为空背包。
         this.creative = st.creative;
+        Crafting.normalize(hotbar, counts, durability);
+        for (int i = 0; i < Crafting.INV_SIZE; i++) if (Crafting.isWeapon(hotbar[i]) && durability[i] <= 0) durability[i] = Crafting.maxDurability(hotbar[i]);
         this.selected = MathUtils.clamp(st.selected, 0, 8);
         if (st.armor == null || st.armor.length < 4) st.armor = new int[4];
         System.arraycopy(st.armor, 0, armor, 0, 4);
         playerHp = (st.hp > 0f && st.hp <= 100f) ? st.hp : 100f;
+        hunger = (st.hunger >= 0f && st.hunger <= 20f) ? st.hunger : 20f;
+        stamina = (st.stamina >= 0f && st.stamina <= 100f) ? st.stamina : 100f;
         if (multiplayer) creative = !"survival".equals(net.mode);
         cheatsEnabled = !multiplayer;
         if (!mobileGpu) game.settings.rtMode = MathUtils.clamp(meta.rtMode, 0, 2);
         else game.settings.rtMode = 0; // 安卓轻量管线不做屏幕空间光追，避免手机掉帧
         if (!creative && !st.gotStarterSilver) {
             st.gotStarterSilver = true;
-            Crafting.give(hotbar, counts, Blocks.SILVER, 30);
+            Crafting.give(hotbar, counts, durability, Blocks.SILVER, 30);
         }
 
         syncCharacterModel(true);
@@ -655,6 +673,7 @@ public class GameScreen extends InkScreen {
     // ====================================================================== overlays & chat
     private void setOverlay(int o) {
         if (overlay == o && o != 0) return;
+        if (overlay == 4 && o != 4 && activeInventory != null) activeInventory.stashCursor();
         overlay = o;
         boolean showPause = o == 1, showSet = o == 2, showSoc = o == 3, showInv = o == 4, showTrade = o == 5, showSmelt = o == 6;
         closeSignSilently();
@@ -799,15 +818,17 @@ public class GameScreen extends InkScreen {
     }
 
     /** Rebuilds the palette/crafting panel in place (used after each craft so costs refresh immediately). */
+    private InventoryPanel activeInventory;
     private void showInventoryPanel() {
-        InventoryPanel ip = new InventoryPanel(creative, hotbar, counts, new inkrealm.ui.InkUI.IntListener() {
+        InventoryPanel ip = new InventoryPanel(creative, hotbar, counts, durability, new inkrealm.ui.InkUI.IntListener() {
             @Override public void changed(int id) {
                 ItemDef it = Blocks.item(id);
                 if (!creative && it != null && it.isArmor()) { equipArmorFromHotbar(id, it); return; }
                 if (!creative && it != null && it.type == ItemDef.FOOD) { eatFood(it); return; }
                 if (Blocks.isHidden(id) && !creative) return;
                 hotbar[selected] = id;
-                if (creative) counts[selected] = 0;
+                if (creative) { counts[selected] = 0; durability[selected] = 0; }
+                Crafting.normalize(hotbar, counts, durability);
                 blockNameToast = 2.2f;
                 toast("「" + defName(id) + "」已放入第 " + (selected + 1) + " 格");
                 setOverlay(0);
@@ -816,7 +837,7 @@ public class GameScreen extends InkScreen {
             @Override public void changed(int rid) {
                 if (rid < 0 || rid >= Crafting.recipes().size) return;
                 Crafting.Recipe r = Crafting.recipes().get(rid);
-                if (Crafting.craft(r, hotbar, counts)) {
+                if (Crafting.craft(r, hotbar, counts, durability)) {
                     toast("已合成「" + r.name + "」");
                     if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.62f);
                     showInventoryPanel();
@@ -825,40 +846,58 @@ public class GameScreen extends InkScreen {
                 }
             }
         }, new Runnable() { @Override public void run() { setOverlay(0); } });
+        activeInventory = ip;
         inventoryLayer.clearChildren();
         inventoryLayer.add(ip).width(InventoryPanel.PW).height(InventoryPanel.PH);
     }
 
     private void equipArmorFromHotbar(int id, ItemDef it) {
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < Crafting.INV_SIZE; i++) {
             if (hotbar[i] == id && counts[i] > 0) {
                 counts[i]--;
+                if (counts[i] <= 0) { counts[i] = 0; hotbar[i] = Blocks.AIR; durability[i] = 0; }
                 int old = armor[it.armorSlot];
                 armor[it.armorSlot] = id;
-                if (old != 0) Crafting.give(hotbar, counts, old, 1);
-                if (counts[i] <= 0) hotbar[i] = Blocks.AIR;
+                if (old != 0) Crafting.give(hotbar, counts, durability, old, 1);
+                Crafting.normalize(hotbar, counts, durability);
                 toast("已穿戴「" + it.name + "」 · 护甲 +" + armorTotal());
-                showInventoryPanel();
+                if (overlay == 4) showInventoryPanel();
                 return;
             }
         }
     }
 
+    /** 1.10.13: 进食 —— 熟食增加饱食度（并靠饱食缓慢回血），生食只回少量生命。 */
     private void eatFood(ItemDef it) {
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < Crafting.INV_SIZE; i++) {
             if (hotbar[i] == it.id && counts[i] > 0) {
-                if (playerHp >= 99.5f && it.id != Blocks.ICED_TEA) { toast("生命已满，留着" + it.name + "吧"); return; }
+                boolean cooked = Crafting.isCookedFood(it.id);
+                boolean special = it.id == Blocks.ICED_TEA || it.id == Blocks.GOLDEN_APPLE || it.id == Blocks.ENCHANTED_APPLE;
+                if (!special) {
+                    if (cooked && hunger >= 19.9f) { toast("饱食已满，留着「" + it.name + "」吧"); return; }
+                    if (!cooked && playerHp >= 99.5f) { toast("生食不回饱食 · 煮熟后再吃可增加饱食并缓慢回血（当前生命已满）"); return; }
+                }
                 counts[i]--;
-                if (counts[i] <= 0) hotbar[i] = Blocks.AIR;
-                playerHp = Math.min(100f, playerHp + it.foodHeal);
-                if (it.id == Blocks.ICED_TEA) {
-                    bodyWarmth = Math.max(0f, bodyWarmth - 26f);
-                    toast("饮下「冰镇凉茶」 · 暑气顿消，体温下降");
+                if (counts[i] <= 0) { counts[i] = 0; hotbar[i] = Blocks.AIR; durability[i] = 0; }
+                if (cooked) {
+                    int hv = Crafting.hungerValue(it.id);
+                    float before = hunger;
+                    hunger = Math.min(20f, hunger + hv);
+                    if (it.id == Blocks.GOLDEN_APPLE) playerHp = Math.min(100f, playerHp + 8f);
+                    else if (it.id == Blocks.ENCHANTED_APPLE) playerHp = Math.min(100f, playerHp + 20f);
+                    if (it.id == Blocks.ICED_TEA) {
+                        bodyWarmth = Math.max(0f, bodyWarmth - 26f);
+                        toast("饮下「冰镇凉茶」 · 暑气顿消 · 饱食 +" + Math.round(hunger - before));
+                    } else {
+                        toast("食用熟食「" + it.name + "」 · 饱食 +" + Math.round(hunger - before) + "（饱食充足时缓慢回血）");
+                    }
                 } else {
-                    toast("食用「" + it.name + "」 · 生命恢复 " + it.foodHeal);
+                    float heal = Math.min(8f, Math.max(1.5f, it.foodHeal * 0.3f));
+                    playerHp = Math.min(100f, playerHp + heal);
+                    toast("食用生食「" + it.name + "」 · 生命 +" + String.format(java.util.Locale.US, "%.1f", heal) + "（不增加饱食度）");
                 }
                 if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.8f);
-                showInventoryPanel();
+                if (overlay == 4) showInventoryPanel();
                 return;
             }
         }
@@ -1032,7 +1071,7 @@ public class GameScreen extends InkScreen {
                 st.creative = creative;
                 if (!creative) {
                     player.flying = false; touch.flying = false;
-                    if (!st.gotStarterSilver) { st.gotStarterSilver = true; Crafting.give(hotbar, counts, Blocks.SILVER, 30); addSystem("行囊中备有 30 两纹银，可去古城集市交易或招募工人"); }
+                    if (!st.gotStarterSilver) { st.gotStarterSilver = true; Crafting.give(hotbar, counts, durability, Blocks.SILVER, 30); addSystem("行囊中备有 30 两纹银，可去古城集市交易或招募工人"); }
                 }
                 touch.creative = creative;
                 addSystem("游戏模式已切换为：" + (creative ? "创造" : "生存"));
@@ -1088,7 +1127,7 @@ public class GameScreen extends InkScreen {
         if ("/kit".equals(cmd)) {
             int[] ids = {Blocks.DIAMOND_SWORD, Blocks.BATTERY, Blocks.SOLAR_PANEL, Blocks.HAND_CRANK, Blocks.COPPER_WIRE,
                     Blocks.SIGNAL_LAMP, Blocks.THRESHOLD, Blocks.SIGN_LARGE, Blocks.CAMPFIRE};
-            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 64; }
+            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 64; durability[i] = Crafting.isWeapon(ids[i]) ? Crafting.maxDurability(ids[i]) : 0; }
             selected = 0;
             toast("已备好 1.6.0 演示套装（钻石剑/电源/电路/告示牌/篝火）");
             return;
@@ -1096,15 +1135,15 @@ public class GameScreen extends InkScreen {
         if ("/kit17".equals(cmd)) {
             int[] ids = {Blocks.DIAMOND_PICK, Blocks.FURNACE, Blocks.WHEAT_SEED, Blocks.RICE_SEED, Blocks.CORN_SEED,
                     Blocks.POTATO, Blocks.SADDLE, Blocks.ELECTRIC_MOTOR, Blocks.DIAMOND_CHEST};
-            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 16; }
+            for (int i = 0; i < 9; i++) { hotbar[i] = ids[i]; counts[i] = creative ? 0 : 16; durability[i] = Crafting.isWeapon(ids[i]) ? Crafting.maxDurability(ids[i]) : 0; }
             selected = 0;
             toast("已备好 1.7.0 演示套装（钻石镐/熔炉/种子/马铃薯/马鞍/电动马达/钻石胸甲）");
             return;
         }
         if ("/heal".equals(cmd)) {
-            playerHp = 100f;
+            playerHp = 100f; hunger = 20f; stamina = 100f;
             bodyWarmth = 50f; tempState = 0;
-            toast("生命已回满 100 / 100 · 体温已复常");
+            toast("生命已回满 100 / 100 · 饱食与体力已回满 · 体温已复常");
             return;
         }
         if ("/god".equals(cmd)) { godMode = !godMode; addSystem("无敌模式：" + (godMode ? "开启（免疫一切伤害）" : "关闭")); return; }
@@ -1121,7 +1160,7 @@ public class GameScreen extends InkScreen {
             if (id <= 0 || Blocks.def(id) == null) { addSystem("未找到物品「" + key + "」· 可用 key 例如 diamond / iron_pick / torch / oak_planks 或中文名"); return; }
             int n = 16;
             if (p.length >= 3) { try { n = MathUtils.clamp(Integer.parseInt(p[2]), 1, 999); } catch (Exception ignored) {} }
-            int left = Crafting.give(hotbar, counts, id, n);
+            int left = Crafting.give(hotbar, counts, durability, id, n);
             addSystem("已给予「" + defName(id) + "」×" + (n - left) + (left > 0 ? "（快捷栏已满，余 " + left + " 未放入）" : ""));
             return;
         }
@@ -1262,8 +1301,10 @@ public class GameScreen extends InkScreen {
         try {
             st.x = player.pos.x; st.y = player.pos.y; st.z = player.pos.z;
             st.yaw = player.yaw; st.pitch = player.pitch; st.hasPosition = true;
-            st.selected = selected; st.hotbar = hotbar; st.counts = counts; st.creative = creative; st.flying = player.flying;
+            st.selected = selected; st.hotbar = hotbar; st.counts = counts; st.durability = durability;
+            st.creative = creative; st.flying = player.flying;
             st.hp = playerHp; st.armor = armor;
+            st.hunger = hunger; st.stamina = stamina;
             meta.timeOfDay = world.timeOfDay;
             meta.dayCount = world.dayCount;
             meta.rtMode = game.settings.rtMode;
@@ -1427,9 +1468,27 @@ public class GameScreen extends InkScreen {
         }
         if (player.flying) { /* jump = ascend, descend = down */ }
         else if (player.inWater) descend = false;
-
+        // 1.10.13: 体力耗尽无法疾跑；起跳/疾跑消耗体力（两端一致）
+        if (!creative && stamina <= 0.5f) sprint = false;
+        boolean wasOnGround = player.onGround;
+        float preLandVelY = player.vel.y;
+        boolean wasJumpPrev = prevJumpDown;
         if (player.riding != null) updateRiding(delta, fwd, jump, descend, sprint);
         else player.update(world, delta, fwd, strafe, jump, descend, sprint);
+        // 1.10.13: MC 风格坠落伤害 —— 无论安卓/电脑，超过约 3 格下落统一扣血
+        if (!creative && !player.flying && player.riding == null && !wasOnGround && player.onGround
+                && !player.inWater && preLandVelY < -12.5f) {
+            float fallDmg = (-preLandVelY - 12.5f) * 1.1f;
+            if (fallDmg >= 0.5f) {
+                damagePlayer(fallDmg);
+                toast("坠落受伤 · 下落 " + String.format(java.util.Locale.US, "%.1f", fallDmg) + " 点生命");
+            }
+        }
+        if (!creative) {
+            if (sprint && player.onGround && !player.flying && Math.hypot(fwd, strafe) > 0.2f) spendStamina(delta * 5.5f);
+            if (jump && !wasJumpPrev && player.onGround) spendStamina(1.0f);
+        }
+        prevJumpDown = jump;
 
         // splash when entering water
         underwaterCooldown -= delta;
@@ -1472,6 +1531,9 @@ public class GameScreen extends InkScreen {
         if (touchAimActive) {
             hit = rayFromStage(touch.aimX, touch.aimY, reach);
         }
+        // 1.10.13: 消费轻点（放下方块 / 轻点生物攻击），与电脑左键共用同一套伤害、攻速、横扫与耐久逻辑。
+        boolean tapNow = mobile && touch.consumeTapPlace();
+        if (tapNow) touchAimActive = true;
         breakCD -= delta; placeCD -= delta; playerAttackCD -= delta;
         if (hurtFlash > 0f) hurtFlash -= delta;
         handSwing = Math.max(0f, handSwing - delta * 4.4f);
@@ -1485,21 +1547,39 @@ public class GameScreen extends InkScreen {
         if (bowHeld && !rightDown && mobile && !touch.placing) bowCharge = 0f;
 
         boolean wantBreak = leftDown || (mobile && touch.breaking);
-        boolean wantPlace = rightDown || (mobile && (touch.placing || touch.consumeTapPlace()));
+        boolean wantPlace = rightDown || (mobile && (touch.placing || tapNow));
+        if (tapNow) {
+            // 安卓：轻点落在生物身上 -> 近战/射箭（和电脑一致）；落在方块/空地 -> 放置方块。
+            if (mobUnderTouchRay(bowHeld ? 48f : 4.9f) != null) {
+                if (bowHeld) { if (breakCD <= 0f) { shootBow(1f); breakCD = 0.52f; } }
+                else tryAttackMob();
+                wantPlace = false;
+            } else {
+                wantPlace = true;
+            }
+        }
         if (wantBreak) {
             ItemDef wh = Blocks.item(hotbar[selected]);
             boolean sword = wh != null && wh.type == ItemDef.TOOL_SWORD;
             if (bowHeld) {
                 resetMining();
-                if (breakCD <= 0f) { shootBow(1f); breakCD = 0.52f; bowCharge = 0f; }
+                if (breakCD <= 0f) { if (requireStamina(4f)) shootBow(1f); breakCD = 0.52f; bowCharge = 0f; }
             } else if (!tryAttackMob()) {
                 if (sword) {
-                    doWeaponSlash(wh, MathUtils.clamp(wh.damage / 7f, 0.45f, 1.35f));
+                    if (playerAttackCD <= 0f && requireStamina(3f)) {
+                        doWeaponSlash(wh, MathUtils.clamp(wh.damage / 7f, 0.45f, 1.35f));
+                        playerAttackCD = 0.34f;
+                    }
                     breakCD = 0.38f;
-                    playerAttackCD = 0.34f;
                     resetMining();
                 } else if (breakCD <= 0f) {
-                    updateMining(delta);
+                    if (creative || stamina > 0.5f) {
+                        updateMining(delta);
+                        if (!creative && mineProgress > 0f) spendStamina(delta * 1.3f);
+                    } else {
+                        resetMining();
+                        warnLowStamina();
+                    }
                 }
             } else resetMining();
         } else resetMining();
@@ -1509,6 +1589,7 @@ public class GameScreen extends InkScreen {
         updateMobs(delta);
         updateCircuit(delta);
         updateTemperature(delta);
+        updateVitals(delta);
         updateFarming(delta);
         if (slashTimer > 0f) slashTimer = Math.max(0f, slashTimer - delta);
         int[] cityNow = world.generator.cityNear(player.pos.x, player.pos.z, 40f);
@@ -1626,9 +1707,9 @@ public class GameScreen extends InkScreen {
             if (isCropBlock(id)) {
                 int stage = (id - Blocks.WHEAT_0) % 3;
                 int seed = cropSeedFor(id), prod = cropProduceFor(id);
-                Crafting.give(hotbar, counts, seed, 1);
+                Crafting.give(hotbar, counts, durability, seed, 1);
                 if (stage == 2) {
-                    Crafting.give(hotbar, counts, prod, 2);
+                    Crafting.give(hotbar, counts, durability, prod, 2);
                     toast("收获「" + defName(prod) + "」×2 · 留种「" + defName(seed) + "」×1");
                 } else {
                     toast("收起青苗 · 返还「" + defName(seed) + "」×1（成熟后可得粮食与更多种子）");
@@ -1638,7 +1719,7 @@ public class GameScreen extends InkScreen {
                 if (isCropBlock(aboveId)) {
                     world.setBlock(bx, by + 1, bz, Blocks.AIR, false);
                     if (multiplayer && net.connected) net.sendBlock(bx, by + 1, bz, Blocks.AIR);
-                    Crafting.give(hotbar, counts, cropSeedFor(aboveId), 1);
+                    Crafting.give(hotbar, counts, durability, cropSeedFor(aboveId), 1);
                 }
                 addBlockToHotbar(id == Blocks.FARMLAND_MOIST ? Blocks.FARMLAND : id);
             } else if (!canHarvest) {
@@ -1901,7 +1982,10 @@ public class GameScreen extends InkScreen {
             placeCD = 0.3f;
             return;
         }
-        if (!creative) Crafting.take(hotbar, counts, Blocks.ARROW, 1);
+        if (!creative) {
+            if (!requireStamina(4f)) { placeCD = 0.25f; return; }
+            Crafting.take(hotbar, counts, Blocks.ARROW, 1);
+        }
         float dx, dy, dz;
         if (touchAimActive) { dx = tapDirX; dy = tapDirY; dz = tapDirZ; }
         else { player.lookDir(tmpDir); dx = tmpDir.x; dy = tmpDir.y; dz = tmpDir.z; }
@@ -1920,6 +2004,103 @@ public class GameScreen extends InkScreen {
         handSwing = 1f;
         if (Assets.audio != null) Assets.audio.sfx("bow", 0.95f + power * 0.18f, 0.85f);
         placeCD = Math.max(placeCD, 0.34f);
+        if (!creative) damageHeldWeapon("弓弦崩断 · 猎弓已损毁");
+    }
+
+    // ===================== 1.10.13 武器耐久 / 体力 / 饱食 公共逻辑（安卓与电脑共用） =====================
+    private void warnLowStamina() {
+        if (lowStaminaMsgCD > 0f) return;
+        lowStaminaMsgCD = 1.6f;
+        toast("体力耗尽 · 停下歇息片刻（饱食度越高恢复越快）");
+    }
+
+    private boolean requireStamina(float amount) {
+        if (creative) return true;
+        if (stamina < amount) { warnLowStamina(); return false; }
+        spendStamina(amount);
+        return true;
+    }
+
+    private void spendStamina(float amount) {
+        if (creative || amount <= 0f) return;
+        stamina = Math.max(0f, stamina - amount);
+        staminaRegenDelay = 0.9f;
+    }
+
+    /** 消耗当前手持武器 1 点耐久；归零则清空槽位（永远不会留下 0 个的残影）。 */
+    private boolean damageHeldWeapon(String breakMsg) {
+        if (creative) return false;
+        if (!Crafting.isWeapon(hotbar[selected])) return false;
+        String name = defName(hotbar[selected]);
+        boolean broke = Crafting.damageWeapon(hotbar, counts, durability, selected, 1);
+        if (broke) {
+            toast("「" + name + "」耐久耗尽 · " + breakMsg);
+            if (Assets.audio != null) Assets.audio.sfx("break", 0.7f, 0.85f);
+            blockNameToast = 2.0f;
+        }
+        return broke;
+    }
+
+    /** 1.10.13: 安卓触屏点按落点射线检测生物（用当前 tapDir，匹配电脑左键攻击手感）。 */
+    private Mob mobUnderTouchRay(float maxDist) {
+        if (mobs.size == 0 || player.riding != null) return null;
+        float dx = tapDirX, dy = tapDirY, dz = tapDirZ;
+        float dl = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dl < 0.001f) return null;
+        dx /= dl; dy /= dl; dz /= dl;
+        tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
+        Mob target = null; float best = maxDist;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (!m.alive || m.isTown()) continue;
+            float ex = m.x - tmpEye.x, ey = (m.y + m.height() * 0.55f) - tmpEye.y, ez = m.z - tmpEye.z;
+            float along = ex * dx + ey * dy + ez * dz;
+            if (along < 0.25f || along > best) continue;
+            float d2 = ex * ex + ey * ey + ez * ez - along * along;
+            float rad = Math.max(0.95f, m.radius() + 0.42f);
+            if (d2 < rad * rad) { best = along; target = m; }
+        }
+        return target;
+    }
+
+    /** 1.10.13: 饱食度、体力值与缓慢回血、饥饿伤害（不区分平台）。 */
+    private void updateVitals(float delta) {
+        if (delta <= 0f) return;
+        if (lowStaminaMsgCD > 0f) lowStaminaMsgCD -= delta;
+        if (staminaWarnCD > 0f) staminaWarnCD -= delta;
+        if (creative) { hunger = 20f; stamina = 100f; return; }
+        // 饱食度随时间缓慢下降；疾跑时消耗更快（攻击/挖掘在各自动作中额外计入）
+        float drainPerSec = player.sprinting ? 0.030f : (Math.abs(player.vel.x) + Math.abs(player.vel.z) > 0.5f ? 0.018f : 0.012f);
+        hungerDrainAcc += delta * drainPerSec;
+        if (hungerDrainAcc >= 1f) {
+            int sub = (int) hungerDrainAcc; hungerDrainAcc -= sub;
+            hunger = Math.max(0f, hunger - sub);
+        }
+        // 体力恢复：停止消耗 0.9s 后恢复，饱食度高恢复更快
+        if (staminaRegenDelay > 0f) {
+            staminaRegenDelay -= delta;
+        } else {
+            float regen = hunger >= 14f ? 11f : (hunger >= 6f ? 7f : (hunger > 0f ? 4f : 1.5f));
+            stamina = Math.min(100f, stamina + regen * delta);
+        }
+        // 饱食充足（>=16）缓慢回血：每 0.5 秒 +0.25 生命，并缓慢消耗饱食度
+        if (hunger >= 16f && playerHp < 100f && hunger > 0f) {
+            hungerRegenTick += delta;
+            if (hungerRegenTick >= 0.5f) {
+                hungerRegenTick = 0f;
+                playerHp = Math.min(100f, playerHp + 0.25f);
+                hunger = Math.max(0f, hunger - 0.035f);
+            }
+        } else hungerRegenTick = 0f;
+        // 饥饿：饱食度归零后每 4 秒扣 1 点生命（两端一致）
+        if (hunger <= 0f && playerHp > 1f) {
+            starveTick += delta;
+            if (starveTick >= 4f) {
+                starveTick = 0f;
+                damagePlayer(1.0f);
+                if (staminaWarnCD <= 0f) { staminaWarnCD = 12f; toast("饥肠辘辘 · 饱食度归零会持续损耗生命，快吃熟食补充"); }
+            }
+        } else starveTick = 0f;
     }
 
     private void updateArrows(float delta) {
@@ -2060,7 +2241,10 @@ public class GameScreen extends InkScreen {
         }
         if (!world.setBlock(px, py, pz, id, true)) { placeCD = 0.2f; return; }
         if (multiplayer) { if (net.connected) net.sendBlock(px, py, pz, id); }
-        if (!creative) { counts[selected]--; }
+        if (!creative) {
+            counts[selected]--;
+            if (counts[selected] <= 0) { counts[selected] = 0; hotbar[selected] = Blocks.AIR; durability[selected] = 0; }
+        }
         if (isDirectional(id)) world.setFacing(px, py, pz, facingFromYaw());
         if (id == Blocks.THRESHOLD) world.thresholdLevel.put(World.posKey(px, py, pz), 8);
         if (id == Blocks.BATTERY) world.batteryCharge.put(World.posKey(px, py, pz), 320f);
@@ -2082,14 +2266,26 @@ public class GameScreen extends InkScreen {
         for (int i = 0; i < 9; i++) {
             if (hotbar[i] == id && (creative || counts[i] > 0)) { selectSlot(i); toast("已选取「" + defName(id) + "」"); return; }
         }
+        for (int i = 9; i < Crafting.INV_SIZE; i++) {
+            if (hotbar[i] == id && counts[i] > 0) {
+                // swap picked block into selected hotbar slot MC-style
+                int oldId = hotbar[selected], oldCnt = counts[selected], oldDur = durability[selected];
+                hotbar[selected] = id; counts[selected] = 1; durability[selected] = 0;
+                hotbar[i] = oldId; counts[i] = oldCnt; durability[i] = oldDur;
+                selectSlot(selected); blockNameToast = 2.2f;
+                toast("已从背包取出「" + defName(id) + "」到第 " + (selected + 1) + " 格");
+                return;
+            }
+        }
         hotbar[selected] = id;
-        if (creative) counts[selected] = 0;
+        counts[selected] = creative ? 0 : 1;
+        durability[selected] = Crafting.isWeapon(id) ? Crafting.maxDurability(id) : 0;
         blockNameToast = 2.2f;
         toast("「" + defName(id) + "」已放入第 " + (selected + 1) + " 格");
     }
 
     private void addBlockToHotbar(int id) {
-        if (Crafting.give(hotbar, counts, id, 1) > 0) toast("快捷栏已满 · 按 E 整理物品或合成装备");
+        if (Crafting.give(hotbar, counts, durability, id, 1) > 0) toast("行囊已满（36 格）· 按 E 整理物品或合成装备");
         if (Assets.audio != null) Assets.audio.sfx("pickup", 0.92f + (float) Math.random() * 0.2f, 0.58f);
     }
 
@@ -2374,7 +2570,7 @@ public class GameScreen extends InkScreen {
         int pts = 0;
         for (int i = 0; i < 4; i++) { ItemDef it = Blocks.item(armor[i]); if (it != null && it.isArmor()) pts += it.armorPoints; }
         boolean shield = false;
-        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
+        for (int i = 0; i < Crafting.INV_SIZE; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) { shield = true; break; }
         if (shield) pts += 4;
         return pts;
     }
@@ -2396,22 +2592,46 @@ public class GameScreen extends InkScreen {
     }
 
     private void drawVitals(Batch b, float W, float H) {
-        float bw = 440f, bh = 58f, bx = W / 2f - bw / 2f, by = TouchControls.HOTBAR_Y + 68f;
-        InkUI.fillRound(b, 12f, bx, by, bw, bh, col(0.05f, 0.065f, 0.07f, 0.64f), 1f);
-        // --- health row (upper)
+        float bw = 480f, bh = 100f, bx = W / 2f - bw / 2f, by = TouchControls.HOTBAR_Y + 68f;
+        InkUI.fillRound(b, 12f, bx, by, bw, bh, col(0.05f, 0.065f, 0.07f, 0.68f), 1f);
+        float barW = bw - 24f, barX = bx + 12f;
+        // --- health row (top)
         float ratio = MathUtils.clamp(playerHp / 100f, 0f, 1f);
         Color hpCol = ratio > 0.5f ? col(0.66f, 0.82f, 0.62f, 0.95f) : (ratio > 0.25f ? col(0.93f, 0.74f, 0.36f, 0.95f) : col(0.88f, 0.34f, 0.28f, 0.95f));
-        InkUI.fillRound(b, 7f, bx + 6f, by + 32f, (bw - 12f) * ratio, 20f, hpCol, 1f);
+        InkUI.fillRound(b, 6f, barX, by + 77f, barW, 17f, col(0.12f, 0.15f, 0.17f, 0.82f), 1f);
+        if (ratio > 0.002f) InkUI.fillRound(b, 6f, barX, by + 77f, Math.max(4f, barW * ratio), 17f, hpCol, 1f);
         int hpInt = (int) Math.ceil(playerHp), arm = armorTotal();
         boolean shield = false;
-        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) shield = true;
+        for (int i = 0; i < Crafting.INV_SIZE; i++) if (hotbar[i] == Blocks.SHIELD && (creative || counts[i] > 0)) { shield = true; break; }
         if (vitalsCache == null || vitalsHpKey != hpInt || vitalsArmorKey != arm || vitalsShieldKey != shield) {
             vitalsCache = "生命 " + hpInt + " / 100    护甲 " + arm + (shield ? " · 持盾" : "");
-            vitalsW = InkUI.textWidth(Assets.body(15), vitalsCache);
+            vitalsW = InkUI.textWidth(Assets.body(14), vitalsCache);
             vitalsHpKey = hpInt; vitalsArmorKey = arm; vitalsShieldKey = shield;
         }
-        InkUI.drawText(b, Assets.body(15), vitalsCache, bx + bw / 2f, by + 42f, col(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
-        // --- body-temperature row (lower)
+        InkUI.drawText(b, Assets.body(14), vitalsCache, bx + bw / 2f, by + 83f, col(0.98f, 0.97f, 0.92f, 0.97f), 1f, Align.center);
+        // --- hunger row: 饱食度 0..20（熟食补充，充足时缓慢回血）
+        int hq = Math.round(MathUtils.clamp(hunger, 0f, 20f));
+        float hr = MathUtils.clamp(hunger / 20f, 0f, 1f);
+        InkUI.fillRound(b, 5f, barX, by + 57f, barW, 13f, col(0.12f, 0.15f, 0.17f, 0.82f), 1f);
+        if (hr > 0.002f) InkUI.fillRound(b, 5f, barX, by + 57f, Math.max(4f, barW * hr), 13f,
+                hq >= 16 ? col(0.88f, 0.66f, 0.30f, 0.96f) : (hq > 0 ? col(0.80f, 0.52f, 0.26f, 0.94f) : col(0.82f, 0.32f, 0.24f, 0.95f)), 1f);
+        if (vitalsHungerCache == null || vitalsHungerKey != hq) {
+            vitalsHungerCache = "饱食 " + hq + " / 20 · " + (hq >= 16 ? "缓慢回血中" : (hq >= 6 ? "吃熟食补充" : "饥饿 · 快吃熟食"));
+            vitalsHungerKey = hq;
+        }
+        InkUI.drawText(b, Assets.body(12), vitalsHungerCache, bx + bw / 2f, by + 61f, col(0.99f, 0.96f, 0.88f, 0.98f), 1f, Align.center);
+        // --- stamina row: 体力值 0..100
+        int sq = Math.round(MathUtils.clamp(stamina, 0f, 100f));
+        float sr = MathUtils.clamp(stamina / 100f, 0f, 1f);
+        InkUI.fillRound(b, 5f, barX, by + 39f, barW, 12f, col(0.12f, 0.15f, 0.17f, 0.82f), 1f);
+        if (sr > 0.002f) InkUI.fillRound(b, 5f, barX, by + 39f, Math.max(4f, barW * sr), 12f,
+                sq > 35 ? col(0.42f, 0.72f, 0.76f, 0.95f) : col(0.85f, 0.55f, 0.32f, 0.95f), 1f);
+        if (vitalsStaminaCache == null || vitalsStaminaKey != sq) {
+            vitalsStaminaCache = "体力 " + sq + " / 100" + (sq < 15 ? " · 歇息恢复中" : "");
+            vitalsStaminaKey = sq;
+        }
+        InkUI.drawText(b, Assets.body(12), vitalsStaminaCache, bx + bw / 2f, by + 42.5f, col(0.97f, 0.98f, 0.96f, 0.97f), 1f, Align.center);
+        // --- body-temperature row (bottom)
         float tr = MathUtils.clamp(bodyWarmth / 100f, 0f, 1f);
         Color tc;
         if (bodyWarmth < 18f) tc = col(0.44f, 0.66f, 0.96f, 0.96f);
@@ -2419,23 +2639,19 @@ public class GameScreen extends InkScreen {
         else if (bodyWarmth > 82f) tc = col(0.96f, 0.40f, 0.24f, 0.96f);
         else if (bodyWarmth > 66f) tc = col(0.96f, 0.68f, 0.32f, 0.92f);
         else tc = col(0.58f, 0.80f, 0.64f, 0.92f);
-        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, bw - 20f, 12f, col(0.12f, 0.15f, 0.17f, 0.80f), 1f);
-        InkUI.fillRound(b, 5f, bx + 10f, by + 9f, Math.max(4f, (bw - 20f) * tr), 12f, tc, 1f);
-        // markers for comfort zone
+        InkUI.fillRound(b, 5f, barX, by + 21f, barW, 12f, col(0.12f, 0.15f, 0.17f, 0.80f), 1f);
+        if (tr > 0.002f) InkUI.fillRound(b, 5f, barX, by + 21f, Math.max(4f, barW * tr), 12f, tc, 1f);
         b.setColor(0.95f, 0.92f, 0.82f, 0.40f);
-        b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.18f, by + 7f, 1.5f, 16f);
-        b.draw(InkUI.whiteRegion, bx + 10f + (bw - 20f) * 0.82f, by + 7f, 1.5f, 16f);
+        b.draw(InkUI.whiteRegion, barX + barW * 0.18f, by + 19f, 1.5f, 16f);
+        b.draw(InkUI.whiteRegion, barX + barW * 0.82f, by + 19f, 1.5f, 16f);
         b.setColor(1f, 1f, 1f, 1f);
         int bodyKey = Math.round(tempBodyC * 10f);
         if (tempLabelCache == null || tempLabelBodyKey != bodyKey || tempLabelHintKey != weatherHint) {
             tempLabelCache = String.format(java.util.Locale.US, "体温 %.1f°C · %s", bodyKey / 10f, weatherHint);
-            tempLabelW = InkUI.textWidth(Assets.body(13), tempLabelCache);
+            tempLabelW = InkUI.textWidth(Assets.body(12), tempLabelCache);
             tempLabelBodyKey = bodyKey; tempLabelHintKey = weatherHint;
         }
-        String tlabel = tempLabelCache;
-        float tw = tempLabelW;
-        InkUI.fillRound(b, 7f, bx + bw / 2f - tw / 2f - 9f, by + 6.5f, tw + 18f, 16f, col(0.04f, 0.05f, 0.055f, 0.90f), 1f);
-        InkUI.drawText(b, Assets.body(13), tlabel, bx + bw / 2f, by + 15f, col(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
+        InkUI.drawText(b, Assets.body(12), tempLabelCache, bx + bw / 2f, by + 24.5f, col(0.99f, 0.975f, 0.93f, 0.99f), 1f, Align.center);
     }
 
     /** Ink-brush slash arc drawn across the screen while a weapon swing is in flight. */
@@ -2541,7 +2757,9 @@ public class GameScreen extends InkScreen {
     private boolean tryAttackMob() {
         if (mobs.size == 0 || player.riding != null) return false;
         tmpEye.set(player.pos.x, player.pos.y + (player.sneaking ? 1.42f : Player.EYE), player.pos.z);
-        player.lookDir(tmpDir);
+        // 安卓触屏长按/轻点以手指落点方向为准；电脑以准星方向为准 —— 共用后续全部伤害/横扫/耐久逻辑。
+        if (touchAimActive) tmpDir.set(tapDirX, tapDirY, tapDirZ);
+        else player.lookDir(tmpDir);
         ItemDef held = Blocks.item(hotbar[selected]);
         boolean sword = held != null && held.type == ItemDef.TOOL_SWORD;
         Mob target = null; float best = 4.9f;
@@ -2584,6 +2802,7 @@ public class GameScreen extends InkScreen {
         }
         if (target == null && sweptCount == 0) return false;
         if (playerAttackCD > 0f) return true;
+        if (!requireStamina(4f)) return true;
         playerAttackCD = sword ? 0.46f : (held != null && held.type == ItemDef.TOOL_AXE ? 0.68f : 0.48f);
         float dmg = 1.6f;
         if (held != null) {
@@ -2613,6 +2832,7 @@ public class GameScreen extends InkScreen {
         if (hitCount > 1) power = Math.min(1.65f, power * 1.18f);
         doWeaponSlash(held, power);
         if (hitCount > 1) toast("剑势横扫 · 一剑命中 " + hitCount + " 个目标");
+        if (!creative) damageHeldWeapon("剑身寸断 · 已从行囊中消失");
         return true;
     }
 
@@ -2633,19 +2853,19 @@ public class GameScreen extends InkScreen {
         if (!creative) {
             String got;
             int type = target.type;
-            if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
-            else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
-            else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
-            else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, Blocks.CARBON, 2); Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
-            else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
-            else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
-            else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
-            else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); Crafting.give(hotbar, counts, Blocks.WHITE_WOOL, 2); got = "兽皮 ×2 · 兽肉 ×1 · 白羊毛 ×2"; }
-            else if (type == Mob.PIG) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-            else if (type == Mob.DOG) { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
-            else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
-            else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-            else { Crafting.give(hotbar, counts, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
+            if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, durability, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
+            else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
+            else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, durability, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
+            else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.CARBON, 2); Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
+            else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
+            else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
+            else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
+            else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); Crafting.give(hotbar, counts, durability, Blocks.WHITE_WOOL, 2); got = "兽皮 ×2 · 兽肉 ×1 · 白羊毛 ×2"; }
+            else if (type == Mob.PIG) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+            else if (type == Mob.DOG) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
+            else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
+            else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
+            else { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
             if (Assets.audio != null) Assets.audio.sfx("pickup", 1.05f, 0.6f);
             toast("狩猎「" + target.name() + "」 · 获得 " + got);
         } else {
@@ -2676,7 +2896,10 @@ public class GameScreen extends InkScreen {
         if (!creative && counts[selected] <= 0) { toast("这一格已用尽 · 去收获作物或用种子合成补充"); placeCD = 0.25f; return true; }
         if (!world.setBlock(fx, fy + 1, fz, cropBlock, true)) return false;
         if (multiplayer && net.connected) net.sendBlock(fx, fy + 1, fz, cropBlock);
-        if (!creative) counts[selected]--;
+        if (!creative) {
+            counts[selected]--;
+            if (counts[selected] <= 0) { counts[selected] = 0; hotbar[selected] = Blocks.AIR; durability[selected] = 0; }
+        }
         Assets.renderer.particles().spawnPlacePuff(fx, fy + 1, fz, cropBlock);
         if (Assets.audio != null) Assets.audio.sfx("place", 1.22f, 0.5f);
         handSwing = 1f;
@@ -2757,7 +2980,7 @@ public class GameScreen extends InkScreen {
         if (!creative) {
             if (counts[selected] <= 0) { toast("没有马鞍 · 用 4 张兽皮 + 1 块铁锭合成"); return; }
             counts[selected]--;
-            if (counts[selected] <= 0) hotbar[selected] = Blocks.AIR;
+            if (counts[selected] <= 0) { counts[selected] = 0; hotbar[selected] = Blocks.AIR; durability[selected] = 0; }
         }
         player.riding = horse;
         horse.aggro = false; horse.tx = horse.x; horse.tz = horse.z;
@@ -2780,7 +3003,7 @@ public class GameScreen extends InkScreen {
             if (ground < 0) { ox = h.x; oz = h.z; ground = gy - 1; }
             player.pos.set(ox, Math.max(ground + 1f, h.y), oz);
             player.vel.set(0f, 0f, 0f);
-            Crafting.give(hotbar, counts, Blocks.SADDLE, 1);
+            Crafting.give(hotbar, counts, durability, Blocks.SADDLE, 1);
             toast("翻身下马 · 马鞍已收回行囊");
             return;
         }
@@ -2923,7 +3146,7 @@ public class GameScreen extends InkScreen {
         else if (r < 0.88) { id = Blocks.GRAPHITE; n = 1; }
         else if (r < 0.95) { id = Blocks.EMERALD; n = 1; }
         else { id = Blocks.DIAMOND; n = 1; }
-        int left = Crafting.give(hotbar, counts, id, n);
+        int left = Crafting.give(hotbar, counts, durability, id, n);
         int got = n - left;
         if (got > 0) toast("工人携「" + defName(id) + "」×" + got + (left > 0 ? "（快捷栏已满）" : " 归来"));
         else toast("工人满载而归，但快捷栏已满");
@@ -3194,7 +3417,7 @@ public class GameScreen extends InkScreen {
         for (int i = 0; i < armor.length; i++) if (armor[i] == Blocks.FUR_COAT) fur = true;
         if (fur) target += 12f;
         boolean umbrella = false;
-        for (int i = 0; i < 9; i++) if (hotbar[i] == Blocks.BAMBOO_UMBRELLA && (creative || counts[i] > 0)) umbrella = true;
+        for (int i = 0; i < Crafting.INV_SIZE; i++) if (hotbar[i] == Blocks.BAMBOO_UMBRELLA && (creative || counts[i] > 0)) { umbrella = true; break; }
         if (umbrella && target > 54f) target -= 15f;
         target = MathUtils.clamp(target, 0f, 100f);
         bodyWarmth += (target - bodyWarmth) * Math.min(1f, delta * 0.11f);
@@ -3222,7 +3445,7 @@ public class GameScreen extends InkScreen {
                 }
             } else {
                 tempTick = 0f;
-                if (playerHp < 100f && bodyWarmth > 20f && bodyWarmth < 80f) playerHp = Math.min(100f, playerHp + delta * 0.45f);
+                if (playerHp < 100f && bodyWarmth > 20f && bodyWarmth < 80f && hunger > 0f) playerHp = Math.min(100f, playerHp + delta * 0.15f);
             }
         }
     }
@@ -3322,38 +3545,59 @@ public class GameScreen extends InkScreen {
             }
             InkUI.fillRound(b, 10f, sx, sy, slot, slot, col(0.065f, 0.085f, 0.09f, sel ? 0.78f : 0.56f), 1f);
             int id = hotbar[i];
+            // 1.10.13: 生存模式下用完的槽位彻底清空（AIR），绝不绘制 0 个的残影。
+            if (!creative && id != Blocks.AIR && counts[i] <= 0) { hotbar[i] = Blocks.AIR; counts[i] = 0; durability[i] = 0; id = Blocks.AIR; }
             if (id != Blocks.AIR) {
                 BlockDef def = Blocks.def(id);
                 if (def != null) {
-                    boolean has = creative || counts[i] > 0;
-                    b.setColor(1f, 1f, 1f, has ? (sel ? 1f : 0.88f) : 0.32f);
+                    b.setColor(1f, 1f, 1f, sel ? 1f : 0.88f);
                     b.draw(regionFor(def.topTile), sx + slot / 2f - 19f, sy + slot / 2f - 19f, 38f, 38f);
                     b.setColor(1f, 1f, 1f, 1f);
                 }
             }
             InkUI.drawText(b, Assets.body(14), SLOT_LABELS[i], sx + 7f, sy + slot - 11f, col(0.92f, 0.88f, 0.78f, sel ? 0.92f : 0.6f), 1f, Align.left);
             if (!creative && id != Blocks.AIR) {
-                int c = counts[i], shown = c > 0 ? c : 0;
-                if (countLabels[i] == null || countLabelVals[i] != shown) {
-                    countLabelVals[i] = shown;
-                    countLabels[i] = Integer.toString(shown);
+                int c = counts[i];
+                if (c > 1) {
+                    if (countLabels[i] == null || countLabelVals[i] != c) {
+                        countLabelVals[i] = c;
+                        countLabels[i] = Integer.toString(c);
+                    }
+                    InkUI.drawText(b, Assets.body(14), countLabels[i], sx + slot - 7f, sy + 11f, col(0.98f, 0.94f, 0.84f, 0.95f), 1f, Align.right);
                 }
-                InkUI.drawText(b, Assets.body(14), countLabels[i], sx + slot - 7f, sy + 11f, c > 0 ? col(0.98f, 0.94f, 0.84f, 0.95f) : col(0.95f, 0.45f, 0.36f, 0.9f), 1f, Align.right);
+                // 1.10.13: 武器耐久条
+                if (Crafting.isWeapon(id)) {
+                    int max = Crafting.maxDurability(id);
+                    int dv = durability[i] > 0 ? durability[i] : max;
+                    float dr = max <= 0 ? 1f : MathUtils.clamp(dv / (float) max, 0f, 1f);
+                    float bw = slot - 18f, bx = sx + 9f, by = sy + 5f;
+                    b.setColor(0.03f, 0.04f, 0.045f, 0.85f);
+                    b.draw(InkUI.whiteRegion, bx - 1f, by - 1f, bw + 2f, 5f);
+                    b.setColor(dr > 0.5f ? 0.42f : (dr > 0.22f ? 0.92f : 0.90f), dr > 0.5f ? 0.84f : (dr > 0.22f ? 0.72f : 0.28f), dr > 0.5f ? 0.48f : 0.20f, 0.98f);
+                    b.draw(InkUI.whiteRegion, bx, by, Math.max(1f, bw * dr), 3f);
+                    b.setColor(1f, 1f, 1f, 1f);
+                }
             }
         }
         int selId = hotbar[selected];
         float nameAlpha = MathUtils.clamp(blockNameToast / 0.5f, 0f, 1f);
         if (nameAlpha > 0f && selId != Blocks.AIR) {
-            if (blockPillId != selId) {
-                blockPillId = selId;
+            int dk = selId * 131 + (Crafting.isWeapon(selId) ? durability[selected] : 0);
+            if (blockPillId != dk) {
+                blockPillId = dk;
                 BlockDef d = Blocks.def(selId);
-                blockPillText = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
+                String nm = d == null ? "" : d.name + (d.modded ? " · 模组" : "");
+                if (!creative && Crafting.isWeapon(selId)) {
+                    int max = Crafting.maxDurability(selId);
+                    nm += "  耐久 " + (durability[selected] > 0 ? durability[selected] : max) + "/" + max;
+                }
+                blockPillText = nm;
             }
             drawPillAlpha(b, blockPillText, W / 2f, y0 + slot + 34f, col(0.055f, 0.07f, 0.075f, 0.62f), nameAlpha);
         }
         // survival hint for hand when empty
         if (selId == Blocks.AIR) {
-            InkUI.drawText(b, Assets.body(14), "空手 · 按 E 打开方块图鉴", W / 2f, y0 + slot + 22f, col(0.94f, 0.90f, 0.82f, 0.75f), 1f, Align.center);
+            InkUI.drawText(b, Assets.body(14), "空手 · 按 E 打开背包与合成（含 27 格背包）", W / 2f, y0 + slot + 22f, col(0.94f, 0.90f, 0.82f, 0.75f), 1f, Align.center);
         }
     }
 

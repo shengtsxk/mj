@@ -211,4 +211,8 @@ public class DesktopPlatform implements Platform {
     }
 
     @Override public String getHomePath() { return home.getAbsolutePath(); }
+
+    @Override public boolean supportsHotUpdate() { return false; }
+
+    @Override public void restartApp() { /* 桌面端由启动器热更新并在下次启动生效 */ }
 }

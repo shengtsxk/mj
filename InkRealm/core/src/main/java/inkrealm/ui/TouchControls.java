@@ -58,7 +58,7 @@ public class TouchControls extends Actor {
     private static final Color C_BTN_TEXT = new Color(0.98f, 0.95f, 0.88f, 0.94f);
     private static final Color C_HINT_TEXT = new Color(1f, 0.97f, 0.9f, 0.72f);
     private final Color voiceColor = new Color();
-    private static final String HINT_IDLE = "轻点放置 · 长按破坏 · 拖动转视角";
+    private static final String HINT_IDLE = "轻点：放方块 / 攻击生物 · 长按：挖掘 · 拖动转视角";
     private static final String HINT_BREAKING = "正在长按 · 摧毁瞄准的方块…";
     private final Vector2 tmpVec = new Vector2();
 
@@ -205,7 +205,7 @@ public class TouchControls extends Actor {
         if (creative) btn(batch, W - 238, 300, 36, "翔", flying, true);
         // 1.9.0 操作提示（旧的“凿/置”按钮已移除：点击放置、长按破坏）
         String hint = breaking ? HINT_BREAKING : HINT_IDLE;
-        InkUI.drawText(batch, Assets.body(15), hint, W / 2f, HOTBAR_Y + SLOT + 30, C_HINT_TEXT, 1f, Align.center);
+        InkUI.drawText(batch, Assets.body(15), hint, W / 2f, HOTBAR_Y + SLOT + 122, C_HINT_TEXT, 1f, Align.center);
         if (voiceP >= 0) {
             float p = 0.5f + 0.5f * (float) Math.sin(pulse * 7f);
             voiceColor.set(0.95f, 0.50f, 0.38f, 0.7f + 0.3f * p);
