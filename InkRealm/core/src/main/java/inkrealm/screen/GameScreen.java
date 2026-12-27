@@ -32,6 +32,7 @@ import inkrealm.core.save.PlayerState;
 import inkrealm.entity.CharacterModel;
 import inkrealm.core.save.SaveManager;
 import inkrealm.core.save.WorldMeta;
+import inkrealm.entity.ItemDrop;
 import inkrealm.entity.Mob;
 import inkrealm.entity.Player;
 import inkrealm.entity.RemotePlayer;
@@ -55,6 +56,7 @@ import inkrealm.world.Crafting;
 import inkrealm.world.ItemDef;
 import inkrealm.world.RealmGen;
 import inkrealm.world.World;
+import inkrealm.world.WorldGen;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -197,6 +199,17 @@ public class GameScreen extends InkScreen {
     private final Array<Mob> sweepScratch = new Array<Mob>();
     private int nextMobId = 1;
     private float mobSpawnTimer = 2.2f, circuitTimer = 0f, hurtFlash = 0f, playerAttackCD = 0f;
+    // ---- 1.10.19: dropped item entities, pickup feed, drowning oxygen, fish spawn timer & bed respawn point
+    private final Array<ItemDrop> drops = new Array<ItemDrop>();
+    private static final class PickupNotice {
+        int id, count; String text; float life;
+        PickupNotice(int id, int count, String text) { this.id = id; this.count = count; this.text = text; this.life = 3.6f; }
+    }
+    private final Array<PickupNotice> pickupNotices = new Array<PickupNotice>();
+    private float breath = 100f, drownTick = 0f, drownWarnCD = 0f, fishSpawnTimer = 1.6f;
+    private boolean hasBedSpawn = false;
+    private float bedSpawnX = 0f, bedSpawnY = 0f, bedSpawnZ = 0f;
+    private int bedBlockX = 0, bedBlockY = 0, bedBlockZ = 0;
     /** 1.9.3 environmental weather: sky exposure (0 sheltered under roof/cave, 1 open sky) & blood-moon night tracker. */
     private float skyExposure = 1f, skyExposureTarget = 1f;
     private boolean bloodNightPrev = false;
@@ -282,6 +295,9 @@ public class GameScreen extends InkScreen {
         if (st.armor == null || st.armor.length < 4) st.armor = new int[4];
         System.arraycopy(st.armor, 0, armor, 0, 4);
         playerHp = (st.hp > 0f && st.hp <= 100f) ? st.hp : 100f;
+        breath = 100f; drownTick = 0f;
+        hasBedSpawn = st.hasBedSpawn; bedSpawnX = st.bedSpawnX; bedSpawnY = st.bedSpawnY; bedSpawnZ = st.bedSpawnZ;
+        bedBlockX = st.bedBlockX; bedBlockY = st.bedBlockY; bedBlockZ = st.bedBlockZ;
         hunger = (st.hunger >= 0f && st.hunger <= 20f) ? st.hunger : 20f;
         stamina = (st.stamina >= 0f && st.stamina <= 100f) ? st.stamina : 100f;
         if (multiplayer) creative = !"survival".equals(net.mode);
@@ -1077,7 +1093,7 @@ public class GameScreen extends InkScreen {
         if ("/help".equals(cmd) || "/commands".equals(cmd)) {
             addSystem("【基础】/help 指令集 · /spawn 回出生点 · /cheats on|off 作弊开关(仅房主) · /gm creative|survival 切模式(别名 /gamemode)");
             addSystem("【世界】/time 0~1 或 day|noon|night · /weather clear|rain|thunder|snow|fog|auto · /season spring|summer|autumn|winter · /day <数字>");
-            addSystem("【作弊】/give <物品key|名称> [数量] · /tp <x> <y> <z> · /god 无敌 · /fly 飞行 · /heal 回满 · /mob <生物> [距离] · /city 去古城 · /kit /kit17");
+            addSystem("【作弊】/give <物品key|名称> [数量] · /tp <x> <y> <z> · /god 无敌 · /fly 飞行 · /heal 回满 · /mob <生物> [距离]（含 carp/crucian/koi 三种鱼） · /city 去古城 · /kit /kit17");
             addSystem("【社交】/w 名字 消息 私信 · /r 消息 回复私信 · /friend 名字 加好友 · 联机时作弊开关仅房主可用，可随时切换游戏模式");
             addSystem("键盘：WASD移动 · Shift潜行 · Ctrl/R疾跑 · 空格跳 · E背包 · 左键挖/攻 · 右键放/用 · T聊天 · F5视角 · L光照 · F1调试 · Esc菜单");
             return;
@@ -1169,6 +1185,9 @@ public class GameScreen extends InkScreen {
             else if (kind.equals("villager")) type = Mob.VILLAGER;
             else if (kind.equals("merchant")) type = Mob.MERCHANT;
             else if (kind.equals("worker")) type = Mob.WORKER;
+            else if (kind.equals("carp") || kind.equals("鲤鱼")) type = Mob.CARP;
+            else if (kind.equals("crucian") || kind.equals("鲫鱼")) type = Mob.CRUCIAN;
+            else if (kind.equals("koi") || kind.equals("锦鲤")) type = Mob.KOI;
             else if (kind.startsWith("b")) type = Mob.BOAR;
             else if (kind.startsWith("w")) type = Mob.WOLF;
             else type = Mob.DEER;
@@ -1181,7 +1200,14 @@ public class GameScreen extends InkScreen {
             int gy = (int) Math.floor(player.pos.y + 1.5f), ground = -1;
             for (int yy = gy; yy >= gy - 8; yy--) { if (Blocks.isSolid(world.getBlock(bx, yy, bz))) { ground = yy; break; } }
             if (ground < 0) ground = (int) Math.floor(player.pos.y);
-            Mob m = new Mob(type, bx + 0.5f, ground + 1f, bz + 0.5f);
+            float spawnY = ground + 1f;
+            if (type == Mob.CARP || type == Mob.CRUCIAN || type == Mob.KOI) {
+                int y0 = (int) Math.floor(player.pos.y + 8f);
+                for (int yy = y0; yy >= (int) Math.floor(player.pos.y - 8f); yy--) {
+                    if (world.getBlock(bx, yy, bz) == Blocks.WATER && world.getBlock(bx, yy - 1, bz) == Blocks.WATER) { spawnY = yy - 0.80f; break; }
+                }
+            }
+            Mob m = new Mob(type, bx + 0.5f, spawnY, bz + 0.5f);
             m.id = nextMobId++;
             m.tx = m.x; m.tz = m.z; m.wanderTimer = 6f;
             mobs.add(m);
@@ -1214,7 +1240,7 @@ public class GameScreen extends InkScreen {
             return;
         }
         if ("/heal".equals(cmd)) {
-            playerHp = 100f; hunger = 20f; stamina = 100f;
+            playerHp = 100f; hunger = 20f; stamina = 100f; breath = 100f; drownTick = 0f;
             bodyWarmth = 50f; tempState = 0;
             toast("生命已回满 100 / 100 · 饱食与体力已回满 · 体温已复常");
             return;
@@ -1689,9 +1715,11 @@ public class GameScreen extends InkScreen {
         prevRightDown = rightDown;
         updateArrows(delta);
         updateMobs(delta);
+        updateDrops(delta);
         updateCircuit(delta);
         updateTemperature(delta);
         updateVitals(delta);
+        updateDrowning(delta);
         updateFarming(delta);
         // ---------- 1.10.14 近水环境音：靠近湖河/入水时淡入，离开后淡出
         waterScanTimer -= delta;
@@ -1828,13 +1856,14 @@ public class GameScreen extends InkScreen {
         if (Assets.audio != null) Assets.audio.sfx("break", 0.9f + (float) Math.random() * 0.25f, 0.72f);
         handSwing = 1f;
         if (!creative) {
+            float dx = bx + 0.5f, dy = by + 0.45f, dz = bz + 0.5f;
             if (isCropBlock(id)) {
                 int stage = (id - Blocks.WHEAT_0) % 3;
                 int seed = cropSeedFor(id), prod = cropProduceFor(id);
-                Crafting.give(hotbar, counts, durability, seed, 1);
+                spawnDrop(seed, 1, dx, dy, dz);
                 if (stage == 2) {
-                    Crafting.give(hotbar, counts, durability, prod, 2);
-                    toast("收获「" + defName(prod) + "」×2 · 留种「" + defName(seed) + "」×1");
+                    spawnDrop(prod, 2, dx, dy, dz);
+                    toast("收获「" + defName(prod) + "」×2 · 留种「" + defName(seed) + "」×1 · 掉落物已落地");
                 } else {
                     toast("收起青苗 · 返还「" + defName(seed) + "」×1（成熟后可得粮食与更多种子）");
                 }
@@ -1843,15 +1872,15 @@ public class GameScreen extends InkScreen {
                 if (isCropBlock(aboveId)) {
                     world.setBlock(bx, by + 1, bz, Blocks.AIR, false);
                     if (multiplayer && net.connected) net.sendBlock(bx, by + 1, bz, Blocks.AIR);
-                    Crafting.give(hotbar, counts, durability, cropSeedFor(aboveId), 1);
+                    spawnDrop(cropSeedFor(aboveId), 1, dx, by + 1.45f, dz);
                 }
-                addBlockToHotbar(id == Blocks.FARMLAND_MOIST ? Blocks.FARMLAND : id);
+                spawnDrop(id == Blocks.FARMLAND_MOIST ? Blocks.FARMLAND : id, 1, dx, dy, dz);
             } else if (!canHarvest) {
                 toast("工具等级不足 · 「" + defName(id) + "」碎裂却没有掉落（需要 " + Blocks.toolTierName(needTier) + " 或更高级的镐）");
             } else {
                 int drop = ore ? oreDrop(id) : id;
-                addBlockToHotbar(drop);
-                if (ore) toast("采得「" + defName(drop) + "」×1" + (isSmeltableOre(drop) ? " · 可放入熔炉冶炼成锭" : ""));
+                spawnDrop(drop, 1, dx, dy, dz);
+                if (ore) toast("采得「" + defName(drop) + "」×1 · 掉落物落地（靠近自动拾取）" + (isSmeltableOre(drop) ? " · 可冶炼成锭" : ""));
             }
         }
         breakCD = 0.10f;
@@ -2399,6 +2428,8 @@ public class GameScreen extends InkScreen {
             st.portalReturnSet = true;
         }
         mobs.clear(); arrowShots.clear(); arrowDraw.clear(); spawnedBossTypes.clear();
+        drops.clear(); pickupNotices.clear();
+        breath = 100f; drownTick = 0f;
         player.vel.set(0f, 0f, 0f);
         player.flying = false;
         if (touch != null) touch.flying = false;
@@ -2427,6 +2458,8 @@ public class GameScreen extends InkScreen {
             tx = sp[0] + 0.5f; ty = sp[1] + 1.2f; tz = sp[2] + 0.5f;
         }
         mobs.clear(); arrowShots.clear(); arrowDraw.clear(); spawnedBossTypes.clear();
+        drops.clear(); pickupNotices.clear();
+        breath = 100f; drownTick = 0f;
         player.vel.set(0f, 0f, 0f);
         player.flying = false;
         if (touch != null) touch.flying = false;
@@ -2511,16 +2544,29 @@ public class GameScreen extends InkScreen {
         }
         if (targetId == Blocks.BED) {
             boolean night = world.timeOfDay < 0.22f || world.timeOfDay > 0.80f;
-            if (night) {
-                world.timeOfDay = 0.27f;
-                if (!multiplayer) toast("和衣而卧 · 一觉到天明（1.9.0 床铺）");
-                else toast("床铺只能在单机世界里歇息到天明");
-                handSwing = 1f;
-                placeCD = 0.4f;
+            boolean storm = sky.thunder > 0.5f;
+            if (!night && !storm) {
+                toast("天色尚早 · 等到夜晚或雷雨天，右键床铺即可安睡到天明并设置重生点");
+                placeCD = 0.3f;
                 return;
             }
-            toast("天色尚早 · 夜里右键床铺可一觉睡到天明");
-            placeCD = 0.3f;
+            if (multiplayer) {
+                toast("多人联机中暂不支持睡觉跳过夜晚（单机可睡到天明并设重生点）");
+                placeCD = 0.3f;
+                return;
+            }
+            world.timeOfDay = 0.27f;
+            bedSpawnX = hit.x + 0.5f; bedSpawnY = hit.y + 1.05f; bedSpawnZ = hit.z + 0.5f;
+            bedBlockX = hit.x; bedBlockY = hit.y; bedBlockZ = hit.z;
+            hasBedSpawn = true;
+            st.hasBedSpawn = true; st.bedSpawnX = bedSpawnX; st.bedSpawnY = bedSpawnY; st.bedSpawnZ = bedSpawnZ;
+            st.bedBlockX = bedBlockX; st.bedBlockY = bedBlockY; st.bedBlockZ = bedBlockZ;
+            playerHp = Math.min(100f, playerHp + 25f);
+            breath = 100f; drownTick = 0f;
+            handSwing = 1f;
+            placeCD = 0.4f;
+            toast("安然入梦 · 一觉到天明，重生点已设在床边，生命恢复 25");
+            if (Assets.audio != null) Assets.audio.sfx("update", 0.80f, 0.72f);
             return;
         }
         if (interactMachineBlock(hit.x, hit.y, hit.z, targetId)) { placeCD = 0.25f; return; }
@@ -2892,6 +2938,7 @@ public class GameScreen extends InkScreen {
         opt.cinematic = false;
         opt.remotes = (multiplayer && renderRemotes.size > 0) ? renderRemotes : null;
         opt.mobs = mobs.size > 0 ? mobs : null;
+        opt.drops = drops.size > 0 ? drops : null;
         opt.timeSeconds = elapsed;
         opt.deltaSeconds = delta;
         Assets.renderer.render(world, cam, opt);
@@ -2905,6 +2952,11 @@ public class GameScreen extends InkScreen {
 
         if (player.headInWater) {
             b.setColor(0.14f, 0.32f, 0.34f, 0.34f);
+            b.draw(InkUI.whiteRegion, 0, 0, W, H);
+            b.setColor(1f, 1f, 1f, 1f);
+        }
+        if (overlay == 0 && breath <= 0f && player.headInWater) {
+            b.setColor(0.10f, 0.20f, 0.36f, 0.24f);
             b.draw(InkUI.whiteRegion, 0, 0, W, H);
             b.setColor(1f, 1f, 1f, 1f);
         }
@@ -2929,7 +2981,9 @@ public class GameScreen extends InkScreen {
         if (overlay == 0 && !chatOpen) drawSlashHud(b, W, H);
         if (overlay == 0) drawHotbar(b, W, H, delta);
         if (overlay == 0 && !creative) drawVitals(b, W, H);
+        if (overlay == 0 && !creative) drawOxygenHud(b, W, H);
         if (overlay == 0 && !chatOpen) drawMobHealth(b, W, H);
+        if (overlay == 0 && !chatOpen) drawDropsHud(b, W, H);
         if (overlay == 0 && showLight) drawLightHud(b, W, H);
         if (overlay == 0 && !chatOpen && !showDebug) drawLookInfo(b, W, H);
         if (overlay == 0 && game.settings.showFps) drawFpsBadge(b, W, H);
@@ -2963,13 +3017,189 @@ public class GameScreen extends InkScreen {
         hurtFlash = 0.6f;
         if (Assets.audio != null) Assets.audio.sfx("break", 0.55f, 0.5f);
         if (playerHp <= 0f) {
-            int[] sp = world.generator.findSpawn();
-            player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, bestSpawnYaw(sp), -7f);
-            player.vel.set(0f, 0f, 0f);
-            playerHp = 100f;
-            hurtFlash = 0.9f;
-            toast("墨魂重聚 · 你在出生点醒来，行囊仍在");
+            if (hasBedSpawn && world.getBlock(bedBlockX, bedBlockY, bedBlockZ) != Blocks.BED) {
+                hasBedSpawn = false; st.hasBedSpawn = false;
+            }
+            if (hasBedSpawn) {
+                player.teleport(bedSpawnX, bedSpawnY, bedSpawnZ, player.yaw, -7f);
+                player.vel.set(0f, 0f, 0f);
+                playerHp = 100f; breath = 100f; drownTick = 0f;
+                hurtFlash = 0.9f;
+                toast("墨魂重聚 · 你在床边重生点醒来，行囊仍在");
+            } else {
+                int[] sp = world.generator.findSpawn();
+                player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, bestSpawnYaw(sp), -7f);
+                player.vel.set(0f, 0f, 0f);
+                playerHp = 100f; breath = 100f; drownTick = 0f;
+                hurtFlash = 0.9f;
+                toast("墨魂重聚 · 你在出生点醒来，行囊仍在");
+            }
         }
+    }
+
+    // ====================================================================== 1.10.19 drowning, fish, item drops & pickup UI
+    private void updateDrowning(float delta) {
+        if (creative || godMode) { breath = 100f; drownTick = 0f; return; }
+        if (player.headInWater) {
+            breath = Math.max(0f, breath - delta * 10f);
+            if (breath <= 0f) {
+                drownTick += delta;
+                if (drownTick >= 1f) { drownTick -= 1f; damagePlayer(2f); }
+                if (drownWarnCD <= 0f) { drownWarnCD = 4f; toast("氧气耗尽 · 正在溺水！快浮出水面换气"); }
+            } else drownTick = 0f;
+        } else {
+            breath = Math.min(100f, breath + delta * 35f);
+            drownTick = 0f;
+        }
+        if (drownWarnCD > 0f) drownWarnCD -= delta;
+    }
+
+    private void drawOxygenHud(Batch b, float W, float H) {
+        if (!player.headInWater && breath >= 99.5f) return;
+        float bw = 320f, bh = 48f, bx = W / 2f - bw / 2f, by = H / 2f + 116f;
+        InkUI.fillRound(b, 12f, bx, by, bw, bh, col(0.05f, 0.065f, 0.08f, 0.66f), 1f);
+        float r = MathUtils.clamp(breath / 100f, 0f, 1f);
+        InkUI.fillRound(b, 5f, bx + 12f, by + 10f, bw - 24f, 12f, col(0.12f, 0.15f, 0.18f, 0.85f), 1f);
+        if (r > 0.003f) InkUI.fillRound(b, 5f, bx + 12f, by + 10f, Math.max(4f, (bw - 24f) * r), 12f,
+                breath < 30f ? col(0.90f, 0.36f, 0.28f, 0.96f) : col(0.42f, 0.78f, 0.92f, 0.95f), 1f);
+        String s = player.headInWater
+                ? (breath <= 0f ? "溺水！快浮出水面换气 · 每秒 -2 血" : String.format(java.util.Locale.US, "氧气 %.1f 秒（头部入水）", breath * 0.1f))
+                : String.format(java.util.Locale.US, "露出水面 · 回气 %.0f%%", breath);
+        InkUI.drawText(b, Assets.body(14), s, bx + bw / 2f, by + 32f, breath <= 0f ? col(1f, 0.72f, 0.62f, 0.98f) : col(0.92f, 0.97f, 1f, 0.96f), 1f, Align.center);
+    }
+
+    private void spawnDrop(int id, int count, float x, float y, float z) {
+        if (id == Blocks.AIR || count <= 0) return;
+        for (int i = 0; i < drops.size; i++) {
+            ItemDrop d = drops.get(i);
+            if (d.alive && d.id == id && d.age < 8f && Math.abs(d.x - x) < 1.6f && Math.abs(d.y - y) < 1.6f && Math.abs(d.z - z) < 1.6f) {
+                d.count += count; d.pickupDelay = Math.max(d.pickupDelay, 0.25f); return;
+            }
+        }
+        double a = Math.random() * Math.PI * 2.0;
+        float sp = 0.9f + (float) Math.random() * 1.3f;
+        drops.add(new ItemDrop(id, count, x, y, z, (float) Math.cos(a) * sp, 2.6f + (float) Math.random() * 1.3f, (float) Math.sin(a) * sp));
+        while (drops.size > 160) drops.removeIndex(0);
+    }
+
+    private void addPickupNotice(int id, int got) {
+        if (got <= 0) return;
+        if (pickupNotices.size > 0) {
+            PickupNotice top = pickupNotices.get(0);
+            if (top.id == id && top.life > 2.4f) {
+                top.count += got;
+                top.text = "拾取「" + defName(id) + "」×" + top.count;
+                top.life = 3.6f;
+                return;
+            }
+        }
+        pickupNotices.insert(0, new PickupNotice(id, got, "拾取「" + defName(id) + "」×" + got));
+        while (pickupNotices.size > 5) pickupNotices.pop();
+    }
+
+    private void updateDrops(float delta) {
+        for (int i = pickupNotices.size - 1; i >= 0; i--) {
+            PickupNotice n = pickupNotices.get(i);
+            n.life -= delta;
+            if (n.life <= 0f) pickupNotices.removeIndex(i);
+        }
+        if (drops.size == 0) return;
+        float dt = Math.min(0.05f, delta);
+        float px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+        for (int i = drops.size - 1; i >= 0; i--) {
+            ItemDrop d = drops.get(i);
+            d.age += dt;
+            if (d.pickupDelay > 0f) d.pickupDelay -= dt;
+            int bx = (int) Math.floor(d.x), bz = (int) Math.floor(d.z);
+            boolean liquid = Blocks.isLiquid(world.getBlock(bx, (int) Math.floor(d.y + 0.12f), bz));
+            if (liquid) {
+                d.vy += 7.5f * dt;
+                if (d.vy > 1.1f) d.vy = 1.1f;
+                float fr = Math.max(0f, 1f - dt * 4.0f);
+                d.vx *= fr; d.vz *= fr;
+            } else {
+                d.vy -= 17f * dt;
+                float fr = Math.max(0f, 1f - dt * 6f);
+                d.vx *= fr; d.vz *= fr;
+                if (Math.abs(d.vx) < 0.01f) d.vx = 0f;
+                if (Math.abs(d.vz) < 0.01f) d.vz = 0f;
+            }
+            int feetY = (int) Math.floor(d.y + 0.18f);
+            float nx = d.x + d.vx * dt;
+            if (!Blocks.isSolid(world.getBlock((int) Math.floor(nx), feetY, bz))) d.x = nx; else d.vx = 0f;
+            float nz = d.z + d.vz * dt;
+            if (!Blocks.isSolid(world.getBlock((int) Math.floor(d.x), feetY, (int) Math.floor(nz)))) d.z = nz; else d.vz = 0f;
+            float ny = d.y + d.vy * dt;
+            int nb = (int) Math.floor(ny + 0.02f);
+            if (Blocks.isSolid(world.getBlock((int) Math.floor(d.x), nb, (int) Math.floor(d.z)))) {
+                if (d.vy < 0f) { d.y = nb + 1.01f; d.vy = 0f; } else d.vy = 0f;
+            } else if (d.vy < 0f) {
+                int below = (int) Math.floor(d.y + 0.02f);
+                if (Blocks.isSolid(world.getBlock((int) Math.floor(d.x), below, (int) Math.floor(d.z))) && ny < below + 1.01f) { d.y = below + 1.01f; d.vy = 0f; }
+                else d.y = ny;
+            } else d.y = ny;
+            if (d.y < Chunk.MIN_Y - 4f) d.alive = false;
+            // magnetize & collect
+            float dx = px - d.x, dy = (py + 0.85f) - (d.y + 0.2f), dz = pz - d.z;
+            float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d.pickupDelay <= 0f && dist < 3.4f && dist > 0.001f) {
+                float pull = Math.min(1f, dt * (8.5f - Math.min(4f, dist)));
+                d.x += dx * pull; d.y += dy * pull; d.z += dz * pull;
+                d.vx = 0f; d.vy = 0f; d.vz = 0f;
+                dx = px - d.x; dy = (py + 0.85f) - (d.y + 0.2f); dz = pz - d.z;
+                dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            }
+            if (d.pickupDelay <= 0f && dist < 0.95f) {
+                int left = Crafting.give(hotbar, counts, durability, d.id, d.count);
+                int got = d.count - left;
+                if (got > 0) {
+                    d.count = left;
+                    addPickupNotice(d.id, got);
+                    if (Assets.audio != null) Assets.audio.sfx("pickup", 1.0f + (float) Math.random() * 0.16f, 0.62f);
+                    if (left <= 0) d.alive = false; else d.pickupDelay = 0.6f;
+                }
+            }
+            if (d.alive && d.age > 0.2f) {
+                for (int j = i - 1; j >= 0; j--) {
+                    ItemDrop o = drops.get(j);
+                    if (!o.alive || o.id != d.id) continue;
+                    if (Math.abs(o.x - d.x) < 1.0f && Math.abs(o.y - d.y) < 1.0f && Math.abs(o.z - d.z) < 1.0f) {
+                        o.count += d.count; d.alive = false; break;
+                    }
+                }
+            }
+            if (!d.alive) drops.removeIndex(i);
+        }
+    }
+
+    private void drawDropsHud(Batch b, float W, float H) {
+        float y = H - 86f;
+        for (int i = 0; i < pickupNotices.size; i++) {
+            PickupNotice n = pickupNotices.get(i);
+            float a = MathUtils.clamp(n.life / 0.5f, 0f, 1f);
+            float tw = InkUI.textWidth(Assets.body(16), n.text);
+            float pw = tw + 46f, x = 18f;
+            InkUI.fillRound(b, 12f, x, y - 16f, pw, 32f, col(0.05f, 0.065f, 0.07f, 0.68f * a), a);
+            InkUI.fillRound(b, 4f, x + 10f, y - 5f, 10f, 10f, col(0.85f, 0.74f, 0.46f, 0.95f * a), a);
+            InkUI.drawText(b, Assets.body(16), n.text, x + 26f, y, col(0.98f, 0.95f, 0.88f, a), a, Align.left);
+            y -= 38f;
+        }
+        if (overlay != 0 || chatOpen || drops.size == 0) return;
+        ItemDrop near = null; float best = 4.6f;
+        for (int i = 0; i < drops.size; i++) {
+            ItemDrop d = drops.get(i);
+            if (!d.alive) continue;
+            float dx = d.x - player.pos.x, dy = d.y - (player.pos.y + 0.9f), dz = d.z - player.pos.z;
+            float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist < best) { best = dist; near = d; }
+        }
+        if (near == null) return;
+        String s = "附近掉落物 · " + defName(near.id) + " ×" + near.count
+                + String.format(java.util.Locale.US, " · %.1f 格 · 靠近自动拾取", best);
+        float tw = InkUI.textWidth(Assets.body(15), s);
+        float cx = W / 2f, cy = H / 2f + 76f;
+        InkUI.fillRound(b, 14f, cx - tw / 2f - 20f, cy - 15f, tw + 40f, 30f, col(0.05f, 0.065f, 0.07f, 0.58f), 1f);
+        InkUI.drawText(b, Assets.body(15), s, cx, cy, col(0.98f, 0.94f, 0.84f, 0.96f), 1f, Align.center);
     }
 
     private void drawVitals(Batch b, float W, float H) {
@@ -3227,38 +3457,43 @@ public class GameScreen extends InkScreen {
         if (Assets.audio != null) Assets.audio.sfx("break", 0.62f, 0.85f);
     }
 
-    /** Handles kill rewards, MC-style mob drops (sheep wool etc.) and death toast for one mob. */
+    /** Handles kill rewards, MC-style item drops on the ground & death toast for one mob. */
     private void onMobSlain(Mob target) {
         if (target == null || !target.alive) return;
         target.alive = false;
         if (!creative) {
             String got;
             int type = target.type;
-            if (type == Mob.GHOST) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 1); got = "魂晶 ×1"; }
-            else if (type == Mob.BLACK_WARDEN || type == Mob.WHITE_WARDEN) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 2); got = "魂晶 ×2"; }
-            else if (type == Mob.BULL_HEAD || type == Mob.HORSE_FACE) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 2); if (Math.random() < 0.4) Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "魂晶 ×2 · 兽皮(偶得)"; }
-            else if (type == Mob.YAMA) { Crafting.give(hotbar, counts, durability, Blocks.YAMA_SEAL, 1); Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 4); got = "阎罗令 ×1 · 魂晶 ×4"; }
-            else if (type == Mob.HEAVEN_SOLDIER) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 1); got = "仙魄 ×1"; }
-            else if (type == Mob.HEAVEN_GENERAL) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 2); got = "仙魄 ×2"; }
-            else if (type == Mob.IMMORTAL) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 1); got = "仙魄 ×1"; }
-            else if (type == Mob.JADE_EMPEROR) { Crafting.give(hotbar, counts, durability, Blocks.JADE_EDICT, 1); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 5); got = "玉帝法旨 ×1 · 仙魄 ×5"; }
-            else if (type == Mob.TAISHANG_LAOJUN) { Crafting.give(hotbar, counts, durability, Blocks.NINE_TURN_PILL, 2); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 4); got = "九转金丹 ×2 · 仙魄 ×4"; }
-            else if (type == Mob.YUANSHI_TIANZUN) { Crafting.give(hotbar, counts, durability, Blocks.HUNYUAN_ORB, 1); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 6); got = "混元珠 ×1 · 仙魄 ×6"; }
-            else if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, durability, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
-            else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
-            else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, durability, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
-            else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.CARBON, 2); Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
-            else if (type == Mob.WOLF) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 1); got = "墨晶 ×1"; }
-            else if (type == Mob.BOAR) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "兽肉 ×2 · 兽皮 ×1"; }
-            else if (type == Mob.HORSE || type == Mob.COW) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽皮 ×2 · 兽肉 ×2"; }
-            else if (type == Mob.SHEEP) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); Crafting.give(hotbar, counts, durability, Blocks.WHITE_WOOL, 2); got = "兽皮 ×2 · 兽肉 ×1 · 白羊毛 ×2"; }
-            else if (type == Mob.PIG) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-            else if (type == Mob.DOG) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "兽皮 ×1"; }
-            else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); got = "兽肉 ×1"; }
-            else if (type == Mob.GOOSE) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "兽肉 ×2"; }
-            else { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 1); got = "兽皮 ×1 · 兽肉 ×1"; }
-            if (Assets.audio != null) Assets.audio.sfx("pickup", 1.05f, 0.6f);
-            toast("狩猎「" + target.name() + "」 · 获得 " + got);
+            float lx = target.x, ly = target.y + 0.45f, lz = target.z;
+            if (type == Mob.GHOST) { spawnDrop(Blocks.SOUL_ORB, 1, lx, ly, lz); got = "魂晶 ×1"; }
+            else if (type == Mob.BLACK_WARDEN || type == Mob.WHITE_WARDEN) { spawnDrop(Blocks.SOUL_ORB, 2, lx, ly, lz); got = "魂晶 ×2"; }
+            else if (type == Mob.BULL_HEAD || type == Mob.HORSE_FACE) { spawnDrop(Blocks.SOUL_ORB, 2, lx, ly, lz); if (Math.random() < 0.4) spawnDrop(Blocks.BEAST_HIDE, 1, lx, ly, lz); got = "魂晶 ×2 · 兽皮(偶得)"; }
+            else if (type == Mob.YAMA) { spawnDrop(Blocks.YAMA_SEAL, 1, lx, ly, lz); spawnDrop(Blocks.SOUL_ORB, 4, lx, ly, lz); got = "阎罗令 ×1 · 魂晶 ×4"; }
+            else if (type == Mob.HEAVEN_SOLDIER) { spawnDrop(Blocks.IMMORTAL_ESSENCE, 1, lx, ly, lz); got = "仙魄 ×1"; }
+            else if (type == Mob.HEAVEN_GENERAL) { spawnDrop(Blocks.IMMORTAL_ESSENCE, 2, lx, ly, lz); got = "仙魄 ×2"; }
+            else if (type == Mob.IMMORTAL) { spawnDrop(Blocks.IMMORTAL_ESSENCE, 1, lx, ly, lz); got = "仙魄 ×1"; }
+            else if (type == Mob.JADE_EMPEROR) { spawnDrop(Blocks.JADE_EDICT, 1, lx, ly, lz); spawnDrop(Blocks.IMMORTAL_ESSENCE, 5, lx, ly, lz); got = "玉帝法旨 ×1 · 仙魄 ×5"; }
+            else if (type == Mob.TAISHANG_LAOJUN) { spawnDrop(Blocks.NINE_TURN_PILL, 2, lx, ly, lz); spawnDrop(Blocks.IMMORTAL_ESSENCE, 4, lx, ly, lz); got = "九转金丹 ×2 · 仙魄 ×4"; }
+            else if (type == Mob.YUANSHI_TIANZUN) { spawnDrop(Blocks.HUNYUAN_ORB, 1, lx, ly, lz); spawnDrop(Blocks.IMMORTAL_ESSENCE, 6, lx, ly, lz); got = "混元珠 ×1 · 仙魄 ×6"; }
+            else if (type == Mob.INK_GHOUL) { spawnDrop(Blocks.INK_CRYSTAL, 2, lx, ly, lz); spawnDrop(Blocks.COAL, 1, lx, ly, lz); got = "墨晶 ×2 · 煤炭 ×1"; }
+            else if (type == Mob.BONE_FIEND) { spawnDrop(Blocks.BEAST_HIDE, 2, lx, ly, lz); spawnDrop(Blocks.CARBON, 1, lx, ly, lz); got = "兽皮 ×2 · 碳 ×1"; }
+            else if (type == Mob.STONE_APE) { spawnDrop(Blocks.SILVER_ORE, 1, lx, ly, lz); spawnDrop(Blocks.BEAST_MEAT, 2, lx, ly, lz); got = "银矿 ×1 · 兽肉 ×2"; }
+            else if (type == Mob.CRIMSON_FIEND) { spawnDrop(Blocks.CARBON, 2, lx, ly, lz); spawnDrop(Blocks.INK_CRYSTAL, 1, lx, ly, lz); got = "碳 ×2 · 墨晶 ×1"; }
+            else if (type == Mob.WOLF) { spawnDrop(Blocks.INK_CRYSTAL, 1, lx, ly, lz); got = "墨晶 ×1"; }
+            else if (type == Mob.BOAR) { spawnDrop(Blocks.BEAST_MEAT, 2, lx, ly, lz); spawnDrop(Blocks.BEAST_HIDE, 1, lx, ly, lz); got = "兽肉 ×2 · 兽皮 ×1"; }
+            else if (type == Mob.HORSE || type == Mob.COW) { spawnDrop(Blocks.BEAST_HIDE, 2, lx, ly, lz); spawnDrop(Blocks.BEAST_MEAT, 2, lx, ly, lz); got = "兽皮 ×2 · 兽肉 ×2"; }
+            else if (type == Mob.SHEEP) { spawnDrop(Blocks.BEAST_HIDE, 2, lx, ly, lz); spawnDrop(Blocks.BEAST_MEAT, 1, lx, ly, lz); spawnDrop(Blocks.WHITE_WOOL, 2, lx, ly, lz); got = "兽皮 ×2 · 兽肉 ×1 · 白羊毛 ×2"; }
+            else if (type == Mob.PIG) { spawnDrop(Blocks.BEAST_MEAT, 2, lx, ly, lz); got = "兽肉 ×2"; }
+            else if (type == Mob.DOG) { spawnDrop(Blocks.BEAST_HIDE, 1, lx, ly, lz); got = "兽皮 ×1"; }
+            else if (type == Mob.CHICKEN || type == Mob.DUCK || type == Mob.SWALLOW) { spawnDrop(Blocks.BEAST_MEAT, 1, lx, ly, lz); got = "兽肉 ×1"; }
+            else if (type == Mob.GOOSE) { spawnDrop(Blocks.BEAST_MEAT, 2, lx, ly, lz); got = "兽肉 ×2"; }
+            else if (type == Mob.CARP || type == Mob.CRUCIAN || type == Mob.KOI) {
+                int fn = 1 + (Math.random() < 0.35 ? 1 : 0);
+                spawnDrop(Blocks.RAW_FISH, fn, lx, ly, lz);
+                got = "生鱼 ×" + fn + "（可烤成烤鱼）";
+            }
+            else { spawnDrop(Blocks.BEAST_HIDE, 1, lx, ly, lz); spawnDrop(Blocks.BEAST_MEAT, 1, lx, ly, lz); got = "兽皮 ×1 · 兽肉 ×1"; }
+            toast("狩猎「" + target.name() + "」 · 掉落 " + got + " · 靠近自动拾取");
         } else {
             toast("「" + target.name() + "」化作一缕墨烟");
         }
@@ -3486,15 +3721,79 @@ public class GameScreen extends InkScreen {
         mobs.add(m);
     }
 
+    /** 1.10.19: count living land creatures (everything except fish) so fish get their own separate cap. */
+    private int countNonAquatic() {
+        int n = 0;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (m.alive && !m.isAquatic()) n++;
+        }
+        return n;
+    }
+
+    private int countAquatic() {
+        int n = 0;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (m.alive && m.isAquatic()) n++;
+        }
+        return n;
+    }
+
+    /** 1.10.19: spawn fish strictly inside 2-deep water columns — never on land. */
+    private boolean spawnFishAt(int bx, int bz) {
+        int th = world.generator.heightAt(bx, bz);
+        int topStart = Math.min(Chunk.MAX_Y - 3, Math.max(th + 8, Math.max(WorldGen.SEA_LEVEL + 1, (int) Math.floor(player.pos.y) + 8)));
+        int stopY = Math.max(Chunk.MIN_Y + 3, Math.min(th, WorldGen.SEA_LEVEL) + 1);
+        for (int y = topStart; y >= stopY; y--) {
+            int b = world.getBlock(bx, y, bz);
+            if (b != Blocks.WATER) continue;
+            // first WATER cell scanned from the top = water surface of this column
+            int up = world.getBlock(bx, y + 1, bz);
+            if (up != Blocks.AIR && up != Blocks.WATER) return false;
+            if (Blocks.isSolid(up)) return false;
+            if (world.getBlock(bx, y - 1, bz) != Blocks.WATER) return false; // need at least 2 water blocks for a fish
+            double r = Math.random();
+            int type = r < 0.50 ? Mob.CARP : (r < 0.82 ? Mob.CRUCIAN : Mob.KOI);
+            Mob m = new Mob(type, bx + 0.5f, y - 0.80f, bz + 0.5f);
+            m.id = nextMobId++;
+            m.yaw = (float) (Math.random() * 360.0);
+            m.wanderTimer = 1.2f + (float) Math.random() * 2.6f;
+            m.tx = m.x; m.tz = m.z;
+            mobs.add(m);
+            return true;
+        }
+        return false;
+    }
+
+    private void maybeSpawnFish(float delta) {
+        fishSpawnTimer -= delta;
+        if (fishSpawnTimer > 0f) return;
+        int fishCount = countAquatic();
+        final int fishCap = 12;
+        if (fishCount >= fishCap) { fishSpawnTimer = 1.8f; return; }
+        fishSpawnTimer = 2.0f + (float) Math.random() * 2.8f;
+        int spawned = 0;
+        for (int attempt = 0; attempt < 7 && fishCount + spawned < fishCap; attempt++) {
+            float ang = (float) (Math.random() * Math.PI * 2.0);
+            float dist = 5f + (float) Math.random() * 16f;
+            int bx = (int) Math.floor(player.pos.x + Math.cos(ang) * dist);
+            int bz = (int) Math.floor(player.pos.z + Math.sin(ang) * dist);
+            if (spawnFishAt(bx, bz)) spawned++;
+        }
+    }
+
     private void maybeSpawnMob(float delta) {
         int playerDim = currentDimension();
         if (playerDim != RealmGen.DIM_OVERWORLD) { spawnRealmMob(delta, playerDim); return; }
+        maybeSpawnFish(delta);
         boolean nightNow = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
         // 1.9.3 七月十五血月之夜：刷怪频率 ×3（间隔 /3、上限 ×3、敌对妖物概率 ×3）
         boolean bloodNight = sky.bloodMoon && nightNow;
         int mobCap = bloodNight ? 42 : 14;
+        int landCount = countNonAquatic();
         mobSpawnTimer -= delta;
-        if (mobSpawnTimer > 0f || mobs.size >= mobCap) return;
+        if (mobSpawnTimer > 0f || landCount >= mobCap) return;
         mobSpawnTimer = (2.9f + (float) Math.random() * 3.6f) / (bloodNight ? 3f : 1f);
         float ang = (float) (Math.random() * Math.PI * 2.0);
         float dist = 12f + (float) Math.random() * 12f;
@@ -3502,10 +3801,13 @@ public class GameScreen extends InkScreen {
         int bz = (int) Math.floor(player.pos.z + Math.sin(ang) * dist);
         int h = world.generator.heightAt(bx, bz);
         if (h <= Chunk.MIN_Y + 4 || h >= Chunk.MAX_Y - 12) return;
+        // 1.10.19 陆生生物只在干燥陆地刷新：海平面以下、水面、水柱内一律不刷
+        if (h < WorldGen.SEA_LEVEL) return;
         int surf = world.getBlock(bx, h, bz);
-        if (surf == Blocks.AIR || Blocks.isLiquid(surf)) return;
+        if (surf == Blocks.AIR || Blocks.isLiquid(surf) || !Blocks.isSolid(surf)) return;
         int above = world.getBlock(bx, h + 1, bz);
-        if (above != Blocks.AIR && !Blocks.isLiquid(above)) return;
+        if (above != Blocks.AIR && (Blocks.isLiquid(above) || Blocks.isSolid(above))) return;
+        if (Blocks.isLiquid(world.getBlock(bx, h + 2, bz))) return;
         boolean night = nightNow;
         int[] city = world.generator.cityNear(player.pos.x, player.pos.z, 62f);
         double r = Math.random();
@@ -3597,7 +3899,7 @@ public class GameScreen extends InkScreen {
             breedTimer = 3.0f;
             boolean dayNow = world.timeOfDay > 0.22f && world.timeOfDay < 0.80f;
             int[] cityB = world.generator.cityNear(px, pz, 62f);
-            if (cityB != null && dayNow && mobs.size < 20) {
+            if (cityB != null && dayNow && countNonAquatic() < 20) {
                 int adults = 0; Mob a = null, b = null;
                 for (int i = 0; i < mobs.size; i++) {
                     Mob m = mobs.get(i);
@@ -3636,8 +3938,14 @@ public class GameScreen extends InkScreen {
             float dxp = px - m.x, dzp = pz - m.z, dyp = py - m.y;
             float dist = (float) Math.sqrt(dxp * dxp + dzp * dzp + dyp * dyp);
             boolean realmMob = m.isUnderworldMob() || m.isHeavenMob();
-            float despawnDist = m.hired ? 110f : (m.isBoss() ? 260f : (realmMob ? 110f : 70f));
+            float despawnDist = m.isAquatic() ? 44f : (m.hired ? 110f : (m.isBoss() ? 260f : (realmMob ? 110f : 70f)));
             if (dist > despawnDist || m.y < Chunk.MIN_Y - 2f) { mobs.removeIndex(i); continue; }
+            // ---- 1.10.19 fish: three-axis swimming confined to water; suffocates when beached on land
+            if (m.isAquatic()) {
+                updateFish(m, delta);
+                if (m.hp <= 0f && m.alive) { onMobSlain(m); mobs.removeIndex(i); }
+                continue;
+            }
             boolean mobInRealm = RealmGen.dimensionAt((int) Math.floor(m.x), (int) Math.floor(m.z)) != RealmGen.DIM_OVERWORLD;
             m.wanderTimer -= delta;
 
@@ -3905,10 +4213,86 @@ public class GameScreen extends InkScreen {
         }
     }
 
+    /** 1.10.19 鱼类 AI：只在水中三轴游动、贴水层起伏；被冲上岸则扑腾并在约 2.4 秒后窒息而亡。 */
+    private void updateFish(Mob m, float delta) {
+        float cy = m.y + 0.35f;
+        int cx = (int) Math.floor(m.x), cz = (int) Math.floor(m.z), ccy = (int) Math.floor(cy);
+        boolean inWater = world.getBlock(cx, ccy, cz) == Blocks.WATER
+                || world.getBlock(cx, (int) Math.floor(m.y + 0.60f), cz) == Blocks.WATER;
+        if (!inWater) {
+            m.airTime += delta;
+            m.yVel -= 16f * delta;
+            float ny = m.y + m.yVel * delta;
+            int gy = (int) Math.floor(ny + 0.05f);
+            if (m.yVel < 0f && Blocks.isSolid(world.getBlock(cx, gy, cz))) {
+                ny = gy + 1.02f; m.yVel = 0f;
+                if (m.airTime > 0.6f && Math.random() < delta * 3.0f) m.yVel = 2.8f + (float) Math.random() * 1.2f;
+            }
+            m.y = ny;
+            m.yaw += delta * 140f;
+            m.walkPhase += delta * 10f;
+            if (m.airTime > 2.4f) m.hp -= delta * 4.5f;
+            return;
+        }
+        m.airTime = 0f;
+        int bottom = ccy, top = ccy;
+        while (bottom > Chunk.MIN_Y + 2 && world.getBlock(cx, bottom - 1, cz) == Blocks.WATER) bottom--;
+        while (top < Chunk.MAX_Y - 2 && world.getBlock(cx, top + 1, cz) == Blocks.WATER) top++;
+        // gentle vertical bobbing confined inside the local water column
+        float midCenter = (bottom + top + 1) * 0.5f;
+        float amp = Math.min(0.65f, Math.max(0f, (top - bottom) * 0.22f));
+        float wantCenter = midCenter + (float) Math.sin(m.walkPhase * 0.7f + m.id) * amp;
+        if (wantCenter > top + 0.72f) wantCenter = top + 0.72f;
+        if (wantCenter < bottom + 0.42f) wantCenter = bottom + 0.42f;
+        float ny = m.y + (wantCenter - 0.35f - m.y) * Math.min(1f, delta * 1.6f);
+        if (world.getBlock(cx, (int) Math.floor(ny + 0.35f), cz) == Blocks.WATER) m.y = ny;
+        // wander targets constrained to water cells
+        m.wanderTimer -= delta;
+        float cx0 = m.x, cz0 = m.z;
+        if (m.wanderTimer <= 0f || (float) Math.hypot(m.tx - cx0, m.tz - cz0) < 0.5f) {
+            m.wanderTimer = 1.8f + (float) Math.random() * 2.8f;
+            float a = (float) (Math.random() * Math.PI * 2.0), d = 1.4f + (float) Math.random() * 3.6f;
+            float ntx = m.x + (float) Math.cos(a) * d, ntz = m.z + (float) Math.sin(a) * d;
+            int tbx = (int) Math.floor(ntx), tbz = (int) Math.floor(ntz);
+            int ty = (int) Math.floor(m.y + 0.35f);
+            if (world.getBlock(tbx, ty, tbz) == Blocks.WATER) { m.tx = ntx; m.tz = ntz; }
+            else {
+                m.tx = m.x - (float) Math.cos(a) * 1.6f;
+                m.tz = m.z - (float) Math.sin(a) * 1.6f;
+            }
+        }
+        float dx = m.tx - m.x, dz = m.tz - m.z, tl = (float) Math.hypot(dx, dz);
+        if (tl > 0.15f) {
+            float sp = m.speed() * 0.72f;
+            float vx = dx / tl * sp, vz = dz / tl * sp;
+            float nx = m.x + vx * delta, nz = m.z + vz * delta;
+            int fy = (int) Math.floor(m.y + 0.35f);
+            if (world.getBlock((int) Math.floor(nx), fy, (int) Math.floor(nz)) == Blocks.WATER) {
+                m.x = nx; m.z = nz;
+                m.yaw = turnTowardYaw(m.yaw, (float) Math.toDegrees(Math.atan2(-vx, -vz)), delta * 260f);
+                m.walkPhase += delta * sp * 2.2f;
+            } else {
+                m.tx = m.x; m.tz = m.z;
+                m.wanderTimer = 0.4f + (float) Math.random() * 0.8f;
+            }
+        } else {
+            m.walkPhase += delta * 0.9f;
+        }
+    }
+
     private void moveMob(Mob m, float vx, float vz, float dt) {
         float nx = m.x + vx * dt, nz = m.z + vz * dt;
         int fx = (int) Math.floor(nx), fz = (int) Math.floor(nz);
         int wallY = (int) Math.floor(m.y + 0.55f);
+        // 1.10.19 陆生生物不进入水中：发现落脚点/胸口是水就折返另选方向
+        if (!m.isAquatic()) {
+            int feetY = (int) Math.floor(m.y + 0.2f);
+            if (Blocks.isLiquid(world.getBlock(fx, feetY, fz)) || Blocks.isLiquid(world.getBlock(fx, feetY + 1, fz))) {
+                m.tx = m.x; m.tz = m.z;
+                m.wanderTimer = 0.5f + (float) Math.random() * 1.2f;
+                return;
+            }
+        }
         int wall = world.getBlock(fx, wallY, fz);
         if (Blocks.isSolid(wall)) {
             // try stepping up one block; otherwise stay and pick a new direction
@@ -4291,7 +4675,7 @@ public class GameScreen extends InkScreen {
                 "显卡光追 " + (opt.gpuRt > 0 ? "开(高步数)" : "关") + "  超分 " + inkrealm.core.GpuCaps.strategyName(opt.upscaler) + "  帧生成 " + (opt.frameGen ? "开" : "关") + "  抗锯齿 " + inkrealm.core.GameSettings.AA_NAMES[MathUtils.clamp(opt.aaMode, 0, 2)],
                 "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")",
                 "模组 " + inkrealm.core.mods.ModLoader.MODS.size + " 个 (启用 " + inkrealm.core.mods.ModLoader.enabledCount() + ")  远程旅人 " + remotes.size() + (multiplayer ? "  " + net.host + ":" + net.port : ""),
-                "生物 " + mobs.size + " 只  生命 " + (int) playerHp + "/100  护甲 " + armorTotal() + "  电路 通电" + world.circuitPoweredCount + " 节点/亮灯" + world.circuitLitLamps
+                "生物 " + mobs.size + " 只（陆 " + countNonAquatic() + " · 鱼 " + countAquatic() + "）  掉落物 " + drops.size + "  生命 " + (int) playerHp + "/100  护甲 " + armorTotal() + "  电路 通电" + world.circuitPoweredCount + " 节点/亮灯" + world.circuitLitLamps
         };
         float y = H - 62f, maxW = 0f;
         for (String l : lines) maxW = Math.max(maxW, InkUI.textWidth(Assets.body(14), l));

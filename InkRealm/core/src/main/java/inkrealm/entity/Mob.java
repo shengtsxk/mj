@@ -12,8 +12,10 @@ public class Mob {
             INK_GHOUL = 15, BONE_FIEND = 16, STONE_APE = 17, CRIMSON_FIEND = 18,
             GHOST = 19, BLACK_WARDEN = 20, WHITE_WARDEN = 21, BULL_HEAD = 22, HORSE_FACE = 23, YAMA = 24,
             HEAVEN_SOLDIER = 25, HEAVEN_GENERAL = 26, IMMORTAL = 27,
-            JADE_EMPEROR = 28, TAISHANG_LAOJUN = 29, YUANSHI_TIANZUN = 30;
-    public static final int TYPE_COUNT = 31;
+            JADE_EMPEROR = 28, TAISHANG_LAOJUN = 29, YUANSHI_TIANZUN = 30,
+            // 1.10.19 水生鱼群（只生成在水体中，与陆地生物分池计数）
+            CARP = 31, CRUCIAN = 32, KOI = 33;
+    public static final int TYPE_COUNT = 34;
     public static final int MONSTER_FIRST = INK_GHOUL, MONSTER_LAST = YUANSHI_TIANZUN;
 
     public int type;
@@ -44,6 +46,9 @@ public class Mob {
     public float strafePhase = 0f;
     public float grazeTimer = 0f;
     public float alertTimer = 0f;
+    /** 1.10.19: fish out-of-water timer (suffocates on land) and vertical swim target. */
+    public float airTime = 0f;
+    public float swimTimer = 0f;
     /** 1.9.6 HUD cache: label text/width only rebuilt when hp/maxHp/aggro/baby state changes (no per-frame Garbage). */
     public String hudLabel;
     public int hudLabelHp = Integer.MIN_VALUE, hudLabelMax = Integer.MIN_VALUE;
@@ -93,6 +98,9 @@ public class Mob {
             case JADE_EMPEROR: return 2600f;
             case TAISHANG_LAOJUN: return 2200f;
             case YUANSHI_TIANZUN: return 2800f;
+            case CARP: return 8f;
+            case CRUCIAN: return 6f;
+            case KOI: return 10f;
             default: return 20f;
         }
     }
@@ -130,6 +138,9 @@ public class Mob {
             case JADE_EMPEROR: return "玉皇大帝";
             case TAISHANG_LAOJUN: return "太上老君";
             case YUANSHI_TIANZUN: return "元始天尊";
+            case CARP: return "鲤鱼";
+            case CRUCIAN: return "鲫鱼";
+            case KOI: return "锦鲤";
             default: return "生灵";
         }
     }
@@ -143,6 +154,8 @@ public class Mob {
     public boolean isHeavenMob() { return type >= HEAVEN_SOLDIER && type <= YUANSHI_TIANZUN; }
     public boolean isBird() { return type == CHICKEN || type == DUCK || type == SWALLOW || type == GOOSE; }
     public boolean isFarm() { return type >= HORSE && type <= GOOSE; }
+    /** 1.10.19: aquatic creatures live only in water; all other overworld mobs are land creatures. */
+    public boolean isAquatic() { return type == CARP || type == CRUCIAN || type == KOI; }
 
     public float speed() {
         float sp;
@@ -178,6 +191,9 @@ public class Mob {
             case JADE_EMPEROR: return 3.4f;
             case TAISHANG_LAOJUN: return 3.5f;
             case YUANSHI_TIANZUN: return 3.3f;
+            case CARP: return 2.7f;
+            case CRUCIAN: return 2.3f;
+            case KOI: return 3.0f;
             default: sp = 2.5f; break;
         }
         return baby ? sp * 0.62f : sp;
@@ -218,6 +234,7 @@ public class Mob {
         if (type == BULL_HEAD) return 0.80f;
         if (type == HORSE_FACE) return 0.72f;
         if (type == YAMA) return 1.05f;
+        if (type == CARP || type == CRUCIAN || type == KOI) return 0.36f;
         if (type == HEAVEN_SOLDIER || type == IMMORTAL) return 0.62f;
         if (type == HEAVEN_GENERAL) return 0.82f;
         if (type == JADE_EMPEROR || type == YUANSHI_TIANZUN || type == TAISHANG_LAOJUN) return 1.08f;
@@ -251,6 +268,9 @@ public class Mob {
             case BULL_HEAD: return 2.60f;
             case HORSE_FACE: return 2.50f;
             case YAMA: return 3.20f;
+            case CARP:
+            case CRUCIAN:
+            case KOI: return 0.62f;
             case HEAVEN_SOLDIER:
             case IMMORTAL: return 2.20f;
             case HEAVEN_GENERAL: return 2.75f;

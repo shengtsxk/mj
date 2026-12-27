@@ -20,6 +20,7 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import inkrealm.core.InkFiles;
 import inkrealm.entity.CharacterModel;
+import inkrealm.entity.ItemDrop;
 import inkrealm.entity.Mob;
 import inkrealm.entity.RemotePlayer;
 import inkrealm.world.BlockDef;
@@ -947,7 +948,9 @@ public class InkRenderer implements Disposable {
         float baseYaw = yaw - 180f;
         if (!partBaseValid || wx != partBaseWx || wy != partBaseWy || wz != partBaseWz
                 || baseYaw != partBaseYaw || mobScale != partBaseScale) {
-            partBase.set(cam.combined).translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, baseYaw);
+            // 1.10.19 fix: vertices are baked in WORLD space; the shader multiplies by u_projView once.
+            // (Setting cam.combined here projected twice and made every box figure / drop / arrow invisible.)
+            partBase.idt().translate(wx, wy, wz).scale(mobScale, mobScale, mobScale).rotate(Vector3.Y, baseYaw);
             partBaseWx = wx; partBaseWy = wy; partBaseWz = wz; partBaseYaw = baseYaw; partBaseScale = mobScale;
             partBaseValid = true;
         }
@@ -993,12 +996,13 @@ public class InkRenderer implements Disposable {
         boolean hasRemotes = opt.remotes != null && opt.remotes.size > 0;
         boolean hasSelf = opt.thirdPerson && opt.selfModel != null;
         boolean hasMobs = opt.mobs != null && opt.mobs.size > 0;
-        if (!hasRemotes && !hasSelf && !hasMobs) return;
+        boolean hasDrops = opt.drops != null && opt.drops.size > 0;
+        if (!hasRemotes && !hasSelf && !hasMobs && !hasDrops) return;
         figureN = 0;
         partBaseValid = false; // camera matrix changes every frame -> base cache must rebuild once per frame
         if (hasRemotes) appendRemotes(cam, opt);
         if (hasSelf) appendSelf(cam, opt);
-        if (hasMobs) appendMobs(cam, opt);
+        if (hasMobs || hasDrops) appendMobs(cam, opt);
         if (figureN == 0) return;
         int vertexCount = figureN / 9;
         if (figureMesh == null || figureMeshCap < vertexCount) {
@@ -1053,10 +1057,46 @@ public class InkRenderer implements Disposable {
         return rgb(c[0] + (1f - c[0]) * hurt * 0.65f, c[1] * (1f - hurt * 0.45f), c[2] * (1f - hurt * 0.45f));
     }
 
+    /** 1.10.19: material colour used for dropped item mini cubes (no per-frame allocations). */
+    private static float[] dropColor(int id) {
+        if (id == Blocks.GRASS || id == Blocks.LEAVES || id == Blocks.WHEAT || id == Blocks.RICE || id == Blocks.CORN) return rgb(0.38f, 0.60f, 0.30f);
+        if (id == Blocks.DIRT) return rgb(0.46f, 0.33f, 0.22f);
+        if (id == Blocks.STONE || id == Blocks.STONE_DARK || id == Blocks.STONE_BRICKS || id == Blocks.MOSS_STONE) return rgb(0.56f, 0.58f, 0.58f);
+        if (id == Blocks.SAND) return rgb(0.84f, 0.78f, 0.58f);
+        if (id == Blocks.LOG || id == Blocks.PLUM_LOG || id == Blocks.PEACH_LOG || id == Blocks.CHERRY_LOG || id == Blocks.WILLOW_LOG) return rgb(0.42f, 0.29f, 0.18f);
+        if (id == Blocks.PLANKS || id == Blocks.DARK_PLANKS) return rgb(0.72f, 0.56f, 0.36f);
+        if (id == Blocks.COAL || id == Blocks.CHARCOAL) return rgb(0.16f, 0.17f, 0.19f);
+        if (id == Blocks.IRON_INGOT || id == Blocks.IRON_ORE) return rgb(0.78f, 0.80f, 0.82f);
+        if (id == Blocks.GOLD_INGOT || id == Blocks.GOLD_ORE) return rgb(0.94f, 0.76f, 0.28f);
+        if (id == Blocks.DIAMOND || id == Blocks.DIAMOND_ORE) return rgb(0.40f, 0.84f, 0.88f);
+        if (id == Blocks.EMERALD || id == Blocks.EMERALD_ORE) return rgb(0.28f, 0.76f, 0.44f);
+        if (id == Blocks.SILVER_ORE || id == Blocks.SILVER) return rgb(0.80f, 0.84f, 0.88f);
+        if (id == Blocks.WHITE_WOOL) return rgb(0.92f, 0.91f, 0.88f);
+        if (id == Blocks.BEAST_HIDE) return rgb(0.50f, 0.34f, 0.22f);
+        if (id == Blocks.BEAST_MEAT) return rgb(0.82f, 0.42f, 0.38f);
+        if (id == Blocks.WHEAT_SEED || id == Blocks.RICE_SEED || id == Blocks.CORN_SEED) return rgb(0.86f, 0.78f, 0.44f);
+        if (id == Blocks.RAW_FISH) return rgb(0.55f, 0.76f, 0.86f);
+        if (id == Blocks.COOKED_FISH) return rgb(0.88f, 0.58f, 0.28f);
+        if (id == Blocks.SOUL_ORB) return rgb(0.42f, 0.80f, 0.94f);
+        if (id == Blocks.IMMORTAL_ESSENCE) return rgb(0.96f, 0.82f, 0.42f);
+        if (id == Blocks.INK_CRYSTAL) return rgb(0.24f, 0.32f, 0.38f);
+        if (id == Blocks.COPPER_ORE || id == Blocks.COPPER_INGOT) return rgb(0.80f, 0.50f, 0.30f);
+        switch (id & 7) {
+            case 0: return rgb(0.74f, 0.68f, 0.52f);
+            case 1: return rgb(0.56f, 0.64f, 0.72f);
+            case 2: return rgb(0.42f, 0.62f, 0.50f);
+            case 3: return rgb(0.78f, 0.56f, 0.42f);
+            case 4: return rgb(0.64f, 0.54f, 0.74f);
+            case 5: return rgb(0.82f, 0.74f, 0.44f);
+            case 6: return rgb(0.48f, 0.52f, 0.56f);
+            default: return rgb(0.68f, 0.60f, 0.48f);
+        }
+    }
+
     /** Renders deer, boars and ink-wolves with simple ink-wash box silhouettes, mirrored to their yaw. */
     private void appendMobs(PerspectiveCamera cam, RenderOptions opt) {
         float mobCull = Math.max(48f, opt.entityDistance);
-        for (int i = 0; i < opt.mobs.size; i++) {
+        if (opt.mobs != null) for (int i = 0; i < opt.mobs.size; i++) {
             Mob m = opt.mobs.get(i);
             if (!m.alive) continue;
             float mobDx = m.x - cam.position.x, mobDz = m.z - cam.position.z;
@@ -1130,8 +1170,53 @@ public class InkRenderer implements Disposable {
                 drawPartRaw(cam, wx, wy, wz, yaw, -0.10f, 1.13f, -0.69f, 0f, 0f, 0.06f, 0.05f, 0.04f, eye);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0.10f, 1.13f, -0.69f, 0f, 0f, 0.06f, 0.05f, 0.04f, eye);
                 drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.86f, 0.56f, 0.5f + (float) Math.sin(opt.timeSeconds * 6f + i) * 0.12f, 0f, 0.12f, 0.12f, 0.44f, coat);
+            } else if (m.isAquatic()) {
+                mobScale = 1f;
+                // 1.10.19 fish: sleek three-part body, swishing tail fin, side fins and eyes
+                float[] bodyC, bellyC, finC, darkC;
+                if (m.type == Mob.CARP) {
+                    bodyC = hurtTint(rgb(0.80f, 0.46f, 0.20f), hurt); bellyC = hurtTint(rgb(0.95f, 0.82f, 0.58f), hurt);
+                    finC = hurtTint(rgb(0.62f, 0.30f, 0.12f), hurt); darkC = rgb(0.10f, 0.07f, 0.05f);
+                } else if (m.type == Mob.CRUCIAN) {
+                    bodyC = hurtTint(rgb(0.56f, 0.64f, 0.56f), hurt); bellyC = hurtTint(rgb(0.88f, 0.91f, 0.82f), hurt);
+                    finC = hurtTint(rgb(0.38f, 0.44f, 0.40f), hurt); darkC = rgb(0.08f, 0.10f, 0.09f);
+                } else {
+                    bodyC = hurtTint(rgb(0.94f, 0.91f, 0.84f), hurt); bellyC = hurtTint(rgb(0.98f, 0.96f, 0.92f), hurt);
+                    finC = hurtTint(rgb(0.88f, 0.24f, 0.15f), hurt); darkC = rgb(0.08f, 0.08f, 0.09f);
+                }
+                float tailSwing = (float) Math.sin(opt.timeSeconds * 8.5f + i * 1.9f + m.id) * 0.55f;
+                float sway = (float) Math.sin(opt.timeSeconds * 3.1f + i) * 0.02f;
+                mb(cam, wx, wy, wz, yaw, 0f, 0.36f + sway, 0f, 0.30f, 0.34f, 0.74f, bodyC);
+                mb(cam, wx, wy, wz, yaw, 0f, 0.26f + sway, -0.04f, 0.22f, 0.14f, 0.58f, bellyC);
+                mb(cam, wx, wy, wz, yaw, 0f, 0.39f + sway, -0.42f, 0.26f, 0.25f, 0.20f, bodyC);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0f, 0.36f + sway, 0.47f, tailSwing, 0f, 0.055f, 0.34f, 0.30f, finC);
+                mb(cam, wx, wy, wz, yaw, 0f, 0.58f + sway, -0.02f, 0.05f, 0.16f, 0.28f, finC);
+                drawPartRaw(cam, wx, wy, wz, yaw, -0.19f, 0.30f + sway, -0.08f, 0.35f, 0f, 0.22f, 0.05f, 0.16f, finC);
+                drawPartRaw(cam, wx, wy, wz, yaw, 0.19f, 0.30f + sway, -0.08f, 0.35f, 0f, 0.22f, 0.05f, 0.16f, finC);
+                mb(cam, wx, wy, wz, yaw, -0.11f, 0.45f + sway, -0.525f, 0.06f, 0.06f, 0.03f, darkC);
+                mb(cam, wx, wy, wz, yaw, 0.11f, 0.45f + sway, -0.525f, 0.06f, 0.06f, 0.03f, darkC);
+                if (m.type == Mob.KOI) {
+                    mb(cam, wx, wy, wz, yaw, 0f, 0.54f + sway, -0.12f, 0.32f, 0.04f, 0.24f, finC);
+                    mb(cam, wx, wy, wz, yaw, 0f, 0.53f + sway, 0.20f, 0.28f, 0.04f, 0.20f, finC);
+                }
             } else {
                 renderExtraMob(cam, m, wx, wy + m.hoverOffset(), wz, yaw, walk, hurt, opt.timeSeconds + i * 1.3f);
+            }
+        }
+        // 1.10.19: dropped item entities — spinning miniature 3D cubes with gentle bob
+        if (opt.drops != null && opt.drops.size > 0) {
+            for (int i = 0; i < opt.drops.size; i++) {
+                ItemDrop d = opt.drops.get(i);
+                if (d == null || !d.alive) continue;
+                float ddx = d.x - cam.position.x, ddz = d.z - cam.position.z;
+                if (ddx * ddx + ddz * ddz > mobCull * mobCull) continue;
+                if (!cam.frustum.sphereInFrustum(d.x, d.y + 0.25f, d.z, 0.8f)) continue;
+                float[] c = dropColor(d.id);
+                float bobY = d.y + 0.20f + (float) Math.sin(opt.timeSeconds * 2.8f + d.spin * 0.05f) * 0.055f;
+                float spin = d.spin + opt.timeSeconds * 95f + 180f;
+                drawPartRaw(cam, d.x, bobY, d.z, spin, 0f, 0.13f, 0f, 0.35f, 0f, 0.23f, 0.23f, 0.23f, c);
+                float[] hi = rgb(Math.min(1f, c[0] * 1.28f + 0.10f), Math.min(1f, c[1] * 1.28f + 0.10f), Math.min(1f, c[2] * 1.28f + 0.10f));
+                drawPartRaw(cam, d.x, bobY, d.z, spin, 0f, 0.13f, 0f, -0.35f, 0f, 0.13f, 0.13f, 0.13f, hi);
             }
         }
         // 1.9.4: flying arrows — slender 3D shafts with iron heads and fletching

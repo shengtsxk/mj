@@ -1014,6 +1014,41 @@ public final class BlockTextures {
         for (int i = 0; i < 10; i++) { px(p, 241, 12 - i, 2 + i, rgb(0.80f, 0.20f, 0.16f)); px(p, 241, 13 - i, 2 + i, rgb(1.0f, 0.56f, 0.20f)); px(p, 241, 11 - i, 2 + i, rgb(0.22f, 0.08f, 0.10f)); }
         for (int i = 0; i < 4; i++) { px(p, 241, 3 + i, 12 - i, rgb(0.40f, 0.28f, 0.16f)); px(p, 241, 4 + i, 11 - i, rgb(0.24f, 0.16f, 0.10f)); }
         px(p, 241, 2, 13, rgb(0.90f, 0.76f, 0.34f)); px(p, 241, 3, 14, rgb(0.90f, 0.76f, 0.34f));
+        // 242 生鱼 — silver-blue fish with tail fin and eye
+        fill(p, 242, rgb(0.08f, 0.11f, 0.14f));
+        for (int x = 2; x <= 10; x++) {
+            int yc = 8 + (x == 5 ? -1 : 0);
+            for (int dy = -2; dy <= 2; dy++) {
+                if (Math.abs(dy) == 2 && (x < 4 || x > 8)) continue;
+                float rgb0 = dy >= 1 ? 0.88f : (dy == 0 ? 0.54f : (dy == -1 ? 0.40f : 0.26f));
+                float g = dy >= 1 ? 0.94f : (dy == 0 ? 0.74f : (dy == -1 ? 0.58f : 0.38f));
+                float b = dy >= 1 ? 0.95f : (dy == 0 ? 0.86f : (dy == -1 ? 0.72f : 0.52f));
+                px(p, 242, x, yc + dy, rgb(rgb0, g, b));
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            px(p, 242, 11 + i, 8, rgb(0.34f, 0.52f, 0.66f));
+            px(p, 242, 11 + i, 6 + (i < 2 ? 0 : 0), rgb(0.56f, 0.76f, 0.86f));
+            px(p, 242, 11 + i, 10 - (i < 2 ? 0 : 0), rgb(0.44f, 0.62f, 0.76f));
+        }
+        px(p, 242, 3, 8, rgb(0.96f, 0.98f, 0.96f)); px(p, 242, 4, 8, rgb(0.06f, 0.08f, 0.10f));
+        px(p, 242, 7, 11, rgb(0.34f, 0.50f, 0.62f)); px(p, 242, 7, 5, rgb(0.30f, 0.46f, 0.58f));
+        // 243 烤鱼 — golden roasted fish on ember plate
+        fill(p, 243, rgb(0.13f, 0.09f, 0.07f));
+        for (int x = 2; x <= 10; x++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                if (Math.abs(dy) == 2 && (x < 4 || x > 8)) continue;
+                px(p, 243, x, 8 + dy, dy >= 1 ? rgb(0.96f, 0.78f, 0.44f) : (dy == 0 ? rgb(0.82f, 0.52f, 0.22f) : (dy == -1 ? rgb(0.68f, 0.38f, 0.16f) : rgb(0.46f, 0.22f, 0.10f))));
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            px(p, 243, 11 + i, 8, rgb(0.70f, 0.36f, 0.14f));
+            px(p, 243, 11 + i, 6, rgb(0.92f, 0.68f, 0.34f));
+            px(p, 243, 11 + i, 10, rgb(0.80f, 0.48f, 0.20f));
+        }
+        px(p, 243, 4, 8, rgb(0.98f, 0.92f, 0.72f)); px(p, 243, 5, 8, rgb(0.16f, 0.08f, 0.06f));
+        for (int x = 3; x <= 9; x++) px(p, 243, x, 5 + (x % 2), rgb(0.36f, 0.18f, 0.08f));
+        px(p, 243, 6, 12, rgb(0.94f, 0.88f, 0.72f)); px(p, 243, 8, 13, rgb(0.86f, 0.76f, 0.56f));
     }
 
     /** 1.9.0 texture realism pass: per-pixel grain, top-left key light and bottom-right shade for every opaque tile. */

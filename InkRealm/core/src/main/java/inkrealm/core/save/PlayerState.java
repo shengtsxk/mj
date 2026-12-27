@@ -24,6 +24,10 @@ public class PlayerState {
     public float portalReturnX, portalReturnY, portalReturnZ;
     /** 1.6.0: survival players receive 30 silver once for trading with villagers. */
     public boolean gotStarterSilver = false;
+    /** 1.10.19: bed respawn point set by sleeping; persisted with the world. */
+    public boolean hasBedSpawn = false;
+    public float bedSpawnX, bedSpawnY, bedSpawnZ;
+    public int bedBlockX, bedBlockY, bedBlockZ;
 
     public static PlayerState creativeDefault() {
         PlayerState s = new PlayerState();

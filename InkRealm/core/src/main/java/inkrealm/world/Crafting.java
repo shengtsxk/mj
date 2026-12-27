@@ -113,7 +113,7 @@ public final class Crafting {
         add("稻谷种子 ×2", Blocks.RICE_SEED, 2, Blocks.RICE, 1);
         add("玉米种子 ×2", Blocks.CORN_SEED, 2, Blocks.CORN, 1);
         // ---- 1.9.0 bed, coal & wood axe recipes
-        add("床", Blocks.BED, 1, Blocks.PLANKS, 3, Blocks.BEAST_HIDE, 3);
+        add("床", Blocks.BED, 1, Blocks.PLANKS, 3, Blocks.WHITE_WOOL, 3);
         add("煤炭 ×2", Blocks.COAL, 2, Blocks.CARBON, 1, Blocks.PLANKS, 1, Blocks.LOG, 1);
         add("木斧", Blocks.WOOD_AXE, 1, Blocks.PLANKS, 3, Blocks.LOG, 2);
         // ---- 1.9.1 新物品配方
@@ -161,6 +161,7 @@ public final class Crafting {
         add("熟牛肉 ×2", Blocks.COOKED_BEEF, 2, Blocks.BEAST_MEAT, 2, Blocks.COAL, 1);
         add("熟猪肉 ×2", Blocks.COOKED_PORK, 2, Blocks.BEAST_MEAT, 2, Blocks.PLANKS, 1);
         add("烤马铃薯 ×2", Blocks.BAKED_POTATO, 2, Blocks.POTATO, 2, Blocks.COAL, 1);
+        add("烤鱼 ×2", Blocks.COOKED_FISH, 2, Blocks.RAW_FISH, 2, Blocks.COAL, 1);
         add("南瓜 ×2", Blocks.PUMPKIN, 2, Blocks.WHEAT, 3, Blocks.SUNFLOWER, 1);
         add("西瓜 ×2", Blocks.MELON, 2, Blocks.POTATO, 2, Blocks.LEAVES, 2);
         add("西瓜片 ×4", Blocks.MELON_SLICE, 4, Blocks.MELON, 1);
@@ -225,7 +226,7 @@ public final class Crafting {
                 "cake_item", "golden_apple", "enchanted_apple", "iced_tea", "osmanthus_cake", "qingtuan", "zongzi",
                 "mooncake", "tangyuan", "candied_haw", "longjing_tea", "biluochun", "pu_erh_cake", "rice_wine",
                 "nu'er_hong", "bamboo_rice", "roast_yam", "beggar_chicken", "dongpo_pork", "plain_noodle",
-                "xiaolongbao", "lotus_soup", "tremella_soup", "nine_turn_pill");
+                "xiaolongbao", "lotus_soup", "tremella_soup", "nine_turn_pill", "cooked_fish");
     }
 
     public static boolean isWeapon(int id) {

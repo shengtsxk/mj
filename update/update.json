@@ -1,91 +1,97 @@
 {
-  "version": "1.10.18",
-  "build": 226,
-  "title": "1.10.18 方寸成章 · 区块固定 16×16 / 视野与预加载口径统一",
+  "version": "1.10.19",
+  "build": 227,
+  "title": "1.10.19 鱼跃清波 · 水陆生物分离 / 鱼类 / 溺水 / 床与掉落物实体",
   "releasedAt": "2026-12-27",
   "notes": [
-    "每个区块横向固定 16×16 格（1 区块 = 256 格平面），与《我的世界》Java 版区块规格一致；纵向为整列 428 层（地表最高 128 格 + 地底约 300 格基岩）",
-    "全工程坐标换算统一引用 Chunk 16×16 常量：地形生成、区块网格与光照索引、存档、联机同步、渲染裁剪、天空/雾距与移动光源全部按同一口径计算，并加入启动期规格断言防止偏移",
-    "设置页「视野距离」明确标注 1 区块 = 16×16（电脑最高 64 区块），预加载圈数同样以 16×16 区块为单位",
-    "玩法指南新增「区块规格」说明；F3 调试信息在区块坐标后标注（16×16）",
+    "水陆生物彻底分离：陆地生物只在干燥陆地刷新（海平面以下、水面及水柱内不生成），移动 AI 遇到水域会折返，不会主动走进湖河；鱼群只在 2 格以上深的水体中独立刷新，水生物种单独计数与单独上限（12 条），不占陆地刷怪名额",
+    "新增鲤鱼、鲫鱼、锦鲤三种立体鱼模型（身体+腹+尾鳍+背鳍+侧鳍+眼睛，摆尾游动），只在水中三轴游动；被冲上岸会扑腾并在约 2.4 秒后窒息死亡，掉落「生鱼」",
+    "新增「生鱼」「烤鱼」物品与图集贴图：生鱼可少量回血；2 生鱼 + 1 煤炭合成烤鱼 ×2（也可熔炉烹饪），烤鱼为熟食可补饱食度并触发饱食回血",
+    "新增溺水机制：头部完全入水消耗氧气（约 10 秒耗尽），耗尽后每秒扣 2 血并提示；浮出水面快速回气；水中 HUD 显示氧气条与秒数；创造/无敌模式不受影响",
+    "床铺增强：配方改为 3 松木板 + 3 白羊毛，夜晚或雷雨天右键睡到天明并恢复 25 点生命，同时把床边设为重生点并随存档持久化；死亡后在床边重生（若床被拆则回世界出生点）；多人模式不允许跳夜",
+    "新增落地掉落物实体：挖掘方块、收获作物、击杀生物均在原地弹出带旋转/弹跳/重力/水面漂浮的立体小方块；靠近 3.4 格自动吸附、0.95 格收入行囊，背包满时余量留在地上，同名近距自动合并",
+    "新增拾取显示：屏幕左上按时间排列「拾取「物品名」×n」提示（约 3.6 秒淡出），准星上方显示最近掉落物名称、数量与距离；新增拾取音效",
+    "玩法介绍更新：全物品图鉴新增生鱼/烤鱼/新床说明，并新增「陆生与水生 · 鱼类」「溺水机制」「掉落物实体与拾取提示」章节",
+    "修复盒式模型双重投影 Bug：此前通过合批矩阵把世界坐标投影后又乘一次相机投影，导致鱼、鹿、羊、马、鸡、村民、怪物、掉落物、箭矢、联机旅人与第三人称人物模型全部落在裁剪空间外不可见（仅血条/提示可见）。1.10.19 改为以世界坐标入批、着色器投影一次，全部立体模型恢复显示",
+    "继续向《我的世界》Java 版看齐；1.10.18 的 16×16 区块、预加载、改名「云昭·曦月」等全部保留",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "e0fca07d4e5f10d457975d7f707b14ca4b46d9685b96abcefeeeac5fcbac0fb0",
-  "androidHotSize": 3332677,
-  "androidHotVersion": "1.10.18",
-  "androidHotBuild": 226,
+  "androidHotSha256": "1249ae0c54c3249800bf052da8f638753dfb95fd9b4a1f1a142c951f00fb4388",
+  "androidHotSize": 3343859,
+  "androidHotVersion": "1.10.19",
+  "androidHotBuild": 227,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "d79ac445a5d9d796621fb39d4088ae186299331ffe49314e141095bbb472fccb",
-      "size": 477787,
+      "sha256": "eea6b1752118a3c0383053afe1495e510334b766ded807264189296a0fdd5676",
+      "size": 477788,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "122b47d3cc25fab6d1f31fde5006cb4ac87930d4220a6ce20cde19114c64fe94",
+      "sha256": "26f6be7f157d0038417bad98c1709438bf28361b85ff9720be6d21fbd5cf340a",
       "size": 8195133,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "0f8dd01134e20019314cf4aa67d4b06024a309fa11132891f68c557572d00cf6",
+      "sha256": "7737f67b3dd527be96b5f259d427000158d7e6180c58fca6a3d1eafd60ca1489",
       "size": 32993,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.18.jar",
-      "url": "files/lib/inkrealm-core-1.10.18.jar",
-      "sha256": "6a3e4999e3ea3c0da7921c95ebe85ea3aee46e46b4ddd5347d82f9944512d20b",
-      "size": 13848971,
+      "path": "lib/inkrealm-core-1.10.19.jar",
+      "url": "files/lib/inkrealm-core-1.10.19.jar",
+      "sha256": "be2364438e90ec23a654b2d4ba4c08199b32224d409ca3a8ec7b6d726908e276",
+      "size": 13860651,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.18.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.18.jar",
-      "sha256": "3c45d2d8219d59bade33a070c125635919aec4bf96e70eee77c29aade64a78f6",
+      "path": "lib/inkrealm-sdk-1.10.19.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.19.jar",
+      "sha256": "e76c9dbc75a92cdfb68b3c8dee041759571620a71a8f4a8a75c9ae41d15fc425",
       "size": 3601,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "4e4caa27cf04e3c11b1ab65809e23358096eddd570b768a03568c436115ebabc",
+      "sha256": "c2c7c319e916794c32aeddc298ae4ea0d5906a4da77348fc99c53a907c98c574",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "9ea409db040f9fcb8ac9c9e4327147fb1c14663baa0e4753f7fc7940fe6f4bec",
+      "sha256": "109459f355292f5639538f962d5a4a897ddda5de934d21a6fc05c28ceff7ccd8",
       "size": 1047,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "fa1aca2e8c263fa654705619c21d28daad99a73143cfaeb23ede81f3a4d549af",
-      "size": 10398,
+      "sha256": "13a782b0debe2e7bd71e8e6a3c0f22a7d4f3f008d86e52270053ad3e73d71fed",
+      "size": 11300,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "6e3669ca8cf743f6f7263f9a48bfcf6f77dd3f073252b70325c9aee7076ca192",
-      "size": 102,
+      "sha256": "4aff29455bac136041f704c4d6d7acc8177fb26c47b9e92430351d721780aa69",
+      "size": 104,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "435680931f405760f568db1cdb5f939c5f12ea9b478f420844969b00dbf363c7",
-      "size": 490,
+      "sha256": "0ece00c9b46ac8b4dff74ac406ae0605805210a6091cfe0bae6dd85c102c321e",
+      "size": 663,
       "hot": true
     }
   ]

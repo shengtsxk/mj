@@ -78,6 +78,8 @@ public final class Blocks {
             WATER_BUCKET = 464, LAVA_BUCKET = 465, SOUL_ORB = 466, IMMORTAL_ESSENCE = 467,
             YAMA_SEAL = 468, JADE_EDICT = 469, NINE_TURN_PILL = 470, HUNYUAN_ORB = 471,
             ZHU_XIAN_SWORD = 472, YAMA_SWORD = 473;
+    // ---- 1.10.19 鱼类物品 (ids 474..475, tiles 242..243)
+    public static final int RAW_FISH = 474, COOKED_FISH = 475;
     /** Harvest tool classes for the "工具等级 ≥ 方块等级才掉落" rule. */
     public static final int HARVEST_ANY = 0, HARVEST_PICK = 1;
     private static final int[] MIN_TIER = new int[MAX_BLOCKS];
@@ -430,6 +432,8 @@ public final class Blocks {
         regItem(HUNYUAN_ORB, "hunyuan_orb", "混元珠", 239, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
         regItem(ZHU_XIAN_SWORD, "zhu_xian_sword", "诛仙剑", 240, ItemDef.TOOL_SWORD, 12, 1.55f, 24f, -1, 0, 0);
         regItem(YAMA_SWORD, "yama_sword", "阎罗剑", 241, ItemDef.TOOL_SWORD, 10, 1.45f, 19f, -1, 0, 0);
+        regItem(RAW_FISH, "raw_fish", "生鱼", 242, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 4);
+        regItem(COOKED_FISH, "cooked_fish", "烤鱼", 243, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 16);
     }
 
     /** 1.9.0: 每个方块都登记一个最低工具等级；达不到等级时能敲碎但不掉落。 */

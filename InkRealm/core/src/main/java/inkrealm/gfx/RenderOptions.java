@@ -1,6 +1,7 @@
 package inkrealm.gfx;
 
 import com.badlogic.gdx.utils.Array;
+import inkrealm.entity.ItemDrop;
 import inkrealm.entity.Mob;
 import inkrealm.entity.RemotePlayer;
 import inkrealm.world.BlockHit;
@@ -39,6 +40,8 @@ public class RenderOptions {
     public BlockHit outline = null;
     public Array<RemotePlayer> remotes = null;
     public Array<Mob> mobs = null;
+    /** 1.10.19: dropped item entities rendered as spinning mini 3D cubes. */
+    public Array<ItemDrop> drops = null;
     public float timeSeconds = 0f;
     /** 天空与季节系统输入（由 WorldCalendar 采样后填入）。 */
     public int dayCount = 0;
