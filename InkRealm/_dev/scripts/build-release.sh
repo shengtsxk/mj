@@ -82,7 +82,7 @@ chmod +x "$REL/tools/update-server.py"
 python3 - "$REL" "$VERSION" <<'PYEOF'
 import hashlib, json, os, sys
 rel, version = sys.argv[1], sys.argv[2]
-managed = ["InkRealm.jar", "InkLauncher.jar", "InkServer.jar", "lib/inkrealm-core-%s.jar" % version, "mods/松风雅集.jar", "mods/竹月园林.jar", "content/tips.txt", "content/motd.txt", "content/news.json"]
+managed = ["InkRealm.jar", "InkLauncher.jar", "InkServer.jar", "lib/inkrealm-core-%s.jar" % version, "lib/inkrealm-sdk-%s.jar" % version, "mods/松风雅集.jar", "mods/竹月园林.jar", "content/tips.txt", "content/motd.txt", "content/news.json"]
 files = {}
 for p in managed:
     fp = os.path.join(rel, p)

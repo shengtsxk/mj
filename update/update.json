@@ -4,6 +4,7 @@
   "title": "1.10.11 灵犀热更 · 安卓应用内热更新 / 不再跳转浏览器",
   "releasedAt": "2026-12-27",
   "notes": [
+    "紧急修复电脑端热更新启动报错 NoClassDefFoundError: inkrealm/sdk/ModContext：增量更新清单补上随版本号变化的 lib/inkrealm-sdk-<版本>.jar（此前漏发导致热更新后桌面端找不到模组 SDK 类）；更新源已补齐该文件，启动器重新检查更新即可自动修复并进入 1.10.11",
     "安卓更新方式改为应用内热更新：点击「立即热更新」后直接在应用内下载新版核心热更包（国内镜像 gh-proxy.com / ghproxy.net 依次回退），不再打开浏览器或跳转 APK 下载页；下载时实时显示进度，完成后自动重启游戏并加载新版本核心",
     "真正的代码热更新：热更包是独立 dex（包含全部 inkrealm 核心/模组 SDK/安卓平台胶水类），由 child-first DexClassLoader 加载，旧 APK 无需重装即可运行新版核心；下载边下边算 SHA-256 并核对大小，原子替换后写入热更新配置（版本号/构建号/哈希）",
     "安全回退与版本衔接：启动时校验热更包哈希与构建号，若损坏、过期或加载异常会自动清理并回退到内置 APK 版本；安装更高版本 APK 后自动忽略旧热更包；热更新后的版本号/构建号按热更包优先，不会重复提示同一更新",
@@ -44,6 +45,13 @@
       "url": "files/lib/inkrealm-core-1.10.11.jar",
       "sha256": "34fba500f6ebc26e889866c1a3edc9821a94763694ede7cac89745167364382a",
       "size": 13528043,
+      "hot": false
+    },
+    {
+      "path": "lib/inkrealm-sdk-1.10.11.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.11.jar",
+      "sha256": "bd7995429c062b90589b959cc86e6adef22b9fa9bddc9234b9adf710ae3ebcef",
+      "size": 3600,
       "hot": false
     },
     {
