@@ -37,8 +37,15 @@ def managed_files(version):
         ("content/news.json", True),
     ]
 
-TITLES = {"1.9.0": "1.9.0 灵境大改 · 十一群系", "1.9.1": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板", "1.9.4": "1.9.4 匠艺新生 · 立体手持 / 挖掘交互 / 弓与箭矢", "1.9.5": "1.9.5 流畅山河 · 零分配渲染 / 光源索引 / 智能绕障", "1.9.6": "1.9.6 清风疾行 · 古城选址缓存 / HUD 零分配文本 / 区块生成加速", "1.9.7": "1.9.7 山岳清流 · 地表/地下分网流式 / 生物单批渲染 / 增量光源索引", "1.9.8": "1.9.8 云岫流光 · 天空深度剔除零过绘 / 世界生成列采样加速 / 安卓多核生成", "1.9.9": "1.9.9 松烟疾影 · 网格零分配建网 / 快照按层拷贝 / 安卓后处理采样减半", "1.10.0": "1.10.0 青竹疾行 · 不透明查表建网 / 生物矩阵缓存 / 血条射线节流", "1.10.1": "1.10.1 清泉疾流 · 洞穴矿脉 y 格点预计算 / 采样器池化 / 灯光着色减负", "1.10.2": "1.10.2 幽谷回响 · 列采样器标量字段 / 埋藏方块前置剔除", "1.10.3": "1.10.3 流光澈影 · 安卓 GPU 着色减负 / 整数次幂乘法链", "1.10.4": "1.10.4 云阶轻履 · 顶点着色减负 / 波浪分支 / 平方距离雾", "1.10.5": "1.10.5 空谷流风 · AO 索引直查 / 建网批量写入 / arraycopy", "1.10.6": "1.10.6 深谷清钟 · 建网拆分单层扫描 / 整段拷贝 / 容量检查内联", "1.10.7": "1.10.7 霜林清响 · 16 位不透明查表直读 / 去方法调用", "1.10.8": "1.10.8 松涛入弦 · 面贴图与 UV 预计算 / AO 查表去重 / 六顶点展开", "1.10.9": "1.10.9 空山新雨 · noise2 梯度查表去分支 / 列梯度预折叠", "1.10.10": "1.10.10 竹露清音 · 可见方块 hash 内联 / 特殊方块分发表 / 面常量外提"}
+TITLES = {"1.9.0": "1.9.0 灵境大改 · 十一群系", "1.9.1": "1.9.1 山河中枢 · 自动更新 / 账号管理 / 好友面板", "1.9.4": "1.9.4 匠艺新生 · 立体手持 / 挖掘交互 / 弓与箭矢", "1.9.5": "1.9.5 流畅山河 · 零分配渲染 / 光源索引 / 智能绕障", "1.9.6": "1.9.6 清风疾行 · 古城选址缓存 / HUD 零分配文本 / 区块生成加速", "1.9.7": "1.9.7 山岳清流 · 地表/地下分网流式 / 生物单批渲染 / 增量光源索引", "1.9.8": "1.9.8 云岫流光 · 天空深度剔除零过绘 / 世界生成列采样加速 / 安卓多核生成", "1.9.9": "1.9.9 松烟疾影 · 网格零分配建网 / 快照按层拷贝 / 安卓后处理采样减半", "1.10.0": "1.10.0 青竹疾行 · 不透明查表建网 / 生物矩阵缓存 / 血条射线节流", "1.10.1": "1.10.1 清泉疾流 · 洞穴矿脉 y 格点预计算 / 采样器池化 / 灯光着色减负", "1.10.2": "1.10.2 幽谷回响 · 列采样器标量字段 / 埋藏方块前置剔除", "1.10.3": "1.10.3 流光澈影 · 安卓 GPU 着色减负 / 整数次幂乘法链", "1.10.4": "1.10.4 云阶轻履 · 顶点着色减负 / 波浪分支 / 平方距离雾", "1.10.5": "1.10.5 空谷流风 · AO 索引直查 / 建网批量写入 / arraycopy", "1.10.6": "1.10.6 深谷清钟 · 建网拆分单层扫描 / 整段拷贝 / 容量检查内联", "1.10.7": "1.10.7 霜林清响 · 16 位不透明查表直读 / 去方法调用", "1.10.8": "1.10.8 松涛入弦 · 面贴图与 UV 预计算 / AO 查表去重 / 六顶点展开", "1.10.9": "1.10.9 空山新雨 · noise2 梯度查表去分支 / 列梯度预折叠", "1.10.10": "1.10.10 竹露清音 · 可见方块 hash 内联 / 特殊方块分发表 / 面常量外提", "1.10.11": "1.10.11 灵犀热更 · 安卓应用内热更新 / 不再跳转浏览器"}
 NOTES = {
+    "1.10.11": [
+        "安卓更新方式改为应用内热更新：点击「立即热更新」后直接在应用内下载新版核心热更包（国内镜像 gh-proxy.com / ghproxy.net 依次回退），不再打开浏览器或跳转 APK 下载页；下载时实时显示进度，完成后自动重启游戏并加载新版本核心",
+        "真正的代码热更新：热更包是独立 dex（包含全部 inkrealm 核心/模组 SDK/安卓平台胶水类），由 child-first DexClassLoader 加载，旧 APK 无需重装即可运行新版核心；下载边下边算 SHA-256 并核对大小，原子替换后写入热更新配置（版本号/构建号/哈希）",
+        "安全回退与版本衔接：启动时校验热更包哈希与构建号，若损坏、过期或加载异常会自动清理并回退到内置 APK 版本；安装更高版本 APK 后自动忽略旧热更包；热更新后的版本号/构建号按热更包优先，不会重复提示同一更新",
+        "后续所有版本（1.10.12 起）都会在 update.json 同时提供 androidHotUrl / androidHotSha256 / androidHotSize / androidHotBuild，安卓端直接应用内热更，账号、存档、资源与设置原样保留；仅当更新源缺少安卓热更包时才回退打开 APK 下载页",
+        "本次 1.10.11 APK 是内置热更新客户端的过渡包：从 1.10.10 升级到 1.10.11 仍需下载安装一次 APK，之后全部更新不再跳浏览器；完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases",
+    ],
     "1.9.0": [
         "世界高度上限提升到 128 格、地底约 300 格基岩封底；七种世界类型与十一种气候群系按概率交错随机生成",
         "新增桃树、柳树、樱花树；远景去雾，光追强度上限放大到 200%，月亮换成真实满月贴图",
@@ -216,17 +223,34 @@ def _read_build():
         pass
     return 194
 
+hot_src = os.path.join(rel, "android", "inkrealm-hot.jar")
+if not os.path.isfile(hot_src):
+    raise SystemExit("missing Android hot-update jar: %s (run build-apk.sh first)" % hot_src)
+hot_dst = os.path.join(out, "files", "android", "inkrealm-hot.jar")
+os.makedirs(os.path.dirname(hot_dst), exist_ok=True)
+shutil.copyfile(hot_src, hot_dst)
+with open(hot_dst, "rb") as f:
+    hot_data = f.read()
+hot_sha = hashlib.sha256(hot_data).hexdigest()
+hot_size = len(hot_data)
+_build = _read_build()
+
 manifest = {
     "version": version,
-    "build": _read_build(),
+    "build": _build,
     "title": TITLES.get(version, "墨境 " + version),
     "releasedAt": time.strftime("%Y-%m-%d"),
     "notes": NOTES.get(version, ["墨境 %s 更新" % version]),
     "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
     "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
+    "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
+    "androidHotSha256": hot_sha,
+    "androidHotSize": hot_size,
+    "androidHotVersion": version,
+    "androidHotBuild": _build,
     "files": entries,
 }
 with io.open(os.path.join(out, "update.json"), "w", encoding="utf-8") as f:
     json.dump(manifest, f, ensure_ascii=False, indent=2)
     f.write("\n")
-print("UPDATE_FEED_READY", out, "version", version, "files", len(entries), "bytes", sum(e["size"] for e in entries))
+print("UPDATE_FEED_READY", out, "version", version, "files", len(entries), "bytes", sum(e["size"] for e in entries), "androidHot", hot_size, hot_sha[:16])

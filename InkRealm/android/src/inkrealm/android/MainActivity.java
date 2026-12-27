@@ -1,9 +1,8 @@
 package inkrealm.android;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
+import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import inkrealm.core.InkGame;
@@ -11,12 +10,31 @@ import inkrealm.core.PlatformHost;
 
 /** Android launcher activity for 墨境 · InkRealm. */
 public class MainActivity extends AndroidApplication {
-    private AndroidPlatform platform;
+    /** 可能是内置 AndroidPlatform（Object 类型），也可能是热更包内通过独立 ClassLoader 加载的平台实例。 */
+    private Object platform;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        platform = new AndroidPlatform(this);
-        PlatformHost.set(platform);
+        ApplicationListener listener = null;
+        // 1.10.11 应用内热更新：优先加载 files/hot/inkrealm-hot.jar；任何失败都自动回退内置 APK 的稳定版本。
+        try {
+            Object[] booted = HotBootstrap.boot(this);
+            if (booted != null) {
+                listener = (ApplicationListener) booted[0];
+                platform = booted[1];
+            }
+        } catch (Throwable t) {
+            Log.w("InkRealmHot", "HOT_BOOT_FAIL fallback to bundled APK", t);
+            HotBootstrap.discardHot(this);
+            listener = null;
+            platform = null;
+        }
+        if (listener == null) {
+            AndroidPlatform ap = new AndroidPlatform(this);
+            PlatformHost.set(ap);
+            platform = ap;
+            listener = new InkGame();
+        }
         // 麦克风权限不在启动时弹窗（只在游戏内按住语音时才申请），避免首次启动被权限弹窗打断。
         AndroidApplicationConfiguration config = new AndroidApplicationConfiguration();
         config.useAccelerometer = false;
@@ -29,12 +47,12 @@ public class MainActivity extends AndroidApplication {
         config.stencil = 0;
         config.r = 8; config.g = 8; config.b = 8; config.a = 8;
         config.useGL30 = false; // all shaders are GLSL ES 1.0 compatible -> widest device support
-        initialize(new InkGame(), config);
+        initialize(listener, config);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && platform != null) platform.immersive();
+        if (hasFocus && platform != null) HotBootstrap.invokeImmersive(platform);
     }
 
     /** Back minimizes the ink world instead of killing the session; resume from recents continues where you left off. */

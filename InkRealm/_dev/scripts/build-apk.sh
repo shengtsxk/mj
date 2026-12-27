@@ -72,6 +72,23 @@ find "$AND/src" "$B/gen" "$ROOT/_dev/androidx" -name '*.java' > "$B/sources.txt"
   "$ROOT/desktop/target/lib/gdx-1.14.2.jar" "$ROOT/desktop/target/lib/gdx-freetype-1.14.2.jar" "$JNIGEN" "$M2/aar/classes.jar" \
   "$SDKJAR" "$ANDROIDX"
 
+# 5.5) 1.10.11 安卓应用内热更新包：把全部 inkrealm.* 类（核心 + SDK + 安卓胶水/语音/平台）打成独立 dex jar。
+# 运行时由 HotBootstrap 的 child-first DexClassLoader 加载，libGDX/Android/AndroidX 仍由主 APK 父加载器提供。
+echo "HOT_JAR_BUILD classes..."
+rm -rf "$B/hotclass" "$B/hotdex" "$B/hot"
+mkdir -p "$B/hotclass" "$B/hotdex" "$B/hot"
+( cd "$B/classes" && find inkrealm -name '*.class' -print0 | tar --null -T - -cf - ) | ( cd "$B/hotclass" && tar xf - )
+"$BT/d8" --min-api 24 --lib "$PLATFORM" --output "$B/hotdex" \
+  $(find "$B/hotclass" -name '*.class') \
+  "$ROOT/core/target/inkrealm-core-$VERSION.jar" "$SDKJAR"
+( cd "$B/hotdex" && zip -q -j "$B/hot/inkrealm-hot.jar" classes*.dex )
+cp -f "$B/hot/inkrealm-hot.jar" "$AND/inkrealm-hot.jar"
+if [ -d "$ROOT/_dev/release/InkRealm" ]; then
+  mkdir -p "$ROOT/_dev/release/InkRealm/android"
+  cp -f "$B/hot/inkrealm-hot.jar" "$ROOT/_dev/release/InkRealm/android/inkrealm-hot.jar"
+fi
+echo "HOT_JAR_OK $AND/inkrealm-hot.jar $(stat -c%s "$AND/inkrealm-hot.jar") bytes dex=$(ls "$B/hotdex" | tr '\n' ',')"
+
 # 6) native libraries for four ABIs
 for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   mkdir -p "$B/jni/lib/$abi"

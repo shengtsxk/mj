@@ -1,78 +1,84 @@
 {
-  "version": "1.10.10",
-  "build": 218,
-  "title": "1.10.10 竹露清音 · 可见方块 hash 内联 / 特殊方块分发表 / 面常量外提",
+  "version": "1.10.11",
+  "build": 219,
+  "title": "1.10.11 灵犀热更 · 安卓应用内热更新 / 不再跳转浏览器",
   "releasedAt": "2026-12-27",
   "notes": [
-    "区块建网热路径再打磨（安卓优先，电脑同步受益）：① 可见方块的面着色微变化 hash 不再调用 Noise.hash2，而是用当前区块/当前层的世界坐标项 + x*C1 + 按 id 预计算的种子项直接内联，省去方法调用与重复乘法，且整数运算模 2^32 完全等价；② 火把/床/篝火/压力板/告示牌/向日葵/墨玫瑰/兰盆等特殊方块改用 1 字节分发表 SPECIAL_KIND[id] 一次分发，普通方块不再逐个做 9 次 id 比较；③ 面循环外提 def.luminance / flat / faceTiles，避免每面重复读取字段",
-    "同场 10 轮交替基准（MeshBench6，每轮取内部最优）：纯表层建网中位 0.227ms → 0.222ms，完整建网中位 2.058ms → 2.034ms（小幅再快约 1~2%，波动内仍一致正向）；结构上每可见方块减少 3 次乘法/一次 hash2 调用、每普通方块减少 8 次比较",
-    "逐位一致：MESHHASH 541dc87b06ad57a4 surfaceVerts=281718 waterVerts=54、GENHASH 6db6e6d6a80775cc（42 区块）、COL_EXACT worst=0.0 与 1.10.9 完全相同",
-    "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
+    "安卓更新方式改为应用内热更新：点击「立即热更新」后直接在应用内下载新版核心热更包（国内镜像 gh-proxy.com / ghproxy.net 依次回退），不再打开浏览器或跳转 APK 下载页；下载时实时显示进度，完成后自动重启游戏并加载新版本核心",
+    "真正的代码热更新：热更包是独立 dex（包含全部 inkrealm 核心/模组 SDK/安卓平台胶水类），由 child-first DexClassLoader 加载，旧 APK 无需重装即可运行新版核心；下载边下边算 SHA-256 并核对大小，原子替换后写入热更新配置（版本号/构建号/哈希）",
+    "安全回退与版本衔接：启动时校验热更包哈希与构建号，若损坏、过期或加载异常会自动清理并回退到内置 APK 版本；安装更高版本 APK 后自动忽略旧热更包；热更新后的版本号/构建号按热更包优先，不会重复提示同一更新",
+    "后续所有版本（1.10.12 起）都会在 update.json 同时提供 androidHotUrl / androidHotSha256 / androidHotSize / androidHotBuild，安卓端直接应用内热更，账号、存档、资源与设置原样保留；仅当更新源缺少安卓热更包时才回退打开 APK 下载页",
+    "本次 1.10.11 APK 是内置热更新客户端的过渡包：从 1.10.10 升级到 1.10.11 仍需下载安装一次 APK，之后全部更新不再跳浏览器；完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
+  "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
+  "androidHotSha256": "25cc5e26d1c1b778927c5b238971de91cf43a316cbe2d0f40a32c5a7ee2e177f",
+  "androidHotSize": 395188,
+  "androidHotVersion": "1.10.11",
+  "androidHotBuild": 219,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "8c22a72fea1a7049abe33d65853c9097724f02527073c12f31423835c1e2f639",
-      "size": 476815,
+      "sha256": "97073b1278c33f8004f8d018910c2254005f545578c69004896ec25a19af7f2b",
+      "size": 476863,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "367b4b17ad06ef291fe9a6b96c5942e380ff14d2d6bd7b732d0e8ab8af409022",
-      "size": 8195002,
+      "sha256": "82138b38be48f71f6d7ce89e785329938dcf5cc652fb87bbea32beef9014f458",
+      "size": 8195003,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "f2d690cd858542bab0bf1580806d8b956d6ce2b313612bf25a1fdeed6a86a4f4",
-      "size": 32979,
+      "sha256": "505a5dbc2223760956efeb52cd20258f94eb82b10214033f3a9a82062cd7dde3",
+      "size": 32981,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.10.jar",
-      "url": "files/lib/inkrealm-core-1.10.10.jar",
-      "sha256": "ded1ef0875d24f2048497a05d78f19ef2f81228e5fa3eb9279ebdc3899adbcac",
-      "size": 13518664,
+      "path": "lib/inkrealm-core-1.10.11.jar",
+      "url": "files/lib/inkrealm-core-1.10.11.jar",
+      "sha256": "34fba500f6ebc26e889866c1a3edc9821a94763694ede7cac89745167364382a",
+      "size": 13528043,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "fc823876fa6e40154c6f54db06e2f538d09e972c71a9c0abf5d3392e97807054",
+      "sha256": "553ffdb5a24cbc5d3748c3ff1901e1316a83dd6613ff8f0c1cfe8e0b85318589",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "1ca4ed5600c7ced4dc5830743bbdc776629c55cb4656da90322d394f3a7ed814",
+      "sha256": "959bf8362e0d9ec2e72caf90d4d1782e5399b081d8352d778afa28f9d3e4546b",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "6a9b532ef34d6856d22a39828dce5bfdecaa0cb9dd7671c34ab0bae9d3a25555",
-      "size": 7085,
+      "sha256": "d61d6e44fa9ea7dda829b30ee681fbcd3ca61b951c88fcab0af1f8da82072723",
+      "size": 7387,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "af0075ba356a810607db025e92411c171175c4365692655c89f809134a020498",
-      "size": 120,
+      "sha256": "c9781a8482fd3ff97b1eed50be163c5fe78a0fecd1f7dbe10183b8d7be1defeb",
+      "size": 122,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "a7e3eaaaefb885bb412db5a2821b97aeedff07a3f239d5959625143c937f69e3",
-      "size": 195,
+      "sha256": "cbe72574c690ce0c913a9f33efcdbe9088fecbbb2fcb263e6b1c2dc8024c42ae",
+      "size": 227,
       "hot": true
     }
   ]

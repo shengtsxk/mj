@@ -55,6 +55,20 @@ public class AndroidPlatform implements Platform {
             String b = p.getProperty("build", "").trim();
             if (!b.isEmpty()) { try { appBuild = Integer.parseInt(b); } catch (Throwable ignored) {} }
         } catch (Throwable ignored) {}
+        // 1.10.11 安卓热更新：若应用内已下载更新的核心热更包，版本以热更包为准（高于内置 APK 时）。
+        try {
+            File hp = new File(home, "hot/hot.properties");
+            if (hp.isFile() && hp.length() > 0) {
+                Properties h = new Properties();
+                InputStream in = new java.io.FileInputStream(hp);
+                try { h.load(in); } catch (Throwable ignored) {} finally { try { in.close(); } catch (Throwable ignored) {} }
+                String hv = h.getProperty("version", "").trim();
+                int hb = 0;
+                try { hb = Integer.parseInt(h.getProperty("build", "0").trim()); } catch (Throwable ignored) {}
+                if (!hv.isEmpty() && hb > appBuild) { appVersion = hv; appBuild = hb; }
+            }
+        } catch (Throwable ignored) {}
+        try { android.util.Log.i("InkRealmHot", "AndroidPlatform version=" + appVersion + " build=" + appBuild); } catch (Throwable ignored) {}
     }
 
     private void seedBundled() {
@@ -177,4 +191,17 @@ public class AndroidPlatform implements Platform {
     }
 
     @Override public String getHomePath() { return home.getAbsolutePath(); }
+
+    @Override public boolean supportsHotUpdate() { return true; }
+
+    @Override public void restartApp() {
+        try {
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try { activity.recreate(); }
+                    catch (Throwable t) { toast("请手动关闭并重新打开墨境以应用热更新"); }
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
 }

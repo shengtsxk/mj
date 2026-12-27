@@ -48,6 +48,8 @@ public class MainMenuScreen extends InkScreen {
     
     private InkButton updateBanner, checkUpdateBtn;
     private com.badlogic.gdx.scenes.scene2d.ui.Stack updateDialog;
+    private Label updateHintLabel;
+    private InkButton updateGoBtn;
     private int seenUpdateRev = -1;
     private boolean logoutArmed = false;
     private float logoutArmTime = 0f;
@@ -298,6 +300,11 @@ public class MainMenuScreen extends InkScreen {
 
     /** 每次绘制时检查后台自动更新结果：在主菜单右上角显示更新按钮，并在首次发现新版本时弹出提示。 */
     private void updateUiTick() {
+        // 1.10.11 安卓应用内热更新：下载期间实时刷新进度提示（不依赖 revision 变化）。
+        if (updateHintLabel != null && UpdateService.hotDownloading) {
+            updateHintLabel.setColor(InkUI.CELADON_D);
+            updateHintLabel.setText("正在应用内下载热更新包 " + UpdateService.hotProgress + "% … 无需打开网页，完成后自动重启生效");
+        }
         if (seenUpdateRev == UpdateService.revision) return;
         seenUpdateRev = UpdateService.revision;
         if (updateBanner != null) {
@@ -335,19 +342,65 @@ public class MainMenuScreen extends InkScreen {
         String notes = UpdateService.latestNotes == null || UpdateService.latestNotes.trim().isEmpty() ? "本次更新带来新的体验，请前往下载最新版本。" : UpdateService.latestNotes.trim();
         if (notes.length() > 260) notes = notes.substring(0, 259) + "…";
         inner.add(InkUI.label(notes, Assets.b14, InkUI.TEXT, true)).width(540).left().padBottom(10).row();
-        final Label hint = InkUI.label(PlatformHost.get().isMobile() ? "手机版将打开 APK 下载页，下载安装后覆盖即可保留账号与存档。" : "桌面启动器会自动热更新；直接运行游戏时将打开桌面版下载页。", Assets.b14, InkUI.TEXT_MUTED, true);
+        final boolean mobile = PlatformHost.get().isMobile();
+        final boolean canHot = mobile && PlatformHost.get().supportsHotUpdate() && UpdateService.hasAndroidHotUpdate();
+        String hintText;
+        if (canHot) hintText = UpdateService.hotDownloading
+                ? "正在应用内下载热更新包 " + UpdateService.hotProgress + "% … 无需打开网页，完成后自动重启生效"
+                : "手机版将直接在应用内下载并热更新，完成后自动重启生效；不再跳转浏览器，账号与存档原样保留。";
+        else if (mobile) hintText = "当前更新源暂未提供安卓热更包，将打开 APK 下载页；也可稍后重试检查更新。";
+        else hintText = "桌面启动器会自动热更新；直接运行游戏时将打开桌面版下载页。";
+        final Label hint = InkUI.label(hintText, Assets.b14, InkUI.TEXT_MUTED, true);
         inner.add(hint).width(540).left().padBottom(12).row();
+        updateHintLabel = hint;
         Table btns = new Table();
         InkButton later = new InkButton("稍 后 再 说", InkButton.PAPER, 20, true, 150, 44, new Runnable() {
             @Override public void run() { closeUpdateDialog(); }
         });
-        InkButton go = new InkButton(PlatformHost.get().isMobile() ? "下 载 新 版 APK" : "前 往 下 载 新 版", InkButton.PRIMARY, 20, true, 218, 44, new Runnable() {
+        String goText = canHot ? (UpdateService.hotDownloading ? "热 更 新 中…" : "立 即 热 更 新")
+                : (mobile ? "下 载 新 版 APK" : "前 往 下 载 新 版");
+        InkButton go = new InkButton(goText, InkButton.PRIMARY, 20, true, 218, 44, new Runnable() {
             @Override public void run() {
+                if (mobile && PlatformHost.get().supportsHotUpdate() && UpdateService.hasAndroidHotUpdate()) {
+                    if (UpdateService.hotDownloading) return;
+                    hint.setColor(InkUI.CELADON_D);
+                    hint.setText("正在连接更新源并下载热更新包…");
+                    if (updateGoBtn != null) updateGoBtn.setText("热 更 新 中…");
+                    UpdateService.startHotUpdate(new Runnable() {
+                        @Override public void run() {
+                            if (UpdateService.hotReady) {
+                                hint.setColor(InkUI.CELADON_D);
+                                hint.setText("热更新下载并校验完成（v" + UpdateService.androidHotVersion + "），正在重启游戏生效…");
+                                if (updateGoBtn != null) updateGoBtn.setText("即 将 生 效");
+                                Thread restart = new Thread(new Runnable() {
+                                    @Override public void run() {
+                                        try { Thread.sleep(900L); } catch (Throwable ignored) {}
+                                        if (Gdx.app != null) {
+                                            Gdx.app.postRunnable(new Runnable() {
+                                                @Override public void run() {
+                                                    try { PlatformHost.get().restartApp(); } catch (Throwable ignored) {}
+                                                }
+                                            });
+                                        }
+                                    }
+                                }, "InkHotRestart");
+                                restart.setDaemon(true);
+                                restart.start();
+                            } else {
+                                hint.setColor(InkUI.VERMILION);
+                                hint.setText("热更新失败：" + (UpdateService.hotStatus == null ? "网络异常" : UpdateService.hotStatus) + "，请检查网络后重试。");
+                                if (updateGoBtn != null) updateGoBtn.setText("重 试 热 更 新");
+                            }
+                        }
+                    });
+                    return;
+                }
                 UpdateService.openDownload();
                 hint.setColor(InkUI.CELADON_D);
                 hint.setText("已尝试打开浏览器下载；若未自动打开，请访问 GitHub Releases 页面。");
             }
         });
+        updateGoBtn = go;
         btns.add(later).width(150).height(44).padRight(12);
         btns.add(go).width(218).height(44);
         inner.add(btns).right();
@@ -361,6 +414,8 @@ public class MainMenuScreen extends InkScreen {
 
     private void closeUpdateDialog() {
         if (updateDialog != null) { updateDialog.remove(); updateDialog = null; }
+        updateHintLabel = null;
+        updateGoBtn = null;
     }
 
     @Override protected void onShown() {

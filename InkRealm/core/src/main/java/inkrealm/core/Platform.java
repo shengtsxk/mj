@@ -28,5 +28,9 @@ public interface Platform {
     int getAppBuild();
     /** 在系统浏览器中打开下载/更新页面。 */
     void openBrowser(String url);
+    /** 是否支持应用内热更新（安卓端下载新版核心包并重启生效，不再跳转浏览器）。 */
+    boolean supportsHotUpdate();
+    /** 应用内热更新落盘后重启当前游戏界面（安卓端重建 Activity 并加载新热更包）。 */
+    void restartApp();
     String getHomePath();
 }
