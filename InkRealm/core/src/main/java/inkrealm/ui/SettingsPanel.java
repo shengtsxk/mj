@@ -26,6 +26,7 @@ public class SettingsPanel extends StackHolder {
     private int tab = 0;
 
     private InkSlider renderScale, viewDist, inkStrength, rtStrength, superSample, sens, volMaster, volMusic, volSfx, volVoice, panelOpacity;
+    private InkCycle preloadChunks;
     private InkToggle particles, smoothCam, vsync, invertY, showFps, autoSave, autoLogin, frameGen;
     private java.util.List<Integer> upVals;
     private InkCycle quality, displayMode, resolution, upscaler, aaMode, rtMode, gpuRt, fps, uiScale, renderBackend,
@@ -89,7 +90,8 @@ public class SettingsPanel extends StackHolder {
     }
 
     private void add(Table col, com.badlogic.gdx.scenes.scene2d.Actor a, float h) {
-        col.add(a).width(COL_W).height(h).left().padBottom(3).row();
+        // 1.10.16: 行高收紧到 44，8 行选项也能完整放进 420 高页体（新增「预加载区块」一行）
+        col.add(a).width(COL_W).height(44).left().padBottom(2).row();
     }
     private void addTight(Table col, com.badlogic.gdx.scenes.scene2d.Actor a) {
         col.add(a).width(COL_W).height(42).left().padBottom(1).row();
@@ -257,6 +259,18 @@ public class SettingsPanel extends StackHolder {
         });
         viewDist.suffix = " 区块";
         add(left, viewDist, 50);
+
+        int preIdx = 0;
+        for (int i = 0; i < GameSettings.PRELOAD_VALUES.length; i++) {
+            if (GameSettings.PRELOAD_VALUES[i] == s.preloadChunks) { preIdx = i; break; }
+        }
+        preloadChunks = cycle("预加载区块", GameSettings.PRELOAD_NAMES, preIdx, new InkUI.IntListener() {
+            @Override public void changed(int i) {
+                s.preloadChunks = GameSettings.PRELOAD_VALUES[Math.max(0, Math.min(GameSettings.PRELOAD_VALUES.length - 1, i))];
+                SettingsPanel.this.changed();
+            }
+        });
+        add(left, preloadChunks, 50);
 
         aaMode = cycle("抗锯齿", GameSettings.AA_NAMES, s.aaMode, new InkUI.IntListener() {
             @Override public void changed(int i) { s.aaMode = i; SettingsPanel.this.changed(); }
@@ -707,6 +721,7 @@ public class SettingsPanel extends StackHolder {
         if (autoLogin != null) autoLogin.setValue(s.autoLogin);
         if (fps != null) { for (int i = 0; i < FPS_VALUES.length; i++) if (FPS_VALUES[i] == s.maxFps) fps.setIndex(i); }
         if (uiScale != null) { for (int i = 0; i < UI_SCALES.length; i++) if (Math.abs(UI_SCALES[i] - s.uiScale) < 0.01f) uiScale.setIndex(i); }
+        if (preloadChunks != null) { for (int i = 0; i < GameSettings.PRELOAD_VALUES.length; i++) if (GameSettings.PRELOAD_VALUES[i] == s.preloadChunks) preloadChunks.setIndex(i); }
         if (panelOpacity != null) panelOpacity.setValue(s.panelOpacity);
     }
 }

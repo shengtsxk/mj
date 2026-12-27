@@ -542,10 +542,15 @@ public class InkRenderer implements Disposable {
         // ---- collect chunks
         visible.clear();
         waterChunks.clear();
+        // 1.10.16: 预加载区块已提前生成并建网，但只绘制渲染视距圆内的区块，避免额外 GPU 负担
+        final int camCx = ((int) Math.floor(cam.position.x)) >> 4, camCz = ((int) Math.floor(cam.position.z)) >> 4;
+        final float drawBubble2 = (opt.viewDistance + 1.5f) * (opt.viewDistance + 1.5f);
         for (Chunk c : world.chunks.values()) {
             // Keep drawing the last uploaded mesh while an edited chunk is being rebuilt off-thread.
             // Skipping stale chunks here made the whole chunk vanish for a few frames on every block place/break (screen flash).
             if (c.opaqueMesh == null && c.waterMesh == null && c.deepMesh == null) continue;
+            float cdx = c.cx - camCx, cdz = c.cz - camCz;
+            if (cdx * cdx + cdz * cdz > drawBubble2) continue;
             float mx = c.cx * 16f + 8f, mz = c.cz * 16f + 8f;
             if (!cam.frustum.boundsInFrustum(mx, (Chunk.MIN_Y + Chunk.MAX_Y) * 0.5f, mz, 10.5f, (Chunk.MAX_Y - Chunk.MIN_Y) * 0.5f + 4f, 10.5f)) continue;
             visible.add(c);

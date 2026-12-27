@@ -20,8 +20,14 @@ public class GameSettings {
     public static final String[] PARTICLE_NAMES = {"关闭", "少", "标准", "多"};
     public static final String[] GPU_RT_NAMES = {"关闭", "自动检测", "强制开启"};
     public static final String[] PRESET_NAMES = {"低 · 流畅优先", "中 · 均衡", "高 · 光追全开", "影视级 · 全特效"};
+    /** 1.10.16 视距外预加载圈数：提前生成并建网，转向/前进不卡顿。 */
+    public static final int[] PRELOAD_VALUES = {0, 1, 2, 3, 4, 6, 8};
+    public static final String[] PRELOAD_NAMES = {"关闭", "1 区块", "2 区块", "3 区块", "4 区块", "6 区块", "8 区块"};
+    public static final int PRELOAD_TUNE_VERSION = 1;
 
     public int viewDistance = 7;
+    public int preloadChunks = 4;
+    public int preloadTune = 0;
     public float renderScale = 0.9f;
     public int rtMode = 1;            // 游戏自带水墨光追：0 off, 1 standard, 2 ultra
     public int gpuRtChoice = 1;       // 显卡光追特性：0 off, 1 auto detect, 2 force on
@@ -96,7 +102,7 @@ public class GameSettings {
     public static final int CONTROL_TUNE_VERSION = 2;
 
     public void copyFrom(GameSettings o) {
-        viewDistance = o.viewDistance; renderScale = o.renderScale; rtMode = o.rtMode; gpuRtChoice = o.gpuRtChoice;
+        viewDistance = o.viewDistance; preloadChunks = o.preloadChunks; preloadTune = o.preloadTune; renderScale = o.renderScale; rtMode = o.rtMode; gpuRtChoice = o.gpuRtChoice;
         rtStrength = o.rtStrength; inkStrength = o.inkStrength; fov = o.fov; maxFps = o.maxFps; vsync = o.vsync;
         aaMode = o.aaMode; upscaler = o.upscaler; frameGen = o.frameGen; qualityPreset = o.qualityPreset; displayMode = o.displayMode;
         textureQuality = o.textureQuality; shadowQuality = o.shadowQuality; postQuality = o.postQuality;
@@ -133,6 +139,7 @@ public class GameSettings {
         qualityPreset = 1;
         applyMobileQualityPreset(1);
         mobileTune = MOBILE_TUNE_VERSION;
+        preloadTune = PRELOAD_TUNE_VERSION;
         invertY = true;
         controlTune = CONTROL_TUNE_VERSION;
     }
@@ -147,25 +154,25 @@ public class GameSettings {
                 renderScale = 0.55f; viewDistance = 3; textureQuality = 0; shadowQuality = 0; postQuality = 0;
                 inkStrength = 0.72f; windLevel = 0; particleDensity = 0; cloudQuality = 0; cloudDistance = 48;
                 weatherRadius = 24; biomeBlend = 2; entityDistance = 50; chunkFade = 0.05f; mipmapLevel = 1;
-                cloudLayer2 = 0; bloomStrength = 0.6f;
+                cloudLayer2 = 0; bloomStrength = 0.6f; preloadChunks = 1;
                 break;
             case 1: // 均衡（安卓默认）
                 renderScale = 0.70f; viewDistance = 4; textureQuality = 1; shadowQuality = 0; postQuality = 1;
                 inkStrength = 0.82f; windLevel = 1; particleDensity = 1; cloudQuality = 1; cloudDistance = 64;
                 weatherRadius = 32; biomeBlend = 3; entityDistance = 56; chunkFade = 0.15f; mipmapLevel = 2;
-                cloudLayer2 = 0; bloomStrength = 0.8f;
+                cloudLayer2 = 0; bloomStrength = 0.8f; preloadChunks = 2;
                 break;
             case 2: // 高
                 renderScale = 0.80f; viewDistance = 5; textureQuality = 2; shadowQuality = 1; postQuality = 2;
                 inkStrength = 0.86f; windLevel = 2; particleDensity = 2; cloudQuality = 2; cloudDistance = 96;
                 weatherRadius = 48; biomeBlend = 4; entityDistance = 70; chunkFade = 0.35f; mipmapLevel = 3;
-                cloudLayer2 = 1; bloomStrength = 1.0f; aaMode = 1; superSample = 10;
+                cloudLayer2 = 1; bloomStrength = 1.0f; aaMode = 1; superSample = 10; preloadChunks = 3;
                 break;
             default: // 影视级（仍走手机轻量管线）
                 renderScale = 0.90f; viewDistance = 6; textureQuality = 2; shadowQuality = 1; postQuality = 3;
                 inkStrength = 0.90f; windLevel = 2; particleDensity = 2; cloudQuality = 3; cloudDistance = 128;
                 weatherRadius = 64; biomeBlend = 5; entityDistance = 85; chunkFade = 0.6f; mipmapLevel = 4;
-                cloudLayer2 = 1; bloomStrength = 1.15f; aaMode = 1; superSample = 20;
+                cloudLayer2 = 1; bloomStrength = 1.15f; aaMode = 1; superSample = 20; preloadChunks = 4;
                 break;
         }
         fullscreen = displayMode >= 2;
@@ -193,22 +200,22 @@ public class GameSettings {
             case 0:
                 renderScale = 0.65f; viewDistance = 5; rtMode = 0; aaMode = 1; inkStrength = 0.72f;
                 textureQuality = 0; shadowQuality = 0; postQuality = 0; motionBlur = 0; superSample = 0;
-                windLevel = 1; particleDensity = 1; cinematicBloom = false;
+                windLevel = 1; particleDensity = 1; cinematicBloom = false; preloadChunks = 2;
                 break;
             case 1:
                 renderScale = 0.90f; viewDistance = 7; rtMode = 1; aaMode = 1; inkStrength = 0.82f;
                 textureQuality = 1; shadowQuality = 1; postQuality = 1; motionBlur = 0; superSample = 25;
-                windLevel = 2; particleDensity = 2; cinematicBloom = true;
+                windLevel = 2; particleDensity = 2; cinematicBloom = true; preloadChunks = 4;
                 break;
             case 2:
                 renderScale = 0.95f; viewDistance = 9; rtMode = 2; aaMode = 1; inkStrength = 0.86f;
                 textureQuality = 2; shadowQuality = 2; postQuality = 2; motionBlur = 1; superSample = 25;
-                windLevel = 2; particleDensity = 2; cinematicBloom = true;
+                windLevel = 2; particleDensity = 2; cinematicBloom = true; preloadChunks = 4;
                 break;
             default:
                 renderScale = 1.0f; viewDistance = 11; rtMode = 2; aaMode = 3; inkStrength = 0.90f;
                 textureQuality = 3; shadowQuality = 3; postQuality = 3; motionBlur = 2; superSample = 40;
-                windLevel = 3; particleDensity = 3; cinematicBloom = true;
+                windLevel = 3; particleDensity = 3; cinematicBloom = true; preloadChunks = 6;
                 break;
         }
         fullscreen = displayMode >= 2;
@@ -216,6 +223,7 @@ public class GameSettings {
 
     public void normalize() {
         viewDistance = clamp(viewDistance, 3, 64);
+        preloadChunks = clamp(preloadChunks, 0, 8);
         renderScale = Math.max(0.5f, Math.min(1.0f, renderScale));
         rtMode = clamp(rtMode, 0, 2);
         gpuRtChoice = clamp(gpuRtChoice, 0, 2);
@@ -274,6 +282,12 @@ public class GameSettings {
                 if (s != null) {
                     if (s.fullscreen && s.displayMode == 0) s.displayMode = 3; // migrate 1.1.0 fullscreen flag
                     s.normalize();
+                    if (s.preloadTune < PRELOAD_TUNE_VERSION) {
+                        // 1.10.16：旧配置升级后默认开启区块预加载（电脑 4 圈 / 安卓 2 圈），之后仍可自由修改
+                        s.preloadChunks = isMobilePlatform() ? 2 : 4;
+                        s.preloadTune = PRELOAD_TUNE_VERSION;
+                        try { s.save(); } catch (Throwable ignored) {}
+                    }
                     if (isMobilePlatform() && s.mobileTune < MOBILE_TUNE_VERSION) {
                         // 1.9.2 手机优化：旧版保存的高画质配置升级后自动迁移一次，避免手机继续卡顿
                         s.applyMobileDefaults();

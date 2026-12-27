@@ -31,6 +31,8 @@ public class World implements Disposable {
     public boolean lockedTime = false;
     public float timeRate = 1f / 1200f; // full day in 20 minutes
     public int viewDistance = 7;
+    /** 1.10.16 额外预加载的区块圈数（在视距外提前生成并建网，转向/前进时直接取用）。 */
+    public int preloadDistance = 0;
 
     private final ExecutorService genPool;
     private final ExecutorService meshPool;
@@ -258,7 +260,7 @@ public class World implements Disposable {
         return true;
     }
 
-    /** Reused 9-slot scratch for snapshot(): [cz-1 group L,M,R][cz group L,M,R][cz+1 group L,M,R]. Main thread only. */
+    /** Reused 9-slot scratch for snapshot(): [cz-1 group L,M,R][cz group L,M,R][cz+1 group L,M,R]. Mesh worker only. */
     private final short[][] snapSrc = new short[9][];
 
     /**
@@ -311,25 +313,27 @@ public class World implements Disposable {
             version = c.version;
         }
         final boolean withDeep = wantDeep;
-        final short[] snap = snapshot(cx, cz, withDeep);
         meshJobs.incrementAndGet();
         try {
             meshPool.submit(new Runnable() {
                 @Override public void run() {
+                    short[] snap = null;
                     try {
+                        // 1.10.16: 快照拷贝（~82KB）移出渲染线程，避免每帧派发区块网格时卡一下
+                        snap = snapshot(cx, cz, withDeep);
                         ChunkMesher.MeshData data = ChunkMesher.build(snap, cx, cz, version, withDeep);
                         meshResults.add(data);
                     } catch (Throwable t) {
                         System.err.println("[InkRealm] mesh build failed: " + t);
                         c.meshing = false;
+                        meshJobs.decrementAndGet();
                     } finally {
-                        if (snapPool.size() < 4) snapPool.offer(snap);
+                        if (snap != null && snapPool.size() < 4) snapPool.offer(snap);
                     }
                 }
             });
         } catch (Exception e) {
             c.meshing = false; meshJobs.decrementAndGet();
-            if (snapPool.size() < 4) snapPool.offer(snap);
         }
     }
 
@@ -342,10 +346,22 @@ public class World implements Disposable {
 
     /** Called once per frame on the GL thread. Keeps a bubble of chunks around the player. */
     public void update(float playerX, float playerZ, int radius) {
+        update(playerX, playerZ, radius, 0);
+    }
+
+    /**
+     * 1.10.16 区块预加载：在渲染视距之外再提前生成 + 建网 preload 圈区块。
+     * 生成/网格仍走后台线程与逐帧上传预算（视距内优先，预加载区每帧极小预算），
+     * 这样玩家前进或转头时，新进入视野的区块早已就绪，不再因临时生成/上传而掉帧抖动。
+     */
+    public void update(float playerX, float playerZ, int radius, int preload) {
         uploadedThisFrame = 0;
         if (disposed) return;
+        preload = Math.max(0, Math.min(8, preload));
         viewDistance = radius;
-        ensureOffsets(radius + 1);
+        preloadDistance = preload;
+        int loadRadius = radius + preload;
+        ensureOffsets(loadRadius + 1);
         int pcx = (int) Math.floor(playerX) >> 4, pcz = (int) Math.floor(playerZ) >> 4;
 
         // drain generated chunks and mark neighbors for remeshing
@@ -356,18 +372,28 @@ public class World implements Disposable {
         }
 
         // upload a small budget of meshes per frame for stable frame times
+        // 1.10.16: 预加载区（渲染圈之外）的网格上传单独限速（每帧最多 1 块 + ~2ms），
+        // 避免后台预加载把 GPU 上传尖峰打进正在操作的主画面；视距内的网格仍优先上传。
         long start = System.nanoTime();
-        int uploadCap = mobileLow ? 2 : 3;
-        long uploadBudget = mobileLow ? 4_500_000L : 7_000_000L;
-        ChunkMesher.MeshData md;
-        while ((md = meshResults.poll()) != null) {
-            if (uploadedThisFrame >= uploadCap) {
-                meshResults.add(md); // keep for next frame; will be retried
-                break;
+        final int uploadCap = mobileLow ? 2 : 3;
+        final long uploadBudget = mobileLow ? 4_500_000L : 7_000_000L;
+        final int farCap = 1;
+        final long farBudget = mobileLow ? 1_500_000L : 2_000_000L;
+        int nearCount = 0, farCount = 0;
+        long nearNs = 0L, farNs = 0L;
+        float renderBubble2 = (radius + 1.5f) * (radius + 1.5f);
+        int pendingThisFrame = meshResults.size();
+        for (int qi = 0; qi < pendingThisFrame; qi++) {
+            ChunkMesher.MeshData md = meshResults.poll();
+            if (md == null) break;
+            float ddx = md.cx - pcx, ddz = md.cz - pcz;
+            boolean urgent = ddx * ddx + ddz * ddz <= renderBubble2;
+            if (urgent) {
+                if (nearCount >= uploadCap || (nearNs > uploadBudget && nearCount > 0)) { meshResults.add(md); continue; }
+            } else {
+                if (farCount >= farCap || farNs > farBudget) { meshResults.add(md); continue; }
             }
-            if (System.nanoTime() - start > uploadBudget && uploadedThisFrame > 0) {
-                meshResults.add(md); break;
-            }
+            long t0 = System.nanoTime();
             meshJobs.decrementAndGet();
             Chunk c = getChunk(md.cx, md.cz);
             if (c == null) continue;
@@ -385,6 +411,9 @@ public class World implements Disposable {
             c.uploadedVersion = md.version;
             c.meshDirty = false;
             uploadedThisFrame++;
+            long spent = System.nanoTime() - t0;
+            if (urgent) { nearCount++; nearNs += spent; }
+            else { farCount++; farNs += spent; }
         }
 
         // request generation in rings (limited in-flight jobs); throttled to every 4th frame
@@ -415,7 +444,7 @@ public class World implements Disposable {
         // unload distant chunks
         if (pcx != lastCx || pcz != lastCz) {
             lastCx = pcx; lastCz = pcz;
-            int limit = radius + 3;
+            int limit = radius + preload + 3;
             boolean cleared = false;
             for (java.util.Map.Entry<Long, Chunk> e : chunks.entrySet()) {
                 Chunk c = e.getValue();

@@ -2793,7 +2793,8 @@ public class GameScreen extends InkScreen {
         }
 
         int viewDist = MathUtils.clamp(game.settings.viewDistance, 3, mobileGpu ? 6 : 64);
-        world.update(player.pos.x, player.pos.z, viewDist);
+        int preloadDist = MathUtils.clamp(game.settings.preloadChunks, 0, 8);
+        world.update(player.pos.x, player.pos.z, viewDist, preloadDist);
         // 1.9.3: far plane scales with render distance (up to 64 chunks ≈ 1024 blocks)
         float wantFar = Math.max(640f, (viewDist + 2) * 16f * 1.35f);
         if (Math.abs(cam.far - wantFar) > 0.5f) { cam.far = wantFar; }
@@ -2809,9 +2810,16 @@ public class GameScreen extends InkScreen {
         while (dyaw > 180f) dyaw -= 360f;
         while (dyaw < -180f) dyaw += 360f;
         if (Math.abs(dyaw) > 50f) { viewYaw = player.yaw; viewPitch = player.pitch; dyaw = 0f; }
-        float lookK = 1f - (float) Math.exp(-Math.max(0.001f, delta) * (mobile ? 24f : 34f));
-        viewYaw += dyaw * lookK;
-        viewPitch += (player.pitch - viewPitch) * lookK;
+        // 1.10.16: 「丝滑镜头阻尼」真正生效；电脑端提高跟随速度（60/s），掉帧超过 120ms 时直接对齐输入，
+        // 不再在卡顿后拖着镜头追赶造成晃动/转不动；关闭该选项时完全 1:1 跟手（类似 MC 原版手感）。
+        if (!game.settings.smoothCamera || delta > 0.12f) {
+            viewYaw = player.yaw;
+            viewPitch = player.pitch;
+        } else {
+            float lookK = 1f - (float) Math.exp(-Math.max(0.001f, delta) * (mobile ? 24f : 60f));
+            viewYaw += dyaw * lookK;
+            viewPitch += (player.pitch - viewPitch) * lookK;
+        }
         // 移动镜头不再大幅上下晃动（手机端几乎贴地平稳）
         float bobK = mobile ? 0.18f : 0.5f;
         float bobY = (float) Math.sin(bobPhase * 2f) * 0.048f * movingAmt * bobK;
@@ -4279,7 +4287,7 @@ public class GameScreen extends InkScreen {
                 "时辰 " + clockText() + "  (" + String.format(java.util.Locale.US, "%.3f", world.timeOfDay) + ")  天 " + world.dayCount,
                 "历法 第" + sky.year + "年 · " + sky.seasonName + "季 · " + sky.month + "月" + sky.dayOfMonth + "日  天气 " + sky.weatherName + (sky.forced ? "(强制)" : "") + "  " + sky.temperature + "°C",
                 String.format(java.util.Locale.US, "云量 %.2f  降水 %.2f  积雪 %.2f  雾 %.2f  风速 %.2f  月相 %.2f(%s)  露天 %.2f", sky.cloud, sky.precip, sky.snow, sky.fog, sky.windStrength, sky.moonPhase, sky.moonName, skyExposure),
-                "渲染 " + (int) (opt.renderScale * 100) + "%  视距 " + opt.viewDistance + "  内置光追 " + opt.rtMode + "  强度 " + String.format(java.util.Locale.US, "%.2f", opt.rtStrength),
+                "渲染 " + (int) (opt.renderScale * 100) + "%  视距 " + opt.viewDistance + "  预加载 " + world.preloadDistance + "  内置光追 " + opt.rtMode + "  强度 " + String.format(java.util.Locale.US, "%.2f", opt.rtStrength),
                 "显卡光追 " + (opt.gpuRt > 0 ? "开(高步数)" : "关") + "  超分 " + inkrealm.core.GpuCaps.strategyName(opt.upscaler) + "  帧生成 " + (opt.frameGen ? "开" : "关") + "  抗锯齿 " + inkrealm.core.GameSettings.AA_NAMES[MathUtils.clamp(opt.aaMode, 0, 2)],
                 "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")",
                 "模组 " + inkrealm.core.mods.ModLoader.MODS.size + " 个 (启用 " + inkrealm.core.mods.ModLoader.enabledCount() + ")  远程旅人 " + remotes.size() + (multiplayer ? "  " + net.host + ":" + net.port : ""),
