@@ -3,12 +3,20 @@ package inkrealm.world;
 import com.badlogic.gdx.graphics.Mesh;
 
 /**
- * Chunk column: 16 x 428 x 16 blocks.
+ * Chunk column: 每个区块横向固定 16 x 16 格（SX=16, SZ=16，1 区块 = 256 格平面），纵向整列共 428 层。
  * 1.9.0: world top raised to y = 128 (区块最高 128), bottom extends down to y = -300 where the
  * unbreakable bedrock floor sits (底层基岩约 300 格). Blocks use 16-bit ids (short[]).
  */
 public class Chunk {
-    public static final int SX = 16, SZ = 16;
+    /** 1.10.18: 区块横向规格固定为 16×16（与 Minecraft Java 版一致），全工程坐标换算统一引用这里。 */
+    public static final int SHIFT = 4;
+    public static final int SX = 1 << SHIFT;          // 16
+    public static final int SZ = 1 << SHIFT;          // 16
+    public static final int MASK = SX - 1;            // 15
+    public static final int AREA = SX * SZ;           // 256 格/层
+    static {
+        if (SX != 16 || SZ != 16) throw new AssertionError("区块规格必须为 16×16");
+    }
     /** Absolute lowest block layer (bedrock). */
     public static final int MIN_Y = -300;
     /** Absolute exclusive top (highest placeable block is MAX_Y - 1 = 127). */

@@ -254,7 +254,8 @@ public class SettingsPanel extends StackHolder {
         add(left, superSample, 50);
 
         float vdMax = GameSettings.isMobilePlatform() ? 6f : 64f;
-        viewDist = slider(GameSettings.isMobilePlatform() ? "视野距离" : "视野距离（最高64）", 3f, vdMax, 1f, Math.min(s.viewDistance, vdMax), new InkUI.FloatListener() {
+        String vdLabel = GameSettings.isMobilePlatform() ? "视野距离（1区块=16×16）" : "视野距离（最高64 · 1区块=16×16）";
+        viewDist = slider(vdLabel, 3f, vdMax, 1f, Math.min(s.viewDistance, vdMax), new InkUI.FloatListener() {
             @Override public void changed(float v) { s.viewDistance = Math.round(v); SettingsPanel.this.changed(); }
         });
         viewDist.suffix = " 区块";

@@ -2796,7 +2796,7 @@ public class GameScreen extends InkScreen {
         int preloadDist = MathUtils.clamp(game.settings.preloadChunks, 0, 8);
         world.update(player.pos.x, player.pos.z, viewDist, preloadDist);
         // 1.9.3: far plane scales with render distance (up to 64 chunks ≈ 1024 blocks)
-        float wantFar = Math.max(640f, (viewDist + 2) * 16f * 1.35f);
+        float wantFar = Math.max(640f, (viewDist + 2) * Chunk.SX * 1.35f);
         if (Math.abs(cam.far - wantFar) > 0.5f) { cam.far = wantFar; }
 
         // smooth fov kick
@@ -4277,11 +4277,11 @@ public class GameScreen extends InkScreen {
     }
 
     private void drawDebug(Batch b, float W, float H) {
-        int cx = (int) Math.floor(player.pos.x) >> 4, cz = (int) Math.floor(player.pos.z) >> 4;
+        int cx = (int) Math.floor(player.pos.x) >> Chunk.SHIFT, cz = (int) Math.floor(player.pos.z) >> Chunk.SHIFT;
         String dir = player.yaw > -45 && player.yaw <= 45 ? "北(-Z)" : (player.yaw > 45 && player.yaw <= 135 ? "西(-X)" : (player.yaw > -135 && player.yaw <= -45 ? "东(+X)" : "南(+Z)"));
         String[] lines = {
                 "云昭·曦月 InkRealm " + PlatformHost.get().getAppVersion() + "  ·  FPS " + smoothFps,
-                String.format(java.util.Locale.US, "XYZ %.2f / %.2f / %.2f  区块 %d, %d  朝向 %s", player.pos.x, player.pos.y, player.pos.z, cx, cz, dir),
+                String.format(java.util.Locale.US, "XYZ %.2f / %.2f / %.2f  区块 %d, %d（16×16）  朝向 %s", player.pos.x, player.pos.y, player.pos.z, cx, cz, dir),
                 String.format(java.util.Locale.US, "yaw %.1f  pitch %.1f  vel %.2f  %s", player.yaw, player.pitch, Math.hypot(player.vel.x, player.vel.z), player.onGround ? "着地" : (player.inWater ? "水中" : (player.flying ? "飞行" : "腾空"))),
                 "世界 " + world.worldType + "  seed " + world.seed + "  已载入区块 " + world.chunks.size(),
                 "时辰 " + clockText() + "  (" + String.format(java.util.Locale.US, "%.3f", world.timeOfDay) + ")  天 " + world.dayCount,

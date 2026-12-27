@@ -320,7 +320,7 @@ public class InkRenderer implements Disposable {
         env.fog.x += 0.12f * flash; env.fog.y += 0.14f * flash; env.fog.z += 0.18f * flash;
 
         // 1.9.0: 远处不再起雾——基础雾密度降到原来的 1/15，只在浓雾/暴雨天保留少量空气透视
-        env.fogDensity = (0.055f / Math.max(36f, opt.viewDistance * 16f))
+        env.fogDensity = (0.055f / Math.max(36f, opt.viewDistance * Chunk.SX))
                 * (1f + 0.45f * env.cloud + 0.80f * env.precip + 0.60f * env.snow + 2.2f * env.fogAmt) + env.fogAmt * 0.0012f;
         env.sunColor.set(MathUtils.lerp(0.85f, 1.0f, dusk), MathUtils.lerp(0.40f, 0.72f, dusk), MathUtils.lerp(0.24f, 0.42f, dusk));
         env.sunColor.set(env.sunColor.x * MathUtils.lerp(1f, env.seasonTint.x, 0.3f),
@@ -394,7 +394,7 @@ public class InkRenderer implements Disposable {
         float[] bestD = lightBestD; int[] bestX = lightBestX, bestY = lightBestY, bestZ = lightBestZ, bestId = lightBestId;
         int count = 0;
         for (int i = 0; i < cap; i++) bestD[i] = Float.MAX_VALUE;
-        int ccx = ((int) Math.floor(camPos.x)) >> 4, ccz = ((int) Math.floor(camPos.z)) >> 4;
+        int ccx = ((int) Math.floor(camPos.x)) >> Chunk.SHIFT, ccz = ((int) Math.floor(camPos.z)) >> Chunk.SHIFT;
         float maxDist2 = maxDist * maxDist;
         for (int dcx = -lr; dcx <= lr; dcx++) {
             for (int dcz = -lr; dcz <= lr; dcz++) {
@@ -543,7 +543,7 @@ public class InkRenderer implements Disposable {
         visible.clear();
         waterChunks.clear();
         // 1.10.16: 预加载区块已提前生成并建网，但只绘制渲染视距圆内的区块，避免额外 GPU 负担
-        final int camCx = ((int) Math.floor(cam.position.x)) >> 4, camCz = ((int) Math.floor(cam.position.z)) >> 4;
+        final int camCx = ((int) Math.floor(cam.position.x)) >> Chunk.SHIFT, camCz = ((int) Math.floor(cam.position.z)) >> Chunk.SHIFT;
         final float drawBubble2 = (opt.viewDistance + 1.5f) * (opt.viewDistance + 1.5f);
         for (Chunk c : world.chunks.values()) {
             // Keep drawing the last uploaded mesh while an edited chunk is being rebuilt off-thread.
@@ -551,7 +551,7 @@ public class InkRenderer implements Disposable {
             if (c.opaqueMesh == null && c.waterMesh == null && c.deepMesh == null) continue;
             float cdx = c.cx - camCx, cdz = c.cz - camCz;
             if (cdx * cdx + cdz * cdz > drawBubble2) continue;
-            float mx = c.cx * 16f + 8f, mz = c.cz * 16f + 8f;
+            float mx = c.cx * Chunk.SX + Chunk.SX * 0.5f, mz = c.cz * Chunk.SZ + Chunk.SZ * 0.5f;
             if (!cam.frustum.boundsInFrustum(mx, (Chunk.MIN_Y + Chunk.MAX_Y) * 0.5f, mz, 10.5f, (Chunk.MAX_Y - Chunk.MIN_Y) * 0.5f + 4f, 10.5f)) continue;
             visible.add(c);
             if (c.waterMesh != null) waterChunks.add(c);
@@ -648,7 +648,7 @@ public class InkRenderer implements Disposable {
                 final float camX = cam.position.x, camZ = cam.position.z;
                 for (int wi = 0; wi < wn; wi++) {
                     Chunk wc = waterChunks.get(wi);
-                    float wdx = wc.cx * 16f + 8f - camX, wdz = wc.cz * 16f + 8f - camZ;
+                    float wdx = wc.cx * Chunk.SX + Chunk.SX * 0.5f - camX, wdz = wc.cz * Chunk.SZ + Chunk.SZ * 0.5f - camZ;
                     float dist = (float) Math.sqrt(wdx * wdx + wdz * wdz);
                     cnt[waterBucketOf(dist)]++;
                 }
@@ -656,7 +656,7 @@ public class InkRenderer implements Disposable {
                 for (int b = 0; b < 64; b++) { int c = cnt[b]; cnt[b] = sum; sum += c; }
                 for (int wi = 0; wi < wn; wi++) {
                     Chunk wc = waterChunks.get(wi);
-                    float wdx = wc.cx * 16f + 8f - camX, wdz = wc.cz * 16f + 8f - camZ;
+                    float wdx = wc.cx * Chunk.SX + Chunk.SX * 0.5f - camX, wdz = wc.cz * Chunk.SZ + Chunk.SZ * 0.5f - camZ;
                     float dist = (float) Math.sqrt(wdx * wdx + wdz * wdz);
                     waterScratch[cnt[waterBucketOf(dist)]++] = wc;
                 }

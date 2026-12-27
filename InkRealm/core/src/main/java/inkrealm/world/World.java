@@ -126,13 +126,13 @@ public class World implements Disposable {
         for (int i = 0; i < chunkCacheVals.length; i++) chunkCacheVals[i] = null;
     }
 
-    public Chunk getChunkAt(int x, int z) { return getChunk(x >> 4, z >> 4); }
+    public Chunk getChunkAt(int x, int z) { return getChunk(x >> Chunk.SHIFT, z >> Chunk.SHIFT); }
 
     public int getBlock(int x, int y, int z) {
         if (y < Chunk.MIN_Y || y >= Chunk.MAX_Y) return 0;
         Chunk c = getChunkAt(x, z);
         if (c == null) return 0;
-        return c.get(x & 15, y, z & 15);
+        return c.get(x & Chunk.MASK, y, z & Chunk.MASK);
     }
 
     public boolean isSolidAt(int x, int y, int z) { return Blocks.isSolid(getBlock(x, y, z)); }
@@ -164,7 +164,7 @@ public class World implements Disposable {
         if (record) edits.put(posKey(x, y, z), id);
         Chunk c = getChunkAt(x, z);
         if (c == null) return false;
-        int lx = x & 15, lz = z & 15;
+        int lx = x & Chunk.MASK, lz = z & Chunk.MASK;
         int oldId;
         synchronized (c) {
             oldId = c.get(lx, y, lz);
@@ -229,9 +229,9 @@ public class World implements Disposable {
                         for (java.util.Map.Entry<Long, Integer> e : edits.entrySet()) {
                             long pk = e.getKey();
                             int px = keyX(pk), pz = keyZ(pk);
-                            if ((px >> 4) == cx && (pz >> 4) == cz) {
+                            if ((px >> Chunk.SHIFT) == cx && (pz >> Chunk.SHIFT) == cz) {
                                 int py = keyY(pk);
-                                if (py >= Chunk.MIN_Y && py < Chunk.MAX_Y) c.set(px & 15, py, pz & 15, e.getValue());
+                                if (py >= Chunk.MIN_Y && py < Chunk.MAX_Y) c.set(px & Chunk.MASK, py, pz & Chunk.MASK, e.getValue());
                             }
                         }
                         c.rebuildLightIndex();
@@ -362,7 +362,7 @@ public class World implements Disposable {
         preloadDistance = preload;
         int loadRadius = radius + preload;
         ensureOffsets(loadRadius + 1);
-        int pcx = (int) Math.floor(playerX) >> 4, pcz = (int) Math.floor(playerZ) >> 4;
+        int pcx = (int) Math.floor(playerX) >> Chunk.SHIFT, pcz = (int) Math.floor(playerZ) >> Chunk.SHIFT;
 
         // drain generated chunks and mark neighbors for remeshing
         Long nk;
