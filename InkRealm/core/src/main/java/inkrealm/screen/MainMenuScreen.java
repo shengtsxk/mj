@@ -119,14 +119,18 @@ public class MainMenuScreen extends InkScreen {
         left.add(contBtn).width(352).height(60).left().padBottom(10).row();
 
         Table row2 = new Table();
-        InkButton multiBtn = new InkButton("联 机 大 厅", InkButton.INK, 24, true, 171, 48, new Runnable() {
+        InkButton multiBtn = new InkButton("联 机 大 厅", InkButton.INK, 20, true, 110, 48, new Runnable() {
             @Override public void run() { game.go(new MultiplayerScreen(game)); }
         });
-        InkButton modBtn = new InkButton("模 组 管 理", InkButton.INK, 24, true, 171, 48, new Runnable() {
+        InkButton modBtn = new InkButton("模 组 管 理", InkButton.INK, 20, true, 110, 48, new Runnable() {
             @Override public void run() { game.go(new ModsScreen(game, true)); }
         });
-        row2.add(multiBtn).width(171).height(48).padRight(10);
-        row2.add(modBtn).width(171).height(48);
+        InkButton guideBtn = new InkButton("玩 法 介 绍", InkButton.CELADON, 20, true, 110, 48, new Runnable() {
+            @Override public void run() { game.go(new GuideScreen(game)); }
+        });
+        row2.add(multiBtn).width(110).height(48).padRight(11);
+        row2.add(modBtn).width(110).height(48).padRight(11);
+        row2.add(guideBtn).width(110).height(48);
         left.add(row2).left().padBottom(14).row();
 
         Table row3 = new Table();

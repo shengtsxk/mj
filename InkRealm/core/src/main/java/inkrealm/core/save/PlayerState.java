@@ -19,6 +19,9 @@ public class PlayerState {
     /** 1.3.0 survival vitals: health (100 max) and equipped armour items [helmet, chest, legs, boots]. */
     public float hp = 100f;
     public int[] armor = new int[4];
+    /** 1.10.14 跨位面传送：记录进入地府/天庭前在人间的位置，从返回门走出时回到原处。 */
+    public boolean portalReturnSet = false;
+    public float portalReturnX, portalReturnY, portalReturnZ;
     /** 1.6.0: survival players receive 30 silver once for trading with villagers. */
     public boolean gotStarterSilver = false;
 

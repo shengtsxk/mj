@@ -28,7 +28,7 @@ public final class Shaders {
             "  // this shader with u_wave=0, so a uniform branch skips 2 sin() + muls for every terrain vertex.\n" +
             "  if (u_wave > 0.0) {\n" +
             "    float w = sin(p.x * 0.65 + u_time * 1.5 + p.z * 0.5) * 0.55 + sin(p.z * 1.1 - u_time * 1.15 + p.x * 0.2) * 0.25 + 0.7;\n" +
-            "    p.y += u_wave * w * 0.042;\n" +
+            "    p.y += u_wave * w * 0.055;\n" +
             "  }\n" +
             "  gl_Position = u_projView * vec4(p, 1.0);\n" +
             "  v_uv = a_texCoord0;\n" +
@@ -79,6 +79,8 @@ public final class Shaders {
             "      float up = 0.72 + 0.28 * max(d.y / max(dist, 0.001), 0.0);\n" +
             "      lamp += u_lcol[i] * att * up;\n" +
             "    }\n" +
+            "    // 1.10.14: 多盏近灯叠加时钳制总亮度，避免玄曜石/深色方块被洗成惨白。\n" +
+            "    lamp = min(lamp, vec3(1.38));\n" +
             "    base += albedo * lamp;\n" +
             "  }\n" +
             "  vec3 glow = t.rgb * vec3(1.62, 1.36, 0.98) * u_tint;\n" +
@@ -90,73 +92,95 @@ public final class Shaders {
 
     public static final String WATER_VERT = WORLD_VERT;
 
+    /** 1.10.14 镜面感动态水面：天空反射 / 菲涅尔 / 多层波纹 / 太阳金色波光 / 灯笼倒影。 */
     public static final String WATER_FRAG = PRECISION +
             "uniform sampler2D u_tex;\n" +
             "uniform vec3 u_fogColor;\n" +
             "uniform vec3 u_light;\n" +
             "uniform float u_alpha;\n" +
+            "uniform vec3 u_seasonTint;\n" +
+            "uniform float u_lnum;\n" +
+            "uniform vec3 u_lpos[10];\n" +
+            "uniform vec3 u_lcol[10];\n" +
+            "uniform float u_linvr[10];\n" +
             "uniform float u_time;\n" +
             "uniform vec3 u_camPos;\n" +
             "uniform vec3 u_sunDir;\n" +
             "uniform vec3 u_sunColor;\n" +
             "uniform float u_day01;\n" +
             "uniform float u_dusk;\n" +
-            "uniform vec3 u_seasonTint;\n" +
-            "uniform float u_wet;\n" +
-            "uniform float u_lnum;\n" +
-            "uniform vec3 u_lpos[10];\n" +
-            "uniform vec3 u_lcol[10];\n" +
-            "uniform float u_linvr[10];\n" +
             "varying vec2 v_uv;\n" +
             "varying vec4 v_color;\n" +
             "varying vec3 v_wpos;\n" +
             "varying float v_fog;\n" +
             "void main() {\n" +
-            "  vec2 duv = v_uv + vec2(sin(v_uv.y * 40.0 + u_time * 0.9), cos(v_uv.x * 40.0 - u_time * 0.7)) * 0.0011;\n" +
-            "  vec3 base = texture2D(u_tex, duv).rgb;\n" +
+            "  float t = u_time;\n" +
             "  vec3 viewDir = normalize(u_camPos - v_wpos);\n" +
-            "  // ---- animated ink ripples: perturb the normal for sun/moon glitter\n" +
-            "  float nx = sin(v_uv.x * 22.0 + v_uv.y * 9.0 + u_time * 1.5) * 0.09 + sin(v_uv.y * 37.0 - u_time * 1.1) * 0.05;\n" +
-            "  float nz = cos(v_uv.y * 19.0 - v_uv.x * 11.0 + u_time * 1.2) * 0.09 + cos(v_uv.x * 41.0 + u_time * 0.8) * 0.05;\n" +
-            "  vec3 n = normalize(vec3(nx, 1.0, nz));\n" +
-            "  vec3 col = base * v_color.r * u_light * 1.06 * mix(vec3(1.0), u_seasonTint, 0.22);\n" +
-            "  col = mix(col, vec3(0.20, 0.46, 0.78) * u_light, 0.22);\n" +
-            "  float f1 = 1.0 - max(dot(n, viewDir), 0.0);\n" +
-            "  float fres = f1 * f1 * f1;\n" +
-            "  col = mix(col, u_fogColor * 1.04, fres * 0.34);\n" +
-            "  // rolling highlight bands\n" +
-            "  float rip = smoothstep(0.60, 0.97, sin(v_uv.x * 16.0 + u_time * 1.1 + v_uv.y * 20.0) * 0.5 + sin(v_uv.y * 28.0 - u_time * 0.8) * 0.5 + 0.5);\n" +
-            "  col = mix(col, vec3(0.86, 0.94, 1.0) * u_light, rip * 0.24);\n" +
-            "  // sun glint by day, cool moon path at night\n" +
-            "  vec3 sdir = u_sunDir;\n" + // 1.10.3: env.sunDir is already unit length (normalized once on CPU)
-            "  vec3 reflS = reflect(-sdir, n);\n" +
-            "  // 1.10.3: integer-exponent pow() replaced by multiply chains (mobile GPUs emulate pow via exp2/log2)\n" +
-            "  float sdot = max(dot(reflS, viewDir), 0.0);\n" +
-            "  float s2 = sdot * sdot; float s4 = s2 * s2; float s8 = s4 * s4; float s16 = s8 * s8;\n" +
-            "  float sunSpec = s16 * s16 * s16 * s16 * s4 * s2;\n" + // sdot^70 = ^64 * ^4 * ^2
+            "  // 多层流动波纹法线（世界坐标，避免贴图格子重复感）\n" +
+            "  vec2 p = vec2(v_wpos.x + v_wpos.z * 0.57, v_wpos.z - v_wpos.x * 0.41);\n" +
+            "  float wa = sin(p.x * 0.58 + t * 1.35 + sin(p.y * 0.41 + t * 0.35) * 1.15);\n" +
+            "  float wb = sin(p.y * 0.86 - t * 1.05 + p.x * 0.24 + sin(p.x * 0.33 + t * 0.5) * 0.8);\n" +
+            "  float wc = sin((p.x + p.y) * 1.75 + t * 2.15);\n" +
+            "  float wd = cos(p.x * 2.45 - p.y * 1.95 - t * 1.65);\n" +
+            "  float we = sin(p.x * 4.7 + p.y * 3.9 + t * 2.8);\n" +
+            "  vec3 n = normalize(vec3(wa * 0.070 + wc * 0.036 + wd * 0.022 + we * 0.010, 1.0, wb * 0.078 + wc * 0.030 - wd * 0.024 + we * 0.008));\n" +
+            "  vec2 duv = v_uv + n.xz * 0.0022;\n" +
+            "  vec3 tex = texture2D(u_tex, duv).rgb;\n" +
+            "  float ndv = max(dot(n, viewDir), 0.0);\n" +
+            "  float f = 1.0 - ndv; float f2 = f * f; float f4 = f2 * f2;\n" +
+            "  float fres = 0.035 + 0.965 * f4 * f;\n" +
+            "  // 水体本色：参考图里的深蓝—青蓝湖水\n" +
+            "  vec3 body = vec3(0.022, 0.080, 0.155) * (0.42 + 0.66 * u_day01);\n" +
+            "  body = mix(body, u_light * vec3(0.050, 0.150, 0.260), 0.42);\n" +
+            "  body = mix(body, tex * vec3(0.18, 0.46, 0.74) * (0.35 + 0.65 * u_day01), 0.20);\n" +
+            "  body *= mix(vec3(1.0), u_seasonTint, 0.14);\n" +
+            "  // 解析天空反射：地平线暖色 + 天顶蓝 + 云层柔光\n" +
+            "  vec3 refl = reflect(-viewDir, n);\n" +
+            "  float rUp = clamp(refl.y * 0.5 + 0.5, 0.0, 1.0);\n" +
+            "  vec3 skyTopD = vec3(0.12, 0.36, 0.76);\n" +
+            "  vec3 skyHorD = vec3(0.78, 0.82, 0.84);\n" +
+            "  vec3 skyTopN = vec3(0.018, 0.044, 0.10);\n" +
+            "  vec3 skyHorN = vec3(0.075, 0.13, 0.22);\n" +
+            "  vec3 skyTop = mix(skyTopN, skyTopD, u_day01);\n" +
+            "  vec3 skyHor = mix(skyHorN, skyHorD, u_day01);\n" +
+            "  vec3 reflSky = mix(skyHor, skyTop, smoothstep(0.02, 0.62, rUp));\n" +
+            "  // 晚霞 / 日出金橙光带\n" +
+            "  float sunSide = max(dot(normalize(vec2(refl.x, refl.z) + vec2(0.0001)), normalize(vec2(u_sunDir.x, u_sunDir.z) + vec2(0.0001))), 0.0);\n" +
+            "  vec3 duskCol = vec3(1.15, 0.62, 0.28);\n" +
+            "  reflSky = mix(reflSky, duskCol, u_day01 * u_dusk * (0.22 + 0.55 * sunSide * (1.0 - smoothstep(0.0, 0.5, rUp))));\n" +
+            "  float cloudBand = sin(refl.x * 3.2 + t * 0.05) * 0.5 + sin(refl.z * 4.1 - t * 0.04) * 0.5;\n" +
+            "  reflSky += vec3(0.85, 0.90, 0.96) * smoothstep(0.25, 0.78, cloudBand) * 0.16 * u_day01;\n" +
+            "  vec3 col = mix(body, reflSky, clamp(fres * 0.88, 0.0, 0.88));\n" +
+            "  // 波纹高光与涟漪带\n" +
+            "  float rip = smoothstep(0.72, 0.99, wa * 0.5 + 0.5) * smoothstep(0.0, 0.35, abs(wb));\n" +
+            "  col = mix(col, vec3(0.78, 0.90, 1.0) * (0.25 + 0.85 * u_day01), rip * 0.20);\n" +
+            "  float crest = smoothstep(0.58, 0.98, wc * 0.5 + 0.5);\n" +
+            "  col += vec3(0.80, 0.92, 1.0) * crest * 0.045 * (0.4 + 0.6 * u_day01);\n" +
+            "  // 太阳波光：窄高光 + 宽光晕，形成参考图里的金色水光之路\n" +
+            "  vec3 sdir = u_sunDir;\n" +
+            "  float sdot = max(dot(reflect(-sdir, n), viewDir), 0.0);\n" +
+            "  float s2 = sdot * sdot; float s4 = s2 * s2; float s8 = s4 * s4; float s16 = s8 * s8; float s32 = s16 * s16;\n" +
+            "  float s64 = s32 * s32; float s128 = s64 * s64; float s256 = s128 * s128;\n" +
+            "  float glint = s256 * 3.4 + s64 * 0.55 + s16 * 0.10;\n" +
+            "  col += u_sunColor * glint * u_day01 * (0.70 + 0.55 * u_dusk);\n" +
             "  float mdot = max(dot(reflect(sdir, n), viewDir), 0.0);\n" +
-            "  float m2 = mdot * mdot; float m4 = m2 * m2; float m8 = m4 * m4; float m16 = m8 * m8;\n" +
-            "  float m32 = m16 * m16; float m64 = m32 * m32;\n" +
-            "  float moonSpec = m64 * m16 * m8 * m2;\n" + // mdot^90 = ^64 * ^16 * ^8 * ^2
-
-            "  col += u_sunColor * sunSpec * (0.55 + 0.55 * u_dusk) * u_day01;\n" +
-            "  col += vec3(0.70, 0.82, 0.98) * moonSpec * (1.0 - u_day01) * 0.46;\n" +
-            "  // lanterns reflecting on the water surface\n" +
+            "  float m2 = mdot * mdot; float m4 = m2 * m2; float m8 = m4 * m4; float m16 = m8 * m8; float m32 = m16 * m16; float m64 = m32 * m32;\n" +
+            "  col += vec3(0.72, 0.84, 1.0) * m64 * (1.0 - u_day01) * 0.85;\n" +
+            "  // 灯笼倒影\n" +
             "  if (u_lnum > 0.5) {\n" +
             "    for (int i = 0; i < 10; i++) {\n" +
             "      if (float(i) >= u_lnum) break;\n" +
             "      vec3 d = u_lpos[i] - v_wpos;\n" +
             "      float dist = length(d);\n" +
             "      float att = clamp(1.0 - dist * u_linvr[i], 0.0, 1.0);\n" +
-            "      float band = 0.55 + 0.45 * sin(v_uv.x * 30.0 + float(i) * 2.1 + u_time * 1.4);\n" +
+            "      float band = 0.55 + 0.45 * sin(p.x * 4.0 + float(i) * 2.1 + t * 1.4);\n" +
             "      float gd = max(dot(normalize(vec3(d.x, 0.35, d.z)), viewDir), 0.0);\n" +
-            "      float g2 = gd * gd;\n" +
-            "      float glint = g2 * g2 * g2;\n" +
-            "      col += u_lcol[i] * att * att * band * (0.22 + 0.38 * glint);\n" +
+            "      float g2 = gd * gd; float gl = g2 * g2 * g2;\n" +
+            "      col += u_lcol[i] * att * att * band * (0.24 + 0.42 * gl);\n" +
             "    }\n" +
             "  }\n" +
             "  col = mix(col, u_fogColor, v_fog);\n" +
-            "  gl_FragColor = vec4(col, u_alpha * mix(1.0, 0.56, v_fog));\n" +
+            "  gl_FragColor = vec4(col, clamp(u_alpha + fres * 0.08, 0.0, 0.985) * mix(1.0, 0.78, v_fog));\n" +
             "}\n";
 
     public static final String SPRITE_VERT =
@@ -201,6 +225,7 @@ public final class Shaders {
             "uniform sampler2D u_moonTex;\n" +
             "uniform float u_season;\n" +
             "uniform float u_lightning;\n" +
+            "uniform float u_dim;\n" +
             "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
             "float hash31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n" +
             "float inkNoise2(vec2 p) {\n" +
@@ -395,6 +420,38 @@ public final class Shaders {
             "  float horizonGlow = exp(-max(elev, 0.0) * 7.5);\n" +
             "  sky = mix(sky, hazeLow, horizonGlow * 0.26);\n" +
             "  sky += vec3(0.03, 0.035, 0.04) * day01 * exp(-abs(elev) * 4.0);\n" +
+            "  // 1.10.14 地府赤霄与天庭金云：完全替换人间天空\n" +
+            "  if (u_dim > 0.5) {\n" +
+            "    vec3 rs;\n" +
+            "    if (u_dim > 1.5) {\n" +
+            "      vec3 hTop = vec3(0.26, 0.50, 0.92);\n" +
+            "      vec3 hHor = vec3(1.00, 0.86, 0.64);\n" +
+            "      rs = mix(hHor, hTop, smoothstep(-0.06, 0.62, elev));\n" +
+            "      float band = fbm4(vec2(az * 2.2, elev * 5.0) + vec2(u_time * 0.012, 0.0));\n" +
+            "      vec3 gold = vec3(1.08, 0.90, 0.60);\n" +
+            "      float lowGlow = exp(-max(elev, 0.0) * 5.5);\n" +
+            "      rs = mix(rs, gold, lowGlow * 0.55);\n" +
+            "      float cl = smoothstep(0.46, 0.74, band) * smoothstep(-0.02, 0.22, elev);\n" +
+            "      vec3 cloudC = mix(vec3(0.96, 0.92, 0.90), vec3(1.10, 0.92, 0.72), smoothstep(0.25, 0.8, elev));\n" +
+            "      rs = mix(rs, cloudC, cl * 0.74);\n" +
+            "      float beam = pow(max(dot(dir, sdir), 0.0), 18.0);\n" +
+            "      rs += vec3(1.0, 0.86, 0.52) * beam * 0.75;\n" +
+            "      rs += vec3(1.0, 0.95, 0.78) * pow(max(dot(dir, sdir), 0.0), 120.0) * 1.2;\n" +
+            "    } else {\n" +
+            "      float em = fbm4(vec2(az * 2.6, elev * 5.5) + vec2(u_time * 0.018, u_time * 0.007));\n" +
+            "      rs = mix(vec3(0.11, 0.018, 0.022), vec3(0.46, 0.085, 0.045), smoothstep(-0.12, 0.70, elev));\n" +
+            "      float ember = smoothstep(0.50, 0.82, em) * (0.5 + 0.5 * smoothstep(-0.2, 0.4, elev));\n" +
+            "      rs += vec3(0.95, 0.28, 0.06) * ember * 0.42;\n" +
+            "      float crack = smoothstep(0.62, 0.78, fbm3(dir.xz * 4.2 + vec2(u_time * 0.03, 0.0)));\n" +
+            "      rs += vec3(0.80, 0.14, 0.04) * crack * 0.22;\n" +
+            "      float bloodGlow = pow(max(dot(dir, mdir), 0.0), 22.0);\n" +
+            "      rs += vec3(0.90, 0.12, 0.06) * bloodGlow * 0.38;\n" +
+            "      float bDisc = smoothstep(1.0, 0.90, length(vec2(dot(dir, normalize(cross(mdir, vec3(0.0, 1.0, 0.0001)))), dot(dir, cross(mdir, normalize(cross(mdir, vec3(0.0, 1.0, 0.0001))))))) * 22.0) * step(0.0, dot(dir, mdir));\n" +
+            "      rs = mix(rs, vec3(0.86, 0.16, 0.08), bDisc * 0.75);\n" +
+            "    }\n" +
+            "    gl_FragColor = vec4(clamp(rs, 0.0, 1.6), 1.0);\n" +
+            "    return;\n" +
+            "  }\n" +
             "  gl_FragColor = vec4(clamp(sky, 0.0, 1.6), 1.0);\n" +
             "}\n";
 
@@ -701,6 +758,7 @@ public final class Shaders {
             "uniform sampler2D u_moonTex;\n" +
             "uniform float u_season;\n" +
             "uniform float u_lightning;\n" +
+            "uniform float u_dim;\n" +
             "float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n" +
             "float hash31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n" +
             "float noise2(vec2 p) {\n" +
@@ -816,6 +874,39 @@ public final class Shaders {
             "  sky = mix(sky, fogSky, fogW * (0.55 + 0.35 * (1.0 - smoothstep(0.0, 0.35, elev))));\n" +
             "  sky += vec3(0.62, 0.72, 0.95) * u_lightning * 0.35;\n" +
             "  sky += vec3(0.03, 0.035, 0.04) * day01 * exp(-abs(elev) * 4.0);\n" +
+            "  // 1.10.14 地府赤霄与天庭金云：完全替换人间天空\n" +
+            "  if (u_dim > 0.5) {\n" +
+            "    float az = atan(dir.x, dir.z);\n" +
+            "    vec3 rs;\n" +
+            "    if (u_dim > 1.5) {\n" +
+            "      vec3 hTop = vec3(0.26, 0.50, 0.92);\n" +
+            "      vec3 hHor = vec3(1.00, 0.86, 0.64);\n" +
+            "      rs = mix(hHor, hTop, smoothstep(-0.06, 0.62, elev));\n" +
+            "      float band = (noise2(vec2(az * 2.2, elev * 5.0) + vec2(u_time * 0.012, 0.0)) * 0.65 + noise2(vec2(az * 4.4, elev * 10.0) + vec2(u_time * 0.02, 1.3)) * 0.35);\n" +
+            "      vec3 gold = vec3(1.08, 0.90, 0.60);\n" +
+            "      float lowGlow = exp(-max(elev, 0.0) * 5.5);\n" +
+            "      rs = mix(rs, gold, lowGlow * 0.55);\n" +
+            "      float cl = smoothstep(0.46, 0.74, band) * smoothstep(-0.02, 0.22, elev);\n" +
+            "      vec3 cloudC = mix(vec3(0.96, 0.92, 0.90), vec3(1.10, 0.92, 0.72), smoothstep(0.25, 0.8, elev));\n" +
+            "      rs = mix(rs, cloudC, cl * 0.74);\n" +
+            "      float beam = pow(max(dot(dir, sdir), 0.0), 18.0);\n" +
+            "      rs += vec3(1.0, 0.86, 0.52) * beam * 0.75;\n" +
+            "      rs += vec3(1.0, 0.95, 0.78) * pow(max(dot(dir, sdir), 0.0), 120.0) * 1.2;\n" +
+            "    } else {\n" +
+            "      float em = (noise2(vec2(az * 2.6, elev * 5.5) + vec2(u_time * 0.018, u_time * 0.007)) * 0.65 + noise2(vec2(az * 5.2, elev * 11.0) + vec2(u_time * 0.03, 2.1)) * 0.35);\n" +
+            "      rs = mix(vec3(0.11, 0.018, 0.022), vec3(0.46, 0.085, 0.045), smoothstep(-0.12, 0.70, elev));\n" +
+            "      float ember = smoothstep(0.50, 0.82, em) * (0.5 + 0.5 * smoothstep(-0.2, 0.4, elev));\n" +
+            "      rs += vec3(0.95, 0.28, 0.06) * ember * 0.42;\n" +
+            "      float crack = smoothstep(0.62, 0.78, noise2(dir.xz * 4.2 + vec2(u_time * 0.03, 0.0)));\n" +
+            "      rs += vec3(0.80, 0.14, 0.04) * crack * 0.22;\n" +
+            "      float bloodGlow = pow(max(dot(dir, mdir), 0.0), 22.0);\n" +
+            "      rs += vec3(0.90, 0.12, 0.06) * bloodGlow * 0.38;\n" +
+            "      float bDisc = smoothstep(1.0, 0.90, length(vec2(dot(dir, normalize(cross(mdir, vec3(0.0, 1.0, 0.0001)))), dot(dir, cross(mdir, normalize(cross(mdir, vec3(0.0, 1.0, 0.0001))))))) * 22.0) * step(0.0, dot(dir, mdir));\n" +
+            "      rs = mix(rs, vec3(0.86, 0.16, 0.08), bDisc * 0.75);\n" +
+            "    }\n" +
+            "    gl_FragColor = vec4(clamp(rs, 0.0, 1.6), 1.0);\n" +
+            "    return;\n" +
+            "  }\n" +
             "  gl_FragColor = vec4(clamp(sky, 0.0, 1.6), 1.0);\n" +
             "}\n";
 

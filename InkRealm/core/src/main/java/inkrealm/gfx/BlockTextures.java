@@ -876,6 +876,146 @@ public final class BlockTextures {
         }
     }
 
+
+    /** 1.10.14: 地府/天庭方块 218..227 与羽翼/烟花/符箓/神兵 228..241。 */
+    private static void paintRealmTiles(Pixmap p) {
+        // 218 lava — bright molten crust with golden veins
+        noiseFill(p, 218, rgb(0.95f, 0.32f, 0.04f), rgb(1.0f, 0.72f, 0.16f), 0.36f, 2181);
+        for (int i = 0; i < 22; i++) {
+            int x = (int)(rnd(i,1,2182) * 15), y = (int)(rnd(i,2,2183) * 15);
+            int c = rnd(i,3,2184) > 0.55f ? rgb(1.0f, 0.92f, 0.48f) : rgb(0.55f, 0.10f, 0.02f);
+            px(p, 218, x, y, c); px(p, 218, x + 1, y, c); if (rnd(i,4,2185) > 0.4f) px(p, 218, x, y + 1, c);
+        }
+        // 219 underworld portal — violet-magenta vortex
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            float dx = x - 7.5f, dy = y - 7.5f, d = (float) Math.sqrt(dx * dx + dy * dy);
+            float sw = (float) Math.sin(Math.atan2(dy, dx) * 3f + d * 0.85f);
+            float k = Math.max(0f, 1f - d / 10.5f);
+            float r = 0.20f + 0.30f * k + 0.12f * sw, g = 0.03f + 0.10f * k, b = 0.30f + 0.42f * k + 0.14f * sw;
+            px(p, 219, x, y, rgb(r, g, b));
+        }
+        for (int i = 0; i < 8; i++) px(p, 219, 4 + (i * 5) % 9, 3 + (i * 7) % 10, rgb(0.94f, 0.62f, 1.0f));
+        // 220 heaven portal — golden-white radiance
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            float dx = x - 7.5f, dy = y - 7.5f, d = (float) Math.sqrt(dx * dx + dy * dy);
+            float ray = 0.5f + 0.5f * (float) Math.sin(Math.atan2(dy, dx) * 6f + d * 0.6f);
+            float k = Math.max(0f, 1f - d / 10.5f);
+            px(p, 220, x, y, rgb(0.62f + 0.38f * k + 0.18f * ray, 0.58f + 0.34f * k, 0.36f + 0.52f * k * k + 0.1f * ray));
+        }
+        // 221 nether brick — dark crimson brick and mortar
+        noiseFill(p, 221, rgb(0.27f, 0.07f, 0.08f), rgb(0.40f, 0.11f, 0.11f), 0.34f, 2211);
+        for (int y = 3; y < 16; y += 5) for (int x = 0; x < 16; x++) px(p, 221, x, y, rgb(0.10f, 0.035f, 0.04f));
+        for (int row = 0; row < 3; row++) {
+            int off = (row & 1) * 4;
+            for (int x = off; x < 16; x += 8) for (int y = row * 5 + 1; y < Math.min(16, row * 5 + 5); y++) px(p, 221, x, y, rgb(0.11f, 0.04f, 0.045f));
+        }
+        for (int i = 0; i < 12; i++) px(p, 221, (int)(rnd(i,1,2212)*16), (int)(rnd(i,2,2213)*16), rgb(0.55f, 0.18f, 0.16f));
+        // 222 soul sand — ash brown-teal with ghostly faces
+        noiseFill(p, 222, rgb(0.25f, 0.21f, 0.19f), rgb(0.36f, 0.34f, 0.30f), 0.40f, 2221);
+        for (int[] f : new int[][]{{3,4},{10,9}}) {
+            px(p, 222, f[0], f[1], rgb(0.06f, 0.09f, 0.10f)); px(p, 222, f[0] + 2, f[1], rgb(0.06f, 0.09f, 0.10f));
+            px(p, 222, f[0] + 1, f[1] + 2, rgb(0.06f, 0.09f, 0.10f)); px(p, 222, f[0] + 1, f[1] + 3, rgb(0.74f, 0.86f, 0.82f));
+        }
+        // 223 hell fire — layered orange/gold flame body
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            float fx = Math.abs(x - 7.5f) / 8f, fy = y / 15f;
+            float wave = 0.55f + 0.28f * (float) Math.sin(x * 1.3f + y * 0.45f);
+            float c = Math.max(0f, 1f - fx * 1.45f - (1f - fy) * wave * 0.7f);
+            float r = 0.55f + 0.45f * c, g = 0.12f + 0.78f * c * c, b = 0.03f + 0.30f * c * c * c;
+            px(p, 223, x, y, rgb(r, g, b));
+        }
+        // 224 heaven brick — warm white-gold jade brick
+        noiseFill(p, 224, rgb(0.84f, 0.81f, 0.72f), rgb(0.94f, 0.91f, 0.83f), 0.32f, 2241);
+        for (int y = 0; y < 16; y += 8) for (int x = 0; x < 16; x++) px(p, 224, x, y, rgb(0.68f, 0.56f, 0.36f));
+        for (int row = 0; row < 2; row++) { int off = row * 8; for (int y = row * 8; y < row * 8 + 8; y++) px(p, 224, off, y, rgb(0.72f, 0.60f, 0.38f)); }
+        for (int i = 0; i < 5; i++) px(p, 224, (int)(rnd(i,2,2242)*16), (int)(rnd(i,3,2243)*16), rgb(1.0f, 0.96f, 0.82f));
+        // 225 heaven stone — pale blue jade with cloud swirls
+        noiseFill(p, 225, rgb(0.68f, 0.78f, 0.84f), rgb(0.80f, 0.88f, 0.92f), 0.38f, 2251);
+        for (int i = 0; i < 3; i++) for (int k = 0; k < 9; k++) {
+            int x = (i * 6 + k) % 16, y = (i * 5 + (k * k) / 9) % 15;
+            px(p, 225, x, y, rgb(0.95f, 0.97f, 0.99f)); px(p, 225, x, y + 1, rgb(0.55f, 0.68f, 0.78f));
+        }
+        // 226 heaven pillar — vermilion column wrapped with gold dragon
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            float e = 1f - Math.abs(x - 7.5f) / 8f;
+            px(p, 226, x, y, rgb(0.48f + 0.20f * e, 0.10f + 0.06f * e, 0.07f + 0.03f * e));
+        }
+        for (int i = 0; i < 16; i++) { int gx = 3 + (int)(Math.sin(i * 0.8f) * 3.5f + 3.5f); px(p, 226, gx, i, rgb(0.95f, 0.76f, 0.30f)); px(p, 226, gx + 1, i, rgb(0.72f, 0.52f, 0.18f)); }
+        px(p, 226, 0, 0, rgb(0.82f, 0.64f, 0.26f)); px(p, 226, 15, 15, rgb(0.82f, 0.64f, 0.26f));
+        // 227 cloud block — soft white cloud puff with pale pink shade
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            float n = (float)Math.sin(x * 0.7f) * 0.5f + (float)Math.cos(y * 0.55f) * 0.5f + rnd(x,y,2271) * 0.35f;
+            px(p, 227, x, y, n > 0.28f ? rgb(1.0f, 0.985f, 0.97f) : (n > -0.18f ? rgb(0.89f, 0.91f, 0.96f) : rgb(0.76f, 0.82f, 0.92f)));
+        }
+        // ---- items 228..241
+        // 228 阴符 — black-purple talisman with crimson seal
+        fill(p, 228, rgb(0.05f, 0.03f, 0.08f));
+        for (int y = 1; y < 15; y++) for (int x = 4; x < 12; x++) px(p, 228, x, y, (y % 4 == 0) ? rgb(0.28f, 0.10f, 0.38f) : rgb(0.16f, 0.07f, 0.24f));
+        for (int y = 4; y <= 11; y++) { px(p, 228, 8, y, rgb(0.92f, 0.70f, 0.28f)); if ((y & 1) == 0) { px(p, 228, 7, y, rgb(0.92f, 0.70f, 0.28f)); px(p, 228, 9, y, rgb(0.92f, 0.70f, 0.28f)); } }
+        for (int y = 9; y <= 11; y++) for (int x = 6; x <= 10; x++) px(p, 228, x, y, rgb(0.80f, 0.14f, 0.12f));
+        // 229 仙符 — ivory/gold talisman with cyan cloud
+        fill(p, 229, rgb(0.90f, 0.85f, 0.68f));
+        for (int y = 1; y < 15; y++) for (int x = 4; x < 12; x++) px(p, 229, x, y, (y % 5 == 0) ? rgb(0.83f, 0.68f, 0.38f) : rgb(0.96f, 0.92f, 0.78f));
+        for (int k = 0; k < 7; k++) { px(p, 229, 6 + k, 8, rgb(0.26f, 0.62f, 0.72f)); px(p, 229, 9 - k, 7, rgb(0.36f, 0.74f, 0.80f)); }
+        for (int y = 4; y <= 6; y++) for (int x = 7; x <= 9; x++) px(p, 229, x, y, rgb(0.92f, 0.74f, 0.26f));
+        // 230 羽翼 — cyan-white feathered wings
+        fill(p, 230, rgb(0.10f, 0.13f, 0.16f));
+        for (int side = -1; side <= 1; side += 2) for (int i = 0; i < 7; i++) {
+            int bx = 7 + side * (2 + i), by = 11 - (i * 6) / 7;
+            for (int k = 0; k < 5; k++) px(p, 230, bx + side * (k / 3), by - k, k == 4 ? rgb(0.58f, 0.86f, 0.96f) : (k % 2 == 0 ? rgb(0.90f, 0.97f, 1.0f) : rgb(0.74f, 0.90f, 0.96f)));
+        }
+        for (int y = 4; y <= 12; y++) px(p, 230, 7, y, rgb(0.95f, 0.82f, 0.42f));
+        // 231 烟花火箭 — red/gold rocket with stick
+        fill(p, 231, rgb(0.10f, 0.12f, 0.14f));
+        for (int y = 3; y <= 11; y++) for (int x = 5; x <= 10; x++) px(p, 231, x, y, (x == 5 || x == 10) ? rgb(0.72f, 0.18f, 0.14f) : ((y + x) % 3 == 0 ? rgb(0.98f, 0.84f, 0.40f) : rgb(0.90f, 0.32f, 0.22f)));
+        for (int x = 6; x <= 9; x++) px(p, 231, x, 2, rgb(0.98f, 0.86f, 0.42f));
+        px(p, 231, 7, 1, rgb(1.0f, 0.96f, 0.70f)); px(p, 231, 8, 1, rgb(1.0f, 0.96f, 0.70f));
+        for (int y = 12; y <= 15; y++) px(p, 231, 7, y, rgb(0.60f, 0.42f, 0.22f));
+        // 232 水桶 — wooden pail with blue water
+        fill(p, 232, rgb(0.09f, 0.10f, 0.11f));
+        for (int y = 4; y <= 13; y++) for (int x = 3; x <= 12; x++) px(p, 232, x, y, y <= 6 ? rgb(0.22f, 0.56f, 0.90f) : ((x & 1) == 0 ? rgb(0.50f, 0.34f, 0.20f) : rgb(0.40f, 0.26f, 0.15f)));
+        for (int x = 3; x <= 12; x++) { px(p, 232, x, 4, rgb(0.74f, 0.84f, 0.92f)); px(p, 232, x, 9, rgb(0.26f, 0.27f, 0.28f)); }
+        for (int x = 4; x <= 11; x++) px(p, 232, x, 14, rgb(0.28f, 0.18f, 0.10f));
+        // 233 岩浆桶 — pail glowing orange
+        fill(p, 233, rgb(0.09f, 0.10f, 0.11f));
+        for (int y = 4; y <= 13; y++) for (int x = 3; x <= 12; x++) px(p, 233, x, y, y <= 6 ? rgb(1.0f, 0.66f, 0.14f) : ((x & 1) == 0 ? rgb(0.46f, 0.28f, 0.16f) : rgb(0.34f, 0.20f, 0.12f)));
+        for (int x = 3; x <= 12; x++) { px(p, 233, x, 4, rgb(1.0f, 0.92f, 0.48f)); px(p, 233, x, 9, rgb(0.32f, 0.20f, 0.14f)); }
+        for (int x = 4; x <= 11; x++) px(p, 233, x, 14, rgb(0.24f, 0.14f, 0.08f));
+        // 234 魂晶 — ghostly aqua crystal
+        fill(p, 234, rgb(0.08f, 0.09f, 0.12f));
+        for (int y = 2; y <= 13; y++) { int w = (int)((6.0f - Math.abs(y - 7.5f) * 0.55f)); for (int x = 8 - w; x <= 7 + w; x++) px(p, 234, x, y, (x - 8 + y) % 4 == 0 ? rgb(0.82f, 1.0f, 0.96f) : rgb(0.28f, 0.82f, 0.72f)); }
+        px(p, 234, 6, 5, rgb(0.95f, 1.0f, 0.98f)); px(p, 234, 9, 9, rgb(0.70f, 0.98f, 0.90f));
+        // 235 仙魄 — golden-white wisp
+        fill(p, 235, rgb(0.08f, 0.09f, 0.12f));
+        for (int y = 3; y <= 13; y++) for (int x = 4; x <= 11; x++) { float dx = x - 7.5f, dy = y - 7.5f, d = (float)Math.sqrt(dx*dx + dy*dy); if (d < 4.5f) px(p, 235, x, y, d < 2f ? rgb(1.0f, 0.97f, 0.78f) : (d < 3.4f ? rgb(1.0f, 0.84f, 0.38f) : rgb(0.80f, 0.62f, 0.24f))); }
+        for (int i = 0; i < 4; i++) px(p, 235, 4 + i * 2, 13 - (i & 1), rgb(1.0f, 0.92f, 0.56f));
+        // 236 阎罗令 — black-red jade token with flame seal
+        fill(p, 236, rgb(0.07f, 0.05f, 0.06f));
+        for (int y = 2; y <= 13; y++) for (int x = 4; x <= 11; x++) px(p, 236, x, y, (x == 4 || x == 11 || y == 2 || y == 13) ? rgb(0.78f, 0.58f, 0.22f) : rgb(0.24f, 0.05f, 0.07f));
+        for (int y = 5; y <= 10; y++) for (int x = 6; x <= 9; x++) px(p, 236, x, y, (x + y) % 3 == 0 ? rgb(0.96f, 0.36f, 0.18f) : rgb(0.62f, 0.10f, 0.10f));
+        // 237 玉帝法旨 — gold scroll with red seal
+        fill(p, 237, rgb(0.08f, 0.09f, 0.11f));
+        for (int y = 4; y <= 11; y++) for (int x = 2; x <= 13; x++) px(p, 237, x, y, (y == 4 || y == 11) ? rgb(0.76f, 0.56f, 0.22f) : rgb(0.96f, 0.86f, 0.50f));
+        for (int y = 3; y <= 12; y++) { px(p, 237, 1, y, rgb(0.62f, 0.38f, 0.18f)); px(p, 237, 14, y, rgb(0.62f, 0.38f, 0.18f)); }
+        for (int y = 6; y <= 9; y++) for (int x = 7; x <= 9; x++) px(p, 237, x, y, rgb(0.78f, 0.14f, 0.12f));
+        // 238 九转金丹 — glowing golden pill on red aura
+        fill(p, 238, rgb(0.10f, 0.08f, 0.08f));
+        for (int y = 2; y <= 13; y++) for (int x = 2; x <= 13; x++) { float dx = x - 7.5f, dy = y - 7.5f, d = (float)Math.sqrt(dx*dx + dy*dy); if (d < 5.6f) px(p, 238, x, y, d < 3.6f ? (dx + dy < -1.5f ? rgb(1.0f, 0.98f, 0.82f) : rgb(0.98f, 0.78f, 0.24f)) : (d < 4.8f ? rgb(0.72f, 0.36f, 0.12f) : rgb(0.48f, 0.12f, 0.10f))); }
+        // 239 混元珠 — swirling yin-yang pearl
+        fill(p, 239, rgb(0.08f, 0.09f, 0.11f));
+        for (int y = 2; y <= 13; y++) for (int x = 2; x <= 13; x++) { float dx = x - 7.5f, dy = y - 7.5f, d = (float)Math.sqrt(dx*dx + dy*dy); if (d < 5.8f) { boolean a = (dy < 0 && Math.hypot(dx + 2.2f, dy + 2.4f) > 2.2f) || Math.hypot(dx + 2.2f, dy + 2.4f) < 1.2f || (dy > 0 && Math.hypot(dx - 2.2f, dy - 2.4f) < 2.2f && Math.hypot(dx - 2.2f, dy - 2.4f) > 1.2f); px(p, 239, x, y, a ? rgb(0.10f, 0.11f, 0.14f) : rgb(0.94f, 0.92f, 0.82f)); } }
+        // 240 诛仙剑 — radiant gold-white blade with cyan edge
+        fill(p, 240, rgb(0.09f, 0.10f, 0.12f));
+        for (int i = 0; i < 10; i++) { px(p, 240, 12 - i, 2 + i, rgb(0.98f, 0.97f, 0.88f)); px(p, 240, 13 - i, 2 + i, rgb(0.56f, 0.86f, 0.94f)); px(p, 240, 11 - i, 2 + i, rgb(0.88f, 0.72f, 0.32f)); }
+        for (int i = 0; i < 4; i++) { px(p, 240, 3 + i, 12 - i, rgb(0.90f, 0.74f, 0.32f)); px(p, 240, 4 + i, 11 - i, rgb(0.50f, 0.34f, 0.14f)); }
+        px(p, 240, 2, 13, rgb(0.92f, 0.24f, 0.18f)); px(p, 240, 3, 14, rgb(0.92f, 0.24f, 0.18f)); px(p, 240, 1, 12, rgb(0.74f, 0.18f, 0.14f));
+        // 241 阎罗剑 — crimson-black blade with ember edge
+        fill(p, 241, rgb(0.09f, 0.08f, 0.09f));
+        for (int i = 0; i < 10; i++) { px(p, 241, 12 - i, 2 + i, rgb(0.80f, 0.20f, 0.16f)); px(p, 241, 13 - i, 2 + i, rgb(1.0f, 0.56f, 0.20f)); px(p, 241, 11 - i, 2 + i, rgb(0.22f, 0.08f, 0.10f)); }
+        for (int i = 0; i < 4; i++) { px(p, 241, 3 + i, 12 - i, rgb(0.40f, 0.28f, 0.16f)); px(p, 241, 4 + i, 11 - i, rgb(0.24f, 0.16f, 0.10f)); }
+        px(p, 241, 2, 13, rgb(0.90f, 0.76f, 0.34f)); px(p, 241, 3, 14, rgb(0.90f, 0.76f, 0.34f));
+    }
+
     /** 1.9.0 texture realism pass: per-pixel grain, top-left key light and bottom-right shade for every opaque tile. */
     private static void realismPass(Pixmap p) {
         for (int t = 0; t < 199; t++) {
@@ -1162,6 +1302,7 @@ public final class BlockTextures {
         paint17Tiles(p);
         // 1.9.0 bedrock, peach/willow/cherry trees & bed (tiles 199..207) + global realism pass
         paint19Tiles(p);
+        paintRealmTiles(p);
         realismPass(p);
 
         String dump = System.getProperty("inkrealm.dumpAtlas");

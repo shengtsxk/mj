@@ -330,6 +330,31 @@ public class InkRenderer implements Disposable {
                 * (1f - 0.86f * env.cloud) * (1f - 0.35f * env.precip) * (1f - 0.40f * env.snow) * (1f - 0.5f * env.fogAmt);
         env.sunFactor = MathUtils.clamp(env.sunFactor, 0f, 1f);
 
+        // 1.10.14 维度环境：地府赤烬幽暗、天庭金霞永昼（屏蔽人间天气与月相干扰）
+        if (opt.dimension == 1) {
+            env.day01 = 0.30f; env.skyDayParam = 0.22f; env.dusk = 0f; env.night = 0.70f;
+            env.light.set(0.52f, 0.29f, 0.25f);
+            env.fog.set(0.19f, 0.045f, 0.032f);
+            env.fogDensity = 0.0046f;
+            env.sunDir.set(0.12f, 0.08f, 0.88f).nor();
+            env.moonDir.set(-0.22f, 0.42f, 0.78f).nor();
+            env.sunColor.set(1.0f, 0.36f, 0.14f);
+            env.sunFactor = 0f; env.sunVisible = 0f;
+            env.cloud = 0f; env.precip = 0f; env.snow = 0f; env.thunder = 0f; env.wet = 0f; env.fogAmt = 0f; env.lightning = 0f;
+            env.seasonTint.set(1.04f, 0.84f, 0.76f);
+        } else if (opt.dimension == 2) {
+            env.day01 = 1.0f; env.skyDayParam = 0.50f; env.dusk = 0f; env.night = 0.0f;
+            env.light.set(1.14f, 1.08f, 1.02f);
+            env.fog.set(0.94f, 0.86f, 0.74f);
+            env.fogDensity = 0.0026f;
+            env.sunDir.set(0.24f, 0.58f, 0.78f).nor();
+            env.moonDir.set(-0.66f, 0.26f, -0.70f).nor();
+            env.sunColor.set(1.0f, 0.86f, 0.60f);
+            env.sunFactor = 1f; env.sunVisible = 0f;
+            env.cloud = 0f; env.precip = 0f; env.snow = 0f; env.thunder = 0f; env.wet = 0f; env.fogAmt = 0f; env.lightning = 0f;
+            env.seasonTint.set(1.04f, 1.00f, 0.94f);
+        }
+
         // sun position in view space & screen space for ray-traced shadows and god rays
         float[] v = cam.view.val;
         float sx = env.sunDir.x, sy2 = env.sunDir.y, sz = env.sunDir.z;
@@ -353,7 +378,7 @@ public class InkRenderer implements Disposable {
     private final float[] lightBestD = new float[MAX_LIGHTS];
     private final int[] lightBestX = new int[MAX_LIGHTS], lightBestY = new int[MAX_LIGHTS], lightBestZ = new int[MAX_LIGHTS], lightBestId = new int[MAX_LIGHTS];
 
-    private void refreshLights(World world, Vector3 camPos, float dt) {
+    private void refreshLights(World world, Vector3 camPos, float dt, int dim) {
         lightAccum += Math.min(0.12f, Math.max(0f, dt));
         float interval = mobileGpu ? 0.55f : 0.22f;
         float moveStep = mobileGpu ? 4.0f : 2.0f;
@@ -405,10 +430,23 @@ public class InkRenderer implements Disposable {
             boolean cool = def != null && def.coolLight;
             float lum = def == null ? 1f : def.luminance;
             float inten = (0.92f + lum * 0.62f) * (0.72f + 0.38f * env.night);
+            // 1.10.14 地府熔岩海 / 天庭玉灯密集，点光源如果按人间强度叠加会把近处玄曜石与玉砖洗成惨白；
+            // 位面内压暗点光，主要亮度交给 computeEnv 的维度环境光，保留灯笼/地狱火局部暖晕。
+            if (dim == 1) {
+                boolean molten = def != null && (def.id == Blocks.LAVA || def.id == Blocks.HELL_FIRE);
+                boolean portal = def != null && (def.id == Blocks.UNDERWORLD_PORTAL || def.id == Blocks.HEAVEN_PORTAL);
+                inten *= portal ? 0.08f : (molten ? 0.16f : 0.42f);
+            } else if (dim == 2) {
+                boolean portal = def != null && (def.id == Blocks.UNDERWORLD_PORTAL || def.id == Blocks.HEAVEN_PORTAL);
+                boolean molten = def != null && (def.id == Blocks.LAVA || def.id == Blocks.HELL_FIRE);
+                inten *= portal ? 0.08f : (molten ? 0.16f : 0.34f);
+            }
             lightPos[i * 3] = bestX[i] + 0.5f; lightPos[i * 3 + 1] = bestY[i] + 0.5f; lightPos[i * 3 + 2] = bestZ[i] + 0.5f;
             if (cool) { lightCol[i * 3] = 0.66f * inten; lightCol[i * 3 + 1] = 0.82f * inten; lightCol[i * 3 + 2] = 1.02f * inten; }
             else { lightCol[i * 3] = 1.00f * inten; lightCol[i * 3 + 1] = 0.64f * inten; lightCol[i * 3 + 2] = 0.32f * inten; }
-            lightRad[i] = (mobileGpu ? 11f : 12f) + lum * 4.5f;
+            float radBase = (mobileGpu ? 11f : 12f) + lum * 4.5f;
+            if (dim == 1) radBase *= 0.72f; else if (dim == 2) radBase *= 0.80f;
+            lightRad[i] = radBase;
             lightInvRad[i] = 1f / lightRad[i];
         }
     }
@@ -529,7 +567,7 @@ public class InkRenderer implements Disposable {
         worldShader.setUniformf("u_seasonTint", env.seasonTint.x, env.seasonTint.y, env.seasonTint.z);
         worldShader.setUniformf("u_wet", env.wet);
         worldShader.setUniformi("u_tex", 0);
-        refreshLights(world, cam.position, opt.deltaSeconds);
+        refreshLights(world, cam.position, opt.deltaSeconds, opt.dimension);
         updatePlayerLight(cam.position, cam, opt);
         setLightUniforms(worldShader, opt.timeSeconds);
         // 1.9.7: 地下（y < 0）洞穴几何在进入地下/低露天度时按需流式构建；地表视角不构建也不绘制这 ~80% 的面片。
@@ -582,6 +620,7 @@ public class InkRenderer implements Disposable {
         skyShader.setUniformf("u_moonBlood", opt.bloodMoon ? 1f : 0f);
         skyShader.setUniformf("u_season", (float) MathUtils.clamp(opt.season, 0, 3));
         skyShader.setUniformf("u_lightning", env.lightning);
+        skyShader.setUniformf("u_dim", (float) opt.dimension);
         fsQuad.render(skyShader, GL20.GL_TRIANGLES);
         skyShader.end();
 
@@ -1113,9 +1152,203 @@ public class InkRenderer implements Disposable {
         drawPartRaw(cam, wx, wy, wz, yaw, x, topY, z, swing, -len * 0.5f, w, len, d, c);
     }
 
+    /** 1.10.14 地府鬼差与天庭神仙盒式人形：由统一的袍服/头冠/光环/披风部件拼合，各具辨识度。 */
+    private void realmHumanoid(PerspectiveCamera cam, float wx, float wy, float wz, float yaw, float walk,
+                               float s, float[] robe, float[] trim, float[] skin, float[] dark, float[] glow,
+                               float[] hat, float[] capeCol, float t) {
+        ml(cam, wx, wy, wz, yaw, -0.17f * s, 1.0f * s, 0f, walk, 1.0f * s, 0.17f * s, 0.19f * s, dark);
+        ml(cam, wx, wy, wz, yaw, 0.17f * s, 1.0f * s, 0f, -walk, 1.0f * s, 0.17f * s, 0.19f * s, dark);
+        mb(cam, wx, wy, wz, yaw, 0f, 0.48f * s, 0f, 0.62f * s, 0.62f * s, 0.40f * s, robe);      // 下摆
+        mb(cam, wx, wy, wz, yaw, 0f, 1.02f * s, 0f, 0.56f * s, 0.74f * s, 0.34f * s, robe);      // 上身
+        mb(cam, wx, wy, wz, yaw, 0f, 1.24f * s, 0f, 0.60f * s, 0.12f * s, 0.38f * s, trim);      // 腰带
+        mb(cam, wx, wy, wz, yaw, 0f, 1.54f * s, -0.17f * s, 0.20f * s, 0.48f * s, 0.05f * s, trim); // 前襟
+        mb(cam, wx, wy, wz, yaw, -0.34f * s, 1.66f * s, 0f, 0.28f * s, 0.24f * s, 0.38f * s, robe);
+        mb(cam, wx, wy, wz, yaw, 0.34f * s, 1.66f * s, 0f, 0.28f * s, 0.24f * s, 0.38f * s, robe);
+        drawPartRaw(cam, wx, wy, wz, yaw, -0.42f * s, 1.68f * s, 0f, walk * 0.7f + 0.18f, -0.46f * s, 0.15f * s, 0.86f * s, 0.18f * s, robe);
+        drawPartRaw(cam, wx, wy, wz, yaw, 0.42f * s, 1.68f * s, 0f, -walk * 0.7f - 0.18f, -0.46f * s, 0.15f * s, 0.86f * s, 0.18f * s, robe);
+        mb(cam, wx, wy, wz, yaw, 0f, 1.82f * s, 0f, 0.40f * s, 0.48f * s, 0.38f * s, skin);       // 头
+        mb(cam, wx, wy, wz, yaw, -0.10f * s, 2.06f * s, -0.20f * s, 0.075f * s, 0.055f * s, 0.04f * s, glow);
+        mb(cam, wx, wy, wz, yaw, 0.10f * s, 2.06f * s, -0.20f * s, 0.075f * s, 0.055f * s, 0.04f * s, glow);
+        if (hat != null) {
+            mb(cam, wx, wy, wz, yaw, 0f, 2.28f * s, 0.02f * s, 0.50f * s, 0.12f * s, 0.46f * s, hat);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.38f * s, 0.02f * s, 0.34f * s, 0.30f * s, 0.32f * s, hat);
+        }
+        mb(cam, wx, wy, wz, yaw, 0f, 1.70f * s, -0.21f * s, 0.30f * s, 0.09f * s, 0.06f * s, trim);
+        if (capeCol != null) {
+            drawPartRaw(cam, wx, wy, wz, yaw, 0f, 1.86f * s, 0.22f * s, 0.10f + (float) Math.sin(t * 2.0f) * 0.06f, -0.8f * s, 0.72f * s, 1.62f * s, 0.07f * s, capeCol);
+        }
+    }
+
+    private void realmHalo(PerspectiveCamera cam, float wx, float wy, float wz, float yaw, float s, float[] col) {
+        float z = 0.26f * s, y = 2.66f * s, r = 0.62f * s, th = 0.07f * s;
+        mb(cam, wx, wy, wz, yaw, 0f, y + r, z, r * 2.1f, th, th, col);
+        mb(cam, wx, wy, wz, yaw, 0f, y - r, z, r * 2.1f, th, th, col);
+        mb(cam, wx, wy, wz, yaw, -r, y - r, z, th, r * 2.0f, th, col);
+        mb(cam, wx, wy, wz, yaw, r, y - r, z, th, r * 2.0f, th, col);
+    }
+
+    private void renderRealmMob(PerspectiveCamera cam, Mob m, float wx, float wy, float wz, float yaw, float walk, float hurt, float t) {
+        float[] whiteRobe = hurtTint(rgb(0.90f, 0.89f, 0.84f), hurt);
+        float[] blackRobe = hurtTint(rgb(0.07f, 0.075f, 0.10f), hurt);
+        float[] gold = hurtTint(rgb(0.82f, 0.62f, 0.20f), hurt);
+        float[] paleGold = hurtTint(rgb(0.96f, 0.82f, 0.45f), hurt);
+        float[] ink = hurtTint(rgb(0.10f, 0.10f, 0.12f), hurt);
+        float[] paleSkin = hurtTint(rgb(0.86f, 0.80f, 0.70f), hurt);
+        float[] ghostSkin = hurtTint(rgb(0.78f, 0.92f, 0.92f), hurt);
+        float[] cyanGlow = rgb(0.45f, 0.95f, 0.98f);
+        float[] redGlow = rgb(1.0f, 0.22f, 0.16f);
+        float[] goldGlow = rgb(1.0f, 0.84f, 0.38f);
+        if (m.type == Mob.GHOST) {
+            float[] robe = hurtTint(rgb(0.55f, 0.80f, 0.82f), hurt);
+            float[] mist = hurtTint(rgb(0.72f, 0.90f, 0.90f), hurt);
+            float sway = (float) Math.sin(t * 2.6f + m.id) * 0.08f;
+            mb(cam, wx, wy, wz, yaw, sway * 0.5f, 0.10f, 0.02f, 0.44f, 0.42f, 0.34f, mist);
+            mb(cam, wx, wy, wz, yaw, sway, 0.46f, 0f, 0.56f, 0.72f, 0.38f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.04f, 0f, 0.46f, 0.28f, 0.32f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.32f, 0f, 0.40f, 0.42f, 0.36f, ghostSkin);
+            mb(cam, wx, wy, wz, yaw, -0.10f, 1.54f, -0.19f, 0.075f, 0.06f, 0.04f, ink);
+            mb(cam, wx, wy, wz, yaw, 0.10f, 1.54f, -0.19f, 0.075f, 0.06f, 0.04f, ink);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.38f, -0.19f, 0.10f, 0.08f, 0.04f, ink);
+            drawPartRaw(cam, wx, wy, wz, yaw, -0.34f, 1.22f, -0.04f, -1.10f + sway, -0.32f, 0.10f, 0.58f, 0.12f, robe);
+            drawPartRaw(cam, wx, wy, wz, yaw, 0.34f, 1.22f, -0.04f, -1.10f - sway, -0.32f, 0.10f, 0.58f, 0.12f, robe);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.72f, 0.06f, 0.44f, 0.07f, 0.36f, mist);
+        } else if (m.type == Mob.BLACK_WARDEN || m.type == Mob.WHITE_WARDEN) {
+            boolean isBlack = m.type == Mob.BLACK_WARDEN;
+            float[] robe = isBlack ? blackRobe : whiteRobe;
+            float[] trim = isBlack ? hurtTint(rgb(0.86f, 0.82f, 0.70f), hurt) : hurtTint(rgb(0.55f, 0.10f, 0.09f), hurt);
+            float[] skin = isBlack ? hurtTint(rgb(0.88f, 0.90f, 0.90f), hurt) : hurtTint(rgb(0.95f, 0.90f, 0.85f), hurt);
+            float[] hat = isBlack ? blackRobe : whiteRobe;
+            float[] glow = isBlack ? cyanGlow : redGlow;
+            float[] cape = isBlack ? null : hurtTint(rgb(0.72f, 0.16f, 0.13f), hurt);
+            float s = 1.06f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, trim, skin, ink, glow, hat, cape, t);
+            mb(cam, wx, wy, wz, yaw, -0.10f * s, 1.99f * s, -0.205f * s, 0.11f * s, 0.11f * s, 0.04f * s, ink);
+            mb(cam, wx, wy, wz, yaw, 0.10f * s, 1.99f * s, -0.205f * s, 0.11f * s, 0.11f * s, 0.04f * s, ink);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.86f * s, -0.215f * s, 0.13f * s, 0.039f * s, 0.04f * s, redGlow); // 红舌
+            mb(cam, wx, wy, wz, yaw, 0f, 2.66f * s, 0.02f * s, 0.24f * s, 0.28f * s, 0.24f * s, trim);  // 高帽顶饰
+            // 锁链（黑白无常拘魂链）
+            mb(cam, wx, wy, wz, yaw, -0.46f * s, 0.78f * s, -0.20f * s, 0.10f * s, 0.66f * s, 0.10f * s, hurtTint(rgb(0.55f, 0.57f, 0.60f), hurt));
+            mb(cam, wx, wy, wz, yaw, -0.46f * s, 0.70f * s, -0.20f * s, 0.20f * s, 0.10f * s, 0.20f * s, hurtTint(rgb(0.62f, 0.64f, 0.68f), hurt));
+        } else if (m.type == Mob.BULL_HEAD) {
+            float[] hide = hurtTint(rgb(0.34f, 0.25f, 0.19f), hurt);
+            float[] dark = hurtTint(rgb(0.16f, 0.12f, 0.10f), hurt);
+            float[] horn = hurtTint(rgb(0.88f, 0.84f, 0.72f), hurt);
+            float[] robe = hurtTint(rgb(0.28f, 0.10f, 0.10f), hurt);
+            float s = 1.14f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, gold, hide, dark, redGlow, null, null, t);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.88f * s, -0.28f * s, 0.30f * s, 0.20f * s, 0.22f * s, hurtTint(rgb(0.46f, 0.34f, 0.27f), hurt)); // 牛吻
+            mb(cam, wx, wy, wz, yaw, 0f, 1.90f * s, -0.40f * s, 0.20f * s, 0.07f * s, 0.05f * s, dark);
+            mb(cam, wx, wy, wz, yaw, -0.34f * s, 2.22f * s, 0.02f * s, 0.13f * s, 0.26f * s, 0.13f * s, horn);
+            mb(cam, wx, wy, wz, yaw, -0.46f * s, 2.40f * s, 0.02f * s, 0.22f * s, 0.13f * s, 0.13f * s, horn);
+            mb(cam, wx, wy, wz, yaw, 0.34f * s, 2.22f * s, 0.02f * s, 0.13f * s, 0.26f * s, 0.13f * s, horn);
+            mb(cam, wx, wy, wz, yaw, 0.46f * s, 2.40f * s, 0.02f * s, 0.22f * s, 0.13f * s, 0.13f * s, horn);
+        } else if (m.type == Mob.HORSE_FACE) {
+            float[] hide = hurtTint(rgb(0.40f, 0.30f, 0.22f), hurt);
+            float[] dark = hurtTint(rgb(0.15f, 0.11f, 0.09f), hurt);
+            float[] mane = hurtTint(rgb(0.08f, 0.07f, 0.08f), hurt);
+            float[] robe = hurtTint(rgb(0.16f, 0.18f, 0.24f), hurt);
+            float s = 1.12f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, hurtTint(rgb(0.72f, 0.72f, 0.68f), hurt), hide, dark, cyanGlow, null, null, t);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.84f * s, -0.30f * s, 0.26f * s, 0.24f * s, 0.30f * s, hide); // 马面长吻
+            mb(cam, wx, wy, wz, yaw, 0f, 1.84f * s, -0.46f * s, 0.18f * s, 0.12f * s, 0.08f * s, dark);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.22f * s, 0.10f * s, 0.10f * s, 0.48f * s, 0.20f * s, mane); // 鬃毛
+            mb(cam, wx, wy, wz, yaw, -0.15f * s, 2.30f * s, 0.0f, 0.08f * s, 0.18f * s, 0.08f * s, hide);
+            mb(cam, wx, wy, wz, yaw, 0.15f * s, 2.30f * s, 0.0f, 0.08f * s, 0.18f * s, 0.08f * s, hide);
+        } else if (m.type == Mob.YAMA) {
+            float[] black = hurtTint(rgb(0.06f, 0.055f, 0.07f), hurt);
+            float[] crimson = hurtTint(rgb(0.42f, 0.07f, 0.06f), hurt);
+            float[] skin = hurtTint(rgb(0.46f, 0.24f, 0.18f), hurt);
+            float[] beard = hurtTint(rgb(0.08f, 0.07f, 0.07f), hurt);
+            float s = 1.5f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, black, gold, skin, ink, redGlow, black, crimson, t);
+            realmHalo(cam, wx, wy, wz, yaw, s, crimson);
+            // 冕旒帝冠
+            mb(cam, wx, wy, wz, yaw, 0f, 2.50f * s, 0.02f * s, 0.62f * s, 0.11f * s, 0.56f * s, gold);
+            for (int i = -2; i <= 2; i++) {
+                mb(cam, wx, wy, wz, yaw, i * 0.11f * s, 2.36f * s, -0.22f * s, 0.035f * s, 0.22f * s, 0.035f * s, paleGold);
+            }
+            // 长须与怒眉
+            mb(cam, wx, wy, wz, yaw, 0f, 1.62f * s, -0.21f * s, 0.30f * s, 0.34f * s, 0.10f * s, beard);
+            mb(cam, wx, wy, wz, yaw, -0.11f * s, 2.16f * s, -0.21f * s, 0.14f * s, 0.045f * s, 0.05f * s, beard);
+            mb(cam, wx, wy, wz, yaw, 0.11f * s, 2.16f * s, -0.21f * s, 0.14f * s, 0.045f * s, 0.05f * s, beard);
+            // 手持镇魂笏板
+            mb(cam, wx, wy, wz, yaw, 0.52f * s, 0.84f * s, -0.34f * s, 0.10f * s, 0.62f * s, 0.06f * s, paleGold);
+        } else if (m.type == Mob.HEAVEN_SOLDIER || m.type == Mob.HEAVEN_GENERAL) {
+            boolean general = m.type == Mob.HEAVEN_GENERAL;
+            float s = general ? 1.26f : 1.0f;
+            float[] armor = general ? hurtTint(rgb(0.76f, 0.54f, 0.16f), hurt) : gold;
+            float[] cape = general ? hurtTint(rgb(0.58f, 0.10f, 0.08f), hurt) : null;
+            float[] helm = hurtTint(rgb(0.82f, 0.68f, 0.30f), hurt);
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, armor, paleGold, hurtTint(rgb(0.76f, 0.62f, 0.50f), hurt), ink, goldGlow, helm, cape, t);
+            // 盔缨与肩吞
+            mb(cam, wx, wy, wz, yaw, 0f, 2.70f * s, 0.02f * s, 0.09f * s, 0.28f * s, 0.09f * s, hurtTint(rgb(0.78f, 0.16f, 0.12f), hurt));
+            mb(cam, wx, wy, wz, yaw, -0.40f * s, 1.62f * s, 0f, 0.36f * s, 0.20f * s, 0.42f * s, paleGold);
+            mb(cam, wx, wy, wz, yaw, 0.40f * s, 1.62f * s, 0f, 0.36f * s, 0.20f * s, 0.42f * s, paleGold);
+            // 神兵长枪 / 方天画戟
+            float px = 0.50f * s;
+            drawPartRaw(cam, wx, wy, wz, yaw, px, 1.72f * s, -0.20f * s, 0f, -0.92f * s, 0.055f * s, 2.42f * s, 0.055f * s, hurtTint(rgb(0.36f, 0.26f, 0.16f), hurt));
+            mb(cam, wx, wy, wz, yaw, px, 2.74f * s, -0.20f * s, 0.11f * s, 0.34f * s, 0.07f * s, hurtTint(rgb(0.90f, 0.92f, 0.95f), hurt));
+            if (general) {
+                mb(cam, wx, wy, wz, yaw, px - 0.13f * s, 2.80f * s, -0.20f * s, 0.16f * s, 0.10f * s, 0.05f * s, paleGold);
+                mb(cam, wx, wy, wz, yaw, px + 0.13f * s, 2.80f * s, -0.20f * s, 0.16f * s, 0.10f * s, 0.05f * s, paleGold);
+            }
+        } else if (m.type == Mob.IMMORTAL) {
+            float[] robe = hurtTint(rgb(0.82f, 0.90f, 0.88f), hurt);
+            float[] trim = hurtTint(rgb(0.30f, 0.58f, 0.52f), hurt);
+            float[] hair = hurtTint(rgb(0.10f, 0.10f, 0.12f), hurt);
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, 1.0f, robe, trim, paleSkin, hurtTint(rgb(0.55f, 0.72f, 0.70f), hurt), cyanGlow, hair, null, t);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.56f, 0.02f, 0.16f, 0.20f, 0.16f, hair);           // 道髻
+            mb(cam, wx, wy, wz, yaw, 0.48f, 0.90f, -0.28f, 0.07f, 0.72f, 0.07f, trim);         // 拂尘柄
+            mb(cam, wx, wy, wz, yaw, 0.48f, 1.62f, -0.28f, 0.22f, 0.26f, 0.18f, whiteRobe);      // 拂尘尾
+            mb(cam, wx, wy, wz, yaw, 0f, 1.66f, -0.215f, 0.26f, 0.30f, 0.08f, hurtTint(rgb(0.92f, 0.92f, 0.90f), hurt)); // 白须
+        } else if (m.type == Mob.TAISHANG_LAOJUN) {
+            float[] robe = hurtTint(rgb(0.86f, 0.85f, 0.79f), hurt);
+            float[] trim = hurtTint(rgb(0.52f, 0.58f, 0.62f), hurt);
+            float[] silver = hurtTint(rgb(0.80f, 0.82f, 0.84f), hurt);
+            float s = 1.46f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, trim, paleSkin, hurtTint(rgb(0.66f, 0.68f, 0.70f), hurt), goldGlow, silver, null, t);
+            realmHalo(cam, wx, wy, wz, yaw, s, hurtTint(rgb(0.72f, 0.92f, 0.95f), hurt));
+            mb(cam, wx, wy, wz, yaw, 0f, 2.56f * s, 0.02f * s, 0.18f * s, 0.22f * s, 0.18f * s, silver);  // 道髻
+            mb(cam, wx, wy, wz, yaw, 0f, 1.56f * s, -0.21f * s, 0.32f * s, 0.46f * s, 0.10f * s, hurtTint(rgb(0.94f, 0.94f, 0.92f), hurt)); // 长白须
+            mb(cam, wx, wy, wz, yaw, 0.52f * s, 1.10f * s, -0.12f * s, 0.22f * s, 0.32f * s, 0.22f * s, hurtTint(rgb(0.78f, 0.58f, 0.22f), hurt)); // 紫金葫芦
+            mb(cam, wx, wy, wz, yaw, 0.52f * s, 1.40f * s, -0.12f * s, 0.13f * s, 0.14f * s, 0.13f * s, hurtTint(rgb(0.78f, 0.58f, 0.22f), hurt));
+        } else if (m.type == Mob.JADE_EMPEROR) {
+            float[] robe = hurtTint(rgb(0.84f, 0.64f, 0.17f), hurt);
+            float[] trim = hurtTint(rgb(0.66f, 0.12f, 0.09f), hurt);
+            float[] beard = hurtTint(rgb(0.88f, 0.88f, 0.86f), hurt);
+            float s = 1.48f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, paleGold, hurtTint(rgb(0.86f, 0.74f, 0.56f), hurt), ink, goldGlow, gold, hurtTint(rgb(0.70f, 0.14f, 0.10f), hurt), t);
+            realmHalo(cam, wx, wy, wz, yaw, s, goldGlow);
+            mb(cam, wx, wy, wz, yaw, 0f, 2.50f * s, 0.02f * s, 0.68f * s, 0.12f * s, 0.58f * s, gold); // 冕板
+            for (int i = -2; i <= 2; i++) {
+                mb(cam, wx, wy, wz, yaw, i * 0.115f * s, 2.36f * s, -0.23f * s, 0.035f * s, 0.22f * s, 0.035f * s, paleGold);
+            }
+            mb(cam, wx, wy, wz, yaw, 0f, 1.60f * s, -0.21f * s, 0.28f * s, 0.36f * s, 0.09f * s, beard);
+            mb(cam, wx, wy, wz, yaw, 0.54f * s, 1.22f * s, -0.22f * s, 0.08f * s, 0.46f * s, 0.08f * s, paleGold); // 玉笏
+        } else if (m.type == Mob.YUANSHI_TIANZUN) {
+            float[] robe = hurtTint(rgb(0.30f, 0.18f, 0.46f), hurt);
+            float[] trim = hurtTint(rgb(0.88f, 0.74f, 0.36f), hurt);
+            float[] hair = hurtTint(rgb(0.10f, 0.09f, 0.13f), hurt);
+            float s = 1.48f;
+            realmHumanoid(cam, wx, wy, wz, yaw, walk, s, robe, trim, paleSkin, hurtTint(rgb(0.22f, 0.14f, 0.32f), hurt), hurtTint(rgb(0.82f, 0.72f, 1.0f), hurt), null, hurtTint(rgb(0.20f, 0.10f, 0.32f), hurt), t);
+            realmHalo(cam, wx, wy, wz, yaw, s, hurtTint(rgb(0.90f, 0.80f, 0.98f), hurt));
+            mb(cam, wx, wy, wz, yaw, 0f, 2.30f * s, 0.02f * s, 0.46f * s, 0.18f * s, 0.42f * s, trim); // 莲花冠
+            mb(cam, wx, wy, wz, yaw, 0f, 2.48f * s, 0.02f * s, 0.26f * s, 0.26f * s, 0.26f * s, trim);
+            mb(cam, wx, wy, wz, yaw, 0f, 1.64f * s, -0.21f * s, 0.26f * s, 0.34f * s, 0.09f * s, hurtTint(rgb(0.92f, 0.92f, 0.94f), hurt)); // 银须
+            // 三宝玉如意
+            mb(cam, wx, wy, wz, yaw, 0.54f * s, 1.28f * s, -0.26f * s, 0.07f * s, 0.74f * s, 0.07f * s, paleGold);
+            mb(cam, wx, wy, wz, yaw, 0.54f * s, 1.98f * s, -0.26f * s, 0.20f * s, 0.14f * s, 0.10f * s, hurtTint(rgb(0.55f, 0.90f, 0.82f), hurt));
+        }
+    }
+
     /** 1.6.0: horse, sheep, pig, cow, dog, chicken, duck, swallow, goose, villager, merchant and worker. */
     private void renderExtraMob(PerspectiveCamera cam, Mob m, float wx, float wy, float wz, float yaw, float walk, float hurt, float t) {
         mobScale = m.baby ? 0.62f : 1f;
+        if (m.type >= Mob.GHOST && m.type <= Mob.YUANSHI_TIANZUN) {
+            renderRealmMob(cam, m, wx, wy, wz, yaw, walk, hurt, t);
+            mobScale = 1f;
+            return;
+        }
         if (m.type == Mob.HORSE) {
             float[] coat = hurtTint(rgb(0.47f, 0.31f, 0.19f), hurt);
             float[] dark = hurtTint(rgb(0.16f, 0.12f, 0.09f), hurt);

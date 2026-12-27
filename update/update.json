@@ -1,95 +1,93 @@
 {
-  "version": "1.10.13",
-  "build": 221,
-  "title": "1.10.13 玄囊玉食 · MC 式 27+9 背包 / 武器耐久 / 体力 / 饱食度",
+  "version": "1.10.14",
+  "build": 222,
+  "title": "1.10.14 幽冥天庭 · 地府与天庭双位面 / 三大神仙首领 / 羽翼与烟花 / 玩法介绍图鉴 / 镜面动态水面",
   "releasedAt": "2026-12-27",
   "notes": [
-    "安卓端扣血与电脑端统一：手机轻点生物即发动近战/射箭（轻点方块仍放置），长按也按手指落点方向索敌，与电脑左键共用同一套伤害、攻速、剑横扫无上限、武器耐久与受击/扣血逻辑",
-    "两端统一新增 MC 风格坠落伤害：从约 3 格以上高处摔落按落地速度扣血，落入水中或创造/飞行不受伤害",
-    "MC 式背包重做：生存模式改为 27 格背包（第 9-35 槽）+ 9 格快捷栏（第 1-9 槽），共 36 格；点击格子拿起/放下、同类合并、异类交换；方块/材料/食物每组最多 64，工具/武器/盔甲/弓每格 1 件；旧存档自动从 9 格扩容到 36 格",
-    "彻底修复「用完显示 0」：合成、放置方块、播种、进食、穿戴盔甲、交易、熔炉、拾取掉落全部统一清空耗尽格子为空格，HUD 快捷栏与背包不再绘制 0 数量残影，只有数量大于 1 才显示数字",
-    "新增武器耐久：木/桃木剑 80、石剑 131、青铜剑 360、墨铁剑 250、玄铁剑 620、寒铁剑 800、陨铁剑 1020、黄金剑 32、银剑 180、钻石剑 1561、绿宝石剑 1280、钨金剑 2031、猎弓 384；每次剑命中或射箭消耗 1 点耐久，快捷栏/背包/手持预览均显示彩色耐久条，耐久归零武器损毁并清空槽位",
-    "新增体力值（0-100）：疾跑、起跳、近战挥砍、射箭、挖掘都会消耗体力；停下约 0.9 秒后开始恢复，饱食度越高恢复越快（11/7/4/1.5 每秒）；体力不足时无法疾跑、攻击或挖掘并提示歇息",
-    "新增饱食度（0-20）：吃熟食（面包、熟牛肉、熟猪肉、烤马铃薯、南瓜派、蛋糕、金苹果/附魔金苹果、冰镇凉茶及各色糕点名茶汤饭）增加饱食度；饱食度 ≥16 时每 0.5 秒缓慢回复 0.25 生命并缓慢消耗饱食；饱食度归零后每 4 秒扣 1 点生命；生肉/生粮/野果不回饱食度，只回少量生命",
-    "HUD 状态面板升级为生命/饱食/体力/体温四条状态条，并保留护甲与持盾提示；饥饿/寒冷/酷暑/坠落全部走同一 damagePlayer 扣血与护甲减伤流程，安卓与电脑完全一致",
+    "新增「地府」位面：水与岩浆接触空位凝结玄曜石；用玄曜石砌 6×5 外框（内部净空 4 宽×3 高，宽比高 4:3），手持工作台合成的「阴符」右键门框点燃幽冥门，走进即穿越。地府为赤霄熔岩海、黄泉桥与阎罗殿，遍布熔岩、地狱砖、魂沙与地狱火；新增黑无常、白无常、牛头、马面、鬼群与首领阎罗王（近战重击+远程神罚），击败掉落魂晶、兽皮、阎罗令等",
+    "新增「天庭」位面：同规格玄曜石外框用工作台合成的「仙符」右键点燃南天门；天庭为金霞云海、盘龙金柱三殿与金桥相连，满殿神仙皆怀敌意：天兵、天将、仙人、仙女、仙官巡游索命；三大首领镇守三殿——东殿玉皇大帝、西殿太上老君、南殿元始天尊（血量 2200~2800，近战重击+远程仙法），掉落玉帝法旨、九转金丹、混元珠、仙魄等",
+    "新增玄门装备与配方（需在工作台旁合成）：青鸾羽翼（装备后按 F / 双击空格起飞，飞行消耗体力，可空中悬停升降）、烟花火箭（飞行时右键向前冲并上升）、诛仙剑（伤害 24、耐久 3000）、阎罗剑（伤害 19、耐久 2200）；工作台可右键打开或站在 5 格内按 E 自动启用玄门配方",
+    "新增独立「玩法介绍」入口（主菜单与暂停菜单均可进入）：4 页签——山河指引、生存战斗、地府天庭、全物品图鉴；图鉴遍历 328 种方块与物品，逐页展示名称、类别、硬度/采集工具、效果与配方出处；手机/电脑操作与地府天庭通关流程均写入介绍",
+    "水面重做为镜面动态渲染：解析天空与晚霞反射、菲涅尔通透、多层流动波纹、夕阳金色波光、月光高光、灯笼倒影与岸雾；靠近河湖海面自动循环播放轻柔水声；地府赤霄暗红天空与天庭金霞云海专属天空/环境光/雾，并重新调校位面动态点光避免玄曜石/玉砖过曝",
+    "HUD 位面状态：进入地府/天庭后顶部状态栏切换显示位面名，不再显示人间季节天气；返回传送门会记住你进入前在人间的位置；修复地府牌楼建材、玩法介绍面板尺寸与传送门说明文案",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "f2b07783b2612da57f70dfcab3d3b6bc49d76758b32a031affb852fda26d9ae9",
-  "androidHotSize": 3233607,
-  "androidHotVersion": "1.10.13",
-  "androidHotBuild": 221,
+  "androidHotSha256": "7534e6a307eb19330a710156196425b4bad8f4f218f35f239b2a552c3b2033e3",
+  "androidHotSize": 3319797,
+  "androidHotVersion": "1.10.14",
+  "androidHotBuild": 222,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "14c87d030da38b1c73d1f059e7ae5134b4834bf4799b6a5d5298187e9b09aa3f",
+      "sha256": "23a19b83a5e92260958947aac4e5a754d3a8cb5f4f989894a3247639b82e4479",
       "size": 476863,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "ef123b8c791fc374f4012b73b47c16276c5ddeb9a0d166c539ec68f53e725617",
+      "sha256": "137dbdd1f47e07560e656cc2b10d70867c9113ffd71f0256be190ff75afcb63d",
       "size": 8195003,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "1b3d18ee5b56b3ec6d8c3e49c51f3fee476d84ba08c2f9c43f58d0018335fbfe",
+      "sha256": "bf742fa962a2172f444b29e4f5746870951c84d6b3cd5929a90370bc3925d083",
       "size": 32981,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.13.jar",
-      "url": "files/lib/inkrealm-core-1.10.13.jar",
-      "sha256": "e1a79a8bc74f04a917c5726d8b49d42225d70fb561ed51f3ddb18b7fbefe38d6",
-      "size": 13711254,
+      "path": "lib/inkrealm-core-1.10.14.jar",
+      "url": "files/lib/inkrealm-core-1.10.14.jar",
+      "sha256": "d45dee4893d5481f9c5a591359538fc28ee694fcef15afe84977f9b2e4450c48",
+      "size": 13815234,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.13.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.13.jar",
-      "sha256": "dbdb713050bb0a0d04010d310017e18535201c8ae8f3e496dfa9765c53ec6e8d",
-      "size": 3601,
+      "path": "lib/inkrealm-sdk-1.10.14.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.14.jar",
+      "sha256": "7546cc808887622ce7f58cf84b24445072ab4192bd645b32d40a0542357eded6",
+      "size": 3600,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "b8cf959d34f7bb01467bfa6b0ac41127065f3dd8d80274aa1244f8e2353c354d",
+      "sha256": "08a9a31aee6452ebdbda16648b1c76826f09f2f836007c7badd9459de27e742e",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "27d559bb4e0359635ac7d1c1f6d78270898e4960623f1cef3e02d2b7078744a9",
+      "sha256": "1b7b57e7876e5976b06832d8135d037480e1df6b74ae59e951a5945d58978015",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "d188e82a909375f4f4e62960905d7ea1680ea85fdd55bbcf449b652494135627",
-      "size": 8182,
+      "sha256": "1a885bc43a1491a8ecb88f9dc6e7a39fdda4376d804e6654a496b167cf6c8b4d",
+      "size": 8857,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "ed655d6f8a58248eb0a295ad9889a303806c08f044a83900c9e3491197b43a0a",
-      "size": 113,
+      "sha256": "f1f4ba82d46d9ccce5e5634f6760ffe065b673be1df55dc430a93bff0637c464",
+      "size": 133,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "bb80386677689d504479b9e2e955a280ef2c98054581291756fc45a1067db9a3",
-      "size": 362,
+      "sha256": "e153e187b556388dcff95c657f200028016486b0f8e4cf30cd60ceafb1d41a6f",
+      "size": 622,
       "hot": true
     }
   ]

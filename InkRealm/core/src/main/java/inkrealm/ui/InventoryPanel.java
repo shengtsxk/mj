@@ -32,6 +32,7 @@ public class InventoryPanel extends StackHolder {
     private final int[] hotbar, counts, durability;
     private final InkUI.IntListener onPick, onCraft;
     private final Runnable onClose;
+    private final boolean atTable;
     private final HashSet<Integer> owned = new HashSet<Integer>();
     private final Array<BlockDef> entries = new Array<BlockDef>();
     private final Array<BlockDef> shown = new Array<BlockDef>();
@@ -55,6 +56,12 @@ public class InventoryPanel extends StackHolder {
 
     public InventoryPanel(boolean creative, int[] hotbar, int[] counts, int[] durability,
                           final InkUI.IntListener onPick, final InkUI.IntListener onCraft, final Runnable onClose) {
+        this(creative, hotbar, counts, durability, onPick, onCraft, false, onClose);
+    }
+
+    public InventoryPanel(boolean creative, int[] hotbar, int[] counts, int[] durability,
+                          final InkUI.IntListener onPick, final InkUI.IntListener onCraft, boolean atTable, final Runnable onClose) {
+        this.atTable = atTable;
         this.creative = creative;
         this.hotbar = hotbar;
         this.counts = counts;
@@ -245,7 +252,7 @@ public class InventoryPanel extends StackHolder {
         recipePage = Math.max(0, Math.min(recipePages - 1, recipePage));
         Table rhead = new Table();
         rhead.add(InkUI.label("合 成 台", Assets.t24, InkUI.TEXT)).left().padRight(10);
-        rhead.add(InkUI.label("材料可从快捷栏与 27 格背包中自动取用 · 矿石需用镐开采", Assets.b14, InkUI.TEXT_MUTED)).left().expandX();
+        rhead.add(InkUI.label((atTable ? "工作台已启用 · " : "") + "已解锁需工作台的玄门配方 · 材料从行囊自动取用", Assets.b14, InkUI.TEXT_MUTED)).left().expandX();
         rhead.add(pager(recipePage, recipePages, new InkUI.IntListener() {
             @Override public void changed(int d) { recipePage += d; rebuild(); }
         })).right();
@@ -256,10 +263,10 @@ public class InventoryPanel extends StackHolder {
         int rc = 0;
         for (int i = rs; i < re; i++) {
             final Crafting.Recipe r = Crafting.recipes().get(i);
-            rgrid.add(new RecipeActor(r, Crafting.canCraft(r, hotbar, counts), new Runnable() {
+            rgrid.add(new RecipeActor(r, Crafting.canCraft(r, hotbar, counts, atTable), new Runnable() {
                 @Override public void run() {
                     if (cursorId != Blocks.AIR && !stashCursor()) { notice = "行囊已满，先把手中物品放下再合成"; rebuild(); return; }
-                    if (!Crafting.canCraft(r, hotbar, counts)) { notice = "材料不足：" + recipeCost(r); rebuild(); return; }
+                    if (!Crafting.canCraft(r, hotbar, counts, atTable)) { notice = (r.needsTable && !atTable) ? "需靠近或打开工作台才能合成「" + r.name + "」" : "材料不足：" + recipeCost(r); rebuild(); return; }
                     if (onCraft != null) onCraft.changed(r.id);
                 }
             })).width(262).height(RECIPE_H).pad(2.5f);

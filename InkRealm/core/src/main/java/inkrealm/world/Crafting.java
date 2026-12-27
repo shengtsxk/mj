@@ -10,8 +10,10 @@ public final class Crafting {
         /** pairs of {itemId, count} consumed from the hotbar. */
         public final int[][] inputs;
         public final int out, outCount;
-        Recipe(int id, String name, int[][] inputs, int out, int outCount) {
-            this.id = id; this.name = name; this.inputs = inputs; this.out = out; this.outCount = outCount;
+        /** 1.10.14: 高级配方需靠近工作台，或用工作台按钮打开背包合成。 */
+        public final boolean needsTable;
+        Recipe(int id, String name, int[][] inputs, int out, int outCount, boolean needsTable) {
+            this.id = id; this.name = name; this.inputs = inputs; this.out = out; this.outCount = outCount; this.needsTable = needsTable;
         }
     }
 
@@ -20,10 +22,12 @@ public final class Crafting {
 
     private Crafting() {}
 
-    private static void add(String name, int out, int outCount, int... io) {
+    private static void add(String name, int out, int outCount, int... io) { addRecipe(name, out, outCount, false, io); }
+    private static void addTable(String name, int out, int outCount, int... io) { addRecipe(name, out, outCount, true, io); }
+    private static void addRecipe(String name, int out, int outCount, boolean table, int... io) {
         int[][] inputs = new int[io.length / 2][2];
         for (int i = 0; i < inputs.length; i++) { inputs[i][0] = io[i * 2]; inputs[i][1] = io[i * 2 + 1]; }
-        RECIPES.add(new Recipe(RECIPES.size, name, inputs, out, outCount));
+        RECIPES.add(new Recipe(RECIPES.size, name, inputs, out, outCount, table));
     }
 
     public static synchronized void init() {
@@ -183,6 +187,15 @@ public final class Crafting {
         add("钨金护腿", Blocks.TUNGSTEN_LEGS, 1, Blocks.TUNGSTEN_INGOT, 7);
         add("钨金靴子", Blocks.TUNGSTEN_BOOTS, 1, Blocks.TUNGSTEN_INGOT, 4);
 
+        // ---- 1.10.14 幽冥 / 天庭 / 羽翼 / 烟花（高级配方需工作台）
+        add("水桶", Blocks.WATER_BUCKET, 1, Blocks.BUCKET, 1, Blocks.ICE_BLOCK, 2);
+        add("岩浆桶", Blocks.LAVA_BUCKET, 1, Blocks.BUCKET, 1, Blocks.CARBON, 2, Blocks.INK_CRYSTAL, 2);
+        addTable("阴符 · 幽冥引魂幡", Blocks.NETHER_CATALYST, 1, Blocks.OBSIDIAN, 1, Blocks.SOUL_ORB, 2, Blocks.CARBON, 1);
+        addTable("仙符 · 南天接引令", Blocks.HEAVEN_CATALYST, 1, Blocks.OBSIDIAN, 1, Blocks.IMMORTAL_ESSENCE, 2, Blocks.GOLD_INGOT, 1);
+        addTable("青鸾羽翼", Blocks.WINGS, 1, Blocks.IMMORTAL_ESSENCE, 3, Blocks.SOUL_ORB, 2, Blocks.BEAST_HIDE, 2, Blocks.INK_CRYSTAL, 2);
+        addTable("烟花火箭 ×3", Blocks.FIREWORK, 3, Blocks.IMMORTAL_ESSENCE, 1, Blocks.CARBON, 2, Blocks.STICK, 1);
+        addTable("阎罗剑", Blocks.YAMA_SWORD, 1, Blocks.YAMA_SEAL, 1, Blocks.DIAMOND_SWORD, 1, Blocks.SOUL_ORB, 2);
+        addTable("诛仙剑", Blocks.ZHU_XIAN_SWORD, 1, Blocks.HUNYUAN_ORB, 1, Blocks.DIAMOND_SWORD, 1, Blocks.GOLD_INGOT, 2);
     }
 
     // ===================== 1.10.13 MC 式库存管理 / 武器耐久 / 熟食判定 =====================
@@ -206,13 +219,13 @@ public final class Crafting {
         swordKeys = new java.util.HashSet<String>();
         java.util.Collections.addAll(swordKeys, "sword_0", "sword_1", "sword_2", "wood_sword", "stone_sword", "iron_sword", "gold_sword", "silver_sword",
                 "diamond_sword", "emerald_sword", "tungsten_sword", "bronze_sword", "dark_iron_sword",
-                "cold_iron_sword", "meteor_sword", "peach_wood_sword");
+                "cold_iron_sword", "meteor_sword", "peach_wood_sword", "zhu_xian_sword", "yama_sword");
         cookedKeys = new java.util.HashSet<String>();
         java.util.Collections.addAll(cookedKeys, "bread", "cooked_beef", "cooked_pork", "baked_potato", "pumpkin_pie",
                 "cake_item", "golden_apple", "enchanted_apple", "iced_tea", "osmanthus_cake", "qingtuan", "zongzi",
                 "mooncake", "tangyuan", "candied_haw", "longjing_tea", "biluochun", "pu_erh_cake", "rice_wine",
                 "nu'er_hong", "bamboo_rice", "roast_yam", "beggar_chicken", "dongpo_pork", "plain_noodle",
-                "xiaolongbao", "lotus_soup", "tremella_soup");
+                "xiaolongbao", "lotus_soup", "tremella_soup", "nine_turn_pill");
     }
 
     public static boolean isWeapon(int id) {
@@ -246,6 +259,8 @@ public final class Crafting {
         if ("diamond_sword".equals(k)) return 1561;
         if ("emerald_sword".equals(k)) return 1280;
         if ("tungsten_sword".equals(k)) return 2031;
+        if ("yama_sword".equals(k)) return 2200;
+        if ("zhu_xian_sword".equals(k)) return 3000;
         ItemDef it = Blocks.item(id);
         if (it != null && it.type == ItemDef.TOOL_SWORD) return 250 + Math.max(0, it.tier) * 180;
         return 0;
@@ -323,7 +338,9 @@ public final class Crafting {
         return n;
     }
 
-    public static boolean canCraft(Recipe r, int[] hotbar, int[] counts) {
+    public static boolean canCraft(Recipe r, int[] hotbar, int[] counts) { return canCraft(r, hotbar, counts, true); }
+    public static boolean canCraft(Recipe r, int[] hotbar, int[] counts, boolean atTable) {
+        if (r.needsTable && !atTable) return false;
         for (int[] in : r.inputs) if (countOf(hotbar, counts, in[0]) < in[1]) return false;
         return true;
     }
@@ -332,8 +349,10 @@ public final class Crafting {
         return craft(r, hotbar, counts, null);
     }
 
-    public static boolean craft(Recipe r, int[] hotbar, int[] counts, int[] dur) {
-        if (!canCraft(r, hotbar, counts)) return false;
+    public static boolean craft(Recipe r, int[] hotbar, int[] counts, int[] dur) { return craft(r, hotbar, counts, dur, true); }
+
+    public static boolean craft(Recipe r, int[] hotbar, int[] counts, int[] dur, boolean atTable) {
+        if (!canCraft(r, hotbar, counts, atTable)) return false;
         for (int[] in : r.inputs) {
             int need = in[1];
             for (int i = 0; i < hotbar.length && need > 0; i++) {

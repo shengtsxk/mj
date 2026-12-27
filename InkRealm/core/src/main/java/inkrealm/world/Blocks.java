@@ -69,6 +69,15 @@ public final class Blocks {
             CHARCOAL = 446, BUCKET = 447, BOWL = 448, SHEARS = 449, FLINT = 450, NAME_TAG = 451,
             EMERALD_HELMET = 452, EMERALD_CHEST = 453, EMERALD_LEGS = 454, EMERALD_BOOTS = 455,
             TUNGSTEN_HELMET = 456, TUNGSTEN_CHEST = 457, TUNGSTEN_LEGS = 458, TUNGSTEN_BOOTS = 459;
+    // ---- 1.10.14 幽冥地府 / 九霄天庭 / 羽翼烟花 (blocks 286..295, tiles 218..227)
+    public static final int LAVA = 286, UNDERWORLD_PORTAL = 287, HEAVEN_PORTAL = 288,
+            NETHER_BRICK = 289, SOUL_SAND = 290, HELL_FIRE = 291,
+            HEAVEN_BRICK = 292, HEAVEN_STONE = 293, HEAVEN_PILLAR = 294, CLOUD_BLOCK = 295;
+    // ---- 1.10.14 items (ids 460..473, tiles 228..241)
+    public static final int NETHER_CATALYST = 460, HEAVEN_CATALYST = 461, WINGS = 462, FIREWORK = 463,
+            WATER_BUCKET = 464, LAVA_BUCKET = 465, SOUL_ORB = 466, IMMORTAL_ESSENCE = 467,
+            YAMA_SEAL = 468, JADE_EDICT = 469, NINE_TURN_PILL = 470, HUNYUAN_ORB = 471,
+            ZHU_XIAN_SWORD = 472, YAMA_SWORD = 473;
     /** Harvest tool classes for the "工具等级 ≥ 方块等级才掉落" rule. */
     public static final int HARVEST_ANY = 0, HARVEST_PICK = 1;
     private static final int[] MIN_TIER = new int[MAX_BLOCKS];
@@ -266,6 +275,7 @@ public final class Blocks {
         reg(BED, "bed", "床", 205, 206, 206, 0f, 0.4f, false, false, true);
         initExpansion();
         initMinecraftExpansion();
+        initRealms();
         initHarvestRules();
         initTrees();
     }
@@ -388,6 +398,38 @@ public final class Blocks {
         regItem(TUNGSTEN_CHEST, "tungsten_chest", "钨金胸甲", 192, ItemDef.ARMOR, 0, 0f, 0f, 1, 9, 0);
         regItem(TUNGSTEN_LEGS, "tungsten_legs", "钨金护腿", 193, ItemDef.ARMOR, 0, 0f, 0f, 2, 7, 0);
         regItem(TUNGSTEN_BOOTS, "tungsten_boots", "钨金靴子", 194, ItemDef.ARMOR, 0, 0f, 0f, 3, 4, 0);
+    }
+
+
+    /** 1.10.14: 地府、天庭、传送门、液体与羽翼/烟花等物品。 */
+    private static void initRealms() {
+        // 熔岩：可流动液体（不是 solid，也不走蓝色水面通道，按发光方块渲染）；水/岩浆相邻生成玄曜石
+        BlockDef lava = reg(LAVA, "lava", "熔岩", 218, 218, 218, 1.0f, 99f, false, false, false);
+        lava.hidden = true;
+        BlockDef up = reg(UNDERWORLD_PORTAL, "underworld_portal", "幽冥门", 219, 219, 219, 0.9f, 99f, false, false, false); up.hidden = true;
+        BlockDef hp = reg(HEAVEN_PORTAL, "heaven_portal", "南天门", 220, 220, 220, 0.95f, 99f, false, false, false); hp.hidden = true;
+        reg(NETHER_BRICK, "nether_brick", "幽冥岩", 221, 221, 221, 0f, 1.6f, true, false, true);
+        reg(SOUL_SAND, "soul_sand", "魂砂", 222, 222, 222, 0.08f, 0.55f, true, false, true);
+        reg(HELL_FIRE, "hell_fire", "地狱火", 223, 223, 223, 0.95f, 0.15f, false, false, true);
+        reg(HEAVEN_BRICK, "heaven_brick", "天阶玉砖", 224, 224, 224, 0.05f, 1.3f, true, false, true);
+        reg(HEAVEN_STONE, "heaven_stone", "云纹玉", 225, 225, 225, 0f, 1.1f, true, false, true);
+        reg(HEAVEN_PILLAR, "heaven_pillar", "盘龙金柱", 226, 226, 226, 0.08f, 1.2f, true, false, true);
+        reg(CLOUD_BLOCK, "cloud_block", "祥云块", 227, 227, 227, 0.32f, 0.5f, true, false, true);
+
+        regItem(NETHER_CATALYST, "nether_catalyst", "阴符", 228, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(HEAVEN_CATALYST, "heaven_catalyst", "仙符", 229, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(WINGS, "wings", "青鸾羽翼", 230, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(FIREWORK, "firework", "烟花火箭", 231, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(WATER_BUCKET, "water_bucket", "水桶", 232, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(LAVA_BUCKET, "lava_bucket", "岩浆桶", 233, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(SOUL_ORB, "soul_orb", "魂晶", 234, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(IMMORTAL_ESSENCE, "immortal_essence", "仙魄", 235, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(YAMA_SEAL, "yama_seal", "阎罗令", 236, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(JADE_EDICT, "jade_edict", "玉帝法旨", 237, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(NINE_TURN_PILL, "nine_turn_pill", "九转金丹", 238, ItemDef.FOOD, 0, 0f, 0f, -1, 0, 60);
+        regItem(HUNYUAN_ORB, "hunyuan_orb", "混元珠", 239, ItemDef.MATERIAL, 0, 0f, 0f, -1, 0, 0);
+        regItem(ZHU_XIAN_SWORD, "zhu_xian_sword", "诛仙剑", 240, ItemDef.TOOL_SWORD, 12, 1.55f, 24f, -1, 0, 0);
+        regItem(YAMA_SWORD, "yama_sword", "阎罗剑", 241, ItemDef.TOOL_SWORD, 10, 1.45f, 19f, -1, 0, 0);
     }
 
     /** 1.9.0: 每个方块都登记一个最低工具等级；达不到等级时能敲碎但不掉落。 */

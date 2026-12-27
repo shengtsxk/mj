@@ -37,6 +37,7 @@ import inkrealm.entity.Player;
 import inkrealm.entity.RemotePlayer;
 import inkrealm.gfx.RenderOptions;
 import inkrealm.net.NetClient;
+import inkrealm.ui.GuidePanel;
 import inkrealm.ui.InkButton;
 import inkrealm.ui.InkUI;
 import inkrealm.ui.InventoryPanel;
@@ -52,6 +53,7 @@ import inkrealm.world.Blocks;
 import inkrealm.world.Chunk;
 import inkrealm.world.Crafting;
 import inkrealm.world.ItemDef;
+import inkrealm.world.RealmGen;
 import inkrealm.world.World;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -113,6 +115,12 @@ public class GameScreen extends InkScreen {
     private boolean cheatsEnabled = true;
     private boolean godMode = false;
     private float underwaterCooldown = 0f;
+    // ---- 1.10.14 位面 / 传送门 / 熔岩 / 近水环境音
+    private float portalCooldown = 0f, lavaTick = 0f, lavaMsgCD = 0f;
+    private float waterScanTimer = 0f, waterTarget = 0f, waterAmbient = 0f;
+    private int realmSettled = -1;
+    private boolean realmBossPending = false;
+    private final java.util.HashSet<Integer> spawnedBossTypes = new java.util.HashSet<Integer>();
     private float saveShowTimer = 0f;
     private String fpsTextCache; private int fpsTextVal = -1; private float fpsTextW;
     private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
@@ -156,7 +164,9 @@ public class GameScreen extends InkScreen {
     private StackHolder chatBar;
 
     // ---- overlays
-    private Table pauseLayer, settingsLayer, socialLayer, inventoryLayer, tradeLayer, smeltLayer;
+    private Table pauseLayer, settingsLayer, socialLayer, inventoryLayer, tradeLayer, smeltLayer, guideLayer;
+    private GuidePanel activeGuide;
+    private boolean inventoryTableMode = false;
     private TradePanel tradePanel;
     private SmeltPanel smeltPanel;
     // ---- 1.7.0 farming, light HUD, horse riding & villager breeding
@@ -237,7 +247,7 @@ public class GameScreen extends InkScreen {
     private float tempLabelW;
     private String topLineCache;
     private float topLineW;
-    private int topMinute = -1, topSeason = -1, topMonth = -1, topDay = -1, topRt = -1, topCreative = -1, topMulti = -1; private float topTempKey = -999f;
+    private int topMinute = -1, topSeason = -1, topMonth = -1, topDay = -1, topRt = -1, topCreative = -1, topMulti = -1, topDim = -1; private float topTempKey = -999f;
     private String topWeather, topMoon, topSeasonName, topName, topServer;
     private String lookLabelCache;
     private float lookLabelW;
@@ -285,13 +295,15 @@ public class GameScreen extends InkScreen {
 
         syncCharacterModel(true);
         player.teleport(st.x, st.y, st.z, st.yaw, st.pitch);
-        player.flying = creative && st.flying;
+        player.flying = (creative || hasWings()) && st.flying;
         if (!st.hasPosition) {
             int[] sp = world.generator.findSpawn();
             player.teleport(sp[0] + 0.5f, sp[1] + 1.2f, sp[2] + 0.5f, bestSpawnYaw(sp), -7f);
             st.hasPosition = true;
             st.x = player.pos.x; st.y = player.pos.y; st.z = player.pos.z;
         }
+        realmSettled = RealmGen.dimensionAt((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.z));
+        realmBossPending = realmSettled != RealmGen.DIM_OVERWORLD;
         cam = new PerspectiveCamera(game.settings.fov, 16f / 9f, 720f);
         cam.near = 0.08f; cam.far = 640f; cam.update();
         opt.viewDistance = mobileGpu ? Math.min(game.settings.viewDistance, 6) : MathUtils.clamp(game.settings.viewDistance, 3, 64);
@@ -333,6 +345,7 @@ public class GameScreen extends InkScreen {
         stage.addActor(signBar);
         stage.addActor(tradeLayer);
         stage.addActor(smeltLayer);
+        stage.addActor(guideLayer);
 
         inputMux = new InputMultiplexer(stage, gameplayInput, new InputAdapter() {
             @Override public boolean keyDown(int keycode) {
@@ -340,6 +353,7 @@ public class GameScreen extends InkScreen {
                 if (overlay == 3 && (keycode == Input.Keys.O || keycode == Input.Keys.ESCAPE)) { setOverlay(0); return true; }
                 if (overlay == 5 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
                 if (overlay == 6 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                if (overlay == 7 && (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.E)) { setOverlay(1); return true; }
                 if (overlay == 1 && keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
                 return false;
             }
@@ -470,7 +484,7 @@ public class GameScreen extends InkScreen {
         pauseLayer = darkLayer();
         StackHolder pp = new StackHolder();
         pp.background(InkUI.patch28, new Color(1f, 0.985f, 0.955f, 0.97f), 1f);
-        pp.setSize(480, 520);
+        pp.setSize(480, 600);
         Table pc = new Table();
         pc.top();
         pc.pad(24, 34, 22, 34);
@@ -482,7 +496,7 @@ public class GameScreen extends InkScreen {
         pc.add().expandY().row();
         pc.add(InkUI.label("WASD 行走 · 双击 W / R 冲刺 · 空格 跳跃/上浮 · Shift 潜行/下降\nF 飞行(创造) · 左键 凿除 · 右键 放置 · 滚轮/1-9 切换方块\nE 方块图鉴 · O 社交好友 · 按住 V 传音 · Enter/T 聊天 · F3 调试", Assets.b14, InkUI.TEXT_MUTED, true)).width(410).left().padTop(8).row();
         pp.content(pc);
-        pauseLayer.add(pp).width(480).height(520);
+        pauseLayer.add(pp).width(480).height(600);
         pauseLayer.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int keycode) {
                 if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
@@ -555,6 +569,15 @@ public class GameScreen extends InkScreen {
         smeltLayer.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int keycode) {
                 if (keycode == Input.Keys.ESCAPE) { setOverlay(0); return true; }
+                return false;
+            }
+        });
+
+        // ---------------- 1.10.14 玩法介绍（独立卷轴面板）
+        guideLayer = darkLayer();
+        guideLayer.addListener(new InputListener() {
+            @Override public boolean keyDown(InputEvent event, int keycode) {
+                if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.E) { setOverlay(1); return true; }
                 return false;
             }
         });
@@ -657,12 +680,22 @@ public class GameScreen extends InkScreen {
         else lastJumpTap = now;
     }
 
+    private boolean hasWings() {
+        for (int i = 0; i < Crafting.INV_SIZE && i < hotbar.length; i++) {
+            if (hotbar[i] == Blocks.WINGS && (creative || counts[i] > 0)) return true;
+        }
+        return false;
+    }
+
     private void toggleFly() {
-        if (!creative) { toast("生存模式无法御风飞行"); return; }
+        boolean wing = creative || hasWings();
+        if (!wing) { toast("生存模式无法御风飞行 · 需在行囊携带「青鸾羽翼」"); return; }
+        if (!player.flying && !creative && stamina <= 0.8f) { warnLowStamina(); return; }
         player.flying = !player.flying;
         player.vel.y = 0f;
         touch.flying = player.flying;
-        toast(player.flying ? "御风而行 · 飞行开启（空格升 / Shift 降）" : "落地生根 · 飞行关闭");
+        if (creative) toast(player.flying ? "御风而行 · 飞行开启（空格升 / Shift 降）" : "落地生根 · 飞行关闭");
+        else toast(player.flying ? "青鸾展翼 · 飞行开启（消耗体力 · 空格升 / Shift 降 · 右键烟花冲刺）" : "青鸾收翼 · 飞行关闭");
     }
 
     private void selectSlot(int i) {
@@ -675,7 +708,7 @@ public class GameScreen extends InkScreen {
         if (overlay == o && o != 0) return;
         if (overlay == 4 && o != 4 && activeInventory != null) activeInventory.stashCursor();
         overlay = o;
-        boolean showPause = o == 1, showSet = o == 2, showSoc = o == 3, showInv = o == 4, showTrade = o == 5, showSmelt = o == 6;
+        boolean showPause = o == 1, showSet = o == 2, showSoc = o == 3, showInv = o == 4, showTrade = o == 5, showSmelt = o == 6, showGuide = o == 7;
         closeSignSilently();
         if (pauseLayer != null) {
             pauseLayer.setVisible(showPause);
@@ -704,6 +737,11 @@ public class GameScreen extends InkScreen {
             smeltLayer.setVisible(showSmelt);
             smeltLayer.setTouchable(showSmelt ? Touchable.enabled : Touchable.disabled);
         }
+        if (guideLayer != null) {
+            guideLayer.setVisible(showGuide);
+            guideLayer.setTouchable(showGuide ? Touchable.enabled : Touchable.disabled);
+            if (showGuide) openGuideLayer();
+        }
         if (o != 0) { stopVoice(); closeChatSilently(); }
         updateCursorAndControls();
         if (o == 1) stage.setKeyboardFocus(pauseLayer);
@@ -712,7 +750,21 @@ public class GameScreen extends InkScreen {
         else if (o == 4) stage.setKeyboardFocus(inventoryLayer);
         else if (o == 5) stage.setKeyboardFocus(tradeLayer);
         else if (o == 6) stage.setKeyboardFocus(smeltLayer);
+        else if (o == 7) stage.setKeyboardFocus(guideLayer);
         else stage.setKeyboardFocus(null);
+    }
+
+    private void openGuideLayer() {
+        if (activeGuide == null) {
+            activeGuide = new GuidePanel();
+            activeGuide.onClose(new Runnable() {
+                @Override public void run() { setOverlay(1); }
+            });
+        }
+        float W = viewport.getWorldWidth(), H = viewport.getWorldHeight();
+        float pw = Math.min(GuidePanel.PW, W - 60f), ph = Math.min(GuidePanel.PH, H - 50f);
+        guideLayer.clearChildren();
+        guideLayer.add(activeGuide).width(pw).height(ph);
     }
 
     private void updateCursorAndControls() {
@@ -813,8 +865,26 @@ public class GameScreen extends InkScreen {
 
     private void openInventory() {
         if (overlay != 0) return;
+        inventoryTableMode = nearCraftingTable();
         showInventoryPanel();
         setOverlay(4);
+    }
+
+    /** 1.10.14 工作台：右键直接打开合成面板并启用需工作台的玄门配方。 */
+    private void openInventoryAtTable() {
+        if (overlay != 0) return;
+        inventoryTableMode = true;
+        showInventoryPanel();
+        setOverlay(4);
+        toast("工作台已启用 · 玄门配方已经解锁");
+    }
+
+    private boolean nearCraftingTable() {
+        int bx = (int) Math.floor(player.pos.x), by = (int) Math.floor(player.pos.y + 1f), bz = (int) Math.floor(player.pos.z);
+        for (int dx = -5; dx <= 5; dx++) for (int dz = -5; dz <= 5; dz++) for (int dy = -2; dy <= 2; dy++) {
+            if (world.getBlock(bx + dx, by + dy, bz + dz) == Blocks.CRAFTING_TABLE) return true;
+        }
+        return false;
     }
 
     /** Rebuilds the palette/crafting panel in place (used after each craft so costs refresh immediately). */
@@ -837,15 +907,15 @@ public class GameScreen extends InkScreen {
             @Override public void changed(int rid) {
                 if (rid < 0 || rid >= Crafting.recipes().size) return;
                 Crafting.Recipe r = Crafting.recipes().get(rid);
-                if (Crafting.craft(r, hotbar, counts, durability)) {
+                if (Crafting.craft(r, hotbar, counts, durability, inventoryTableMode)) {
                     toast("已合成「" + r.name + "」");
                     if (Assets.audio != null) Assets.audio.sfx("open", 1f, 0.62f);
                     showInventoryPanel();
                 } else {
-                    toast("材料不足 · 无法合成「" + r.name + "」");
+                    toast(r.needsTable && !inventoryTableMode ? "需先放置工作台并右键打开，才能合成「" + r.name + "」" : "材料不足 · 无法合成「" + r.name + "」");
                 }
             }
-        }, new Runnable() { @Override public void run() { setOverlay(0); } });
+        }, inventoryTableMode, new Runnable() { @Override public void run() { setOverlay(0); } });
         activeInventory = ip;
         inventoryLayer.clearChildren();
         inventoryLayer.add(ip).width(InventoryPanel.PW).height(InventoryPanel.PH);
@@ -919,6 +989,9 @@ public class GameScreen extends InkScreen {
         pauseButtons.add(saveBtn).width(400).height(44).padBottom(9).row();
         pauseButtons.add(new InkButton("设 置", InkButton.PAPER, 20, true, 400, 44, new Runnable() {
             @Override public void run() { setOverlay(2); }
+        })).width(400).height(44).padBottom(9).row();
+        pauseButtons.add(new InkButton("玩 法 介 绍", InkButton.CELADON, 20, true, 400, 44, new Runnable() {
+            @Override public void run() { setOverlay(7); }
         })).width(400).height(44).padBottom(9).row();
         pauseButtons.add(new InkButton(multiplayer ? "断开连接 · 返回标题" : "保存并返回标题", InkButton.INK, 20, true, 400, 44, new Runnable() {
             @Override public void run() { leaveGame(); }
@@ -1490,6 +1563,35 @@ public class GameScreen extends InkScreen {
         }
         prevJumpDown = jump;
 
+        // ---------- 1.10.14 位面状态 / 羽翼体力 / 熔岩灼烧 / 传送门触发
+        touch.hasWings = hasWings();
+        int dimNow = currentDimension();
+        if (dimNow != realmSettled) {
+            onRealmChanged(dimNow);
+        } else if (realmBossPending) {
+            realmBossPending = false;
+            if (dimNow != RealmGen.DIM_OVERWORLD) ensureRealmMobs();
+        }
+        if (player.flying && !creative) {
+            spendStamina(delta * 2.2f);
+            if (stamina <= 0.5f) {
+                player.flying = false;
+                touch.flying = false;
+                player.vel.y = Math.min(player.vel.y, 0f);
+                toast("体力耗尽 · 青鸾羽翼难以支撑，落回地面");
+            }
+        }
+        if (lavaMsgCD > 0f) lavaMsgCD -= delta;
+        if (!creative && (player.inLava || world.getBlock((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.y + 0.2f), (int) Math.floor(player.pos.z)) == Blocks.LAVA)) {
+            lavaTick += delta;
+            if (lavaTick >= 0.8f) {
+                lavaTick = 0f;
+                damagePlayer(4f);
+                if (lavaMsgCD <= 0f) { lavaMsgCD = 2.6f; toast("熔岩灼身 · 速离熔岩，否则持续被灼烧"); }
+            }
+        } else lavaTick = 0f;
+        checkPortalTeleport(delta);
+
         // splash when entering water
         underwaterCooldown -= delta;
         if (player.inWater && underwaterCooldown <= 0f) {
@@ -1591,6 +1693,28 @@ public class GameScreen extends InkScreen {
         updateTemperature(delta);
         updateVitals(delta);
         updateFarming(delta);
+        // ---------- 1.10.14 近水环境音：靠近湖河/入水时淡入，离开后淡出
+        waterScanTimer -= delta;
+        if (waterScanTimer <= 0f) {
+            waterScanTimer = 0.32f;
+            int wbx = (int) Math.floor(player.pos.x), wby = (int) Math.floor(player.pos.y + 0.3f), wbz = (int) Math.floor(player.pos.z);
+            float best = 0f;
+            for (int dx = -6; dx <= 6; dx++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    for (int dy = -2; dy <= 3; dy++) {
+                        if (world.getBlock(wbx + dx, wby + dy, wbz + dz) == Blocks.WATER) {
+                            float d = (float) Math.sqrt(dx * dx + dz * dz + dy * dy * 0.8f);
+                            float f = 1f - d / 9.6f;
+                            if (f > best) best = f;
+                        }
+                    }
+                }
+            }
+            waterTarget = Math.min(0.62f, Math.max(0f, best) * 0.55f);
+            if (player.inWater) waterTarget = Math.max(waterTarget, 0.44f);
+        }
+        waterAmbient += (waterTarget - waterAmbient) * Math.min(1f, delta * 3.2f);
+        if (Assets.audio != null) Assets.audio.setWaterAmbient(waterAmbient);
         if (slashTimer > 0f) slashTimer = Math.max(0f, slashTimer - delta);
         int[] cityNow = world.generator.cityNear(player.pos.x, player.pos.z, 40f);
         if (cityNow != null) {
@@ -1864,6 +1988,11 @@ public class GameScreen extends InkScreen {
         }
         if (id == Blocks.FURNACE) {
             openSmelt();
+            handSwing = 1f;
+            return true;
+        }
+        if (id == Blocks.CRAFTING_TABLE) {
+            openInventoryAtTable();
             handSwing = 1f;
             return true;
         }
@@ -2142,6 +2271,214 @@ public class GameScreen extends InkScreen {
         }
     }
 
+    // ===================== 1.10.14 幽冥地府 / 九霄天庭 · 传送门 / 液体 / 烟花 =====================
+    private int currentDimension() {
+        return RealmGen.dimensionAt((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.z));
+    }
+
+    private void setRealmBlock(int x, int y, int z, int id) {
+        if (world.setBlock(x, y, z, id, true) && multiplayer && net != null && net.connected) net.sendBlock(x, y, z, id);
+    }
+
+    private boolean consumeOneSelected() {
+        if (creative) return true;
+        if (counts[selected] <= 0) return false;
+        counts[selected]--;
+        if (counts[selected] <= 0) { counts[selected] = 0; hotbar[selected] = Blocks.AIR; durability[selected] = 0; }
+        return true;
+    }
+
+    /** 玄曜石框：外框 6 宽 × 5 高，内部净空 4 宽 × 3 高（4:3），可沿 X 轴或 Z 轴朝向。 */
+    private boolean frameValidPlane(int axis, int fixed, int u, int y) {
+        for (int iu = -1; iu <= 4; iu++) {
+            for (int iy = -1; iy <= 3; iy++) {
+                boolean border = iu == -1 || iu == 4 || iy == -1 || iy == 3;
+                int bx = axis == 0 ? u + iu : fixed;
+                int bz = axis == 0 ? fixed : u + iu;
+                int b = world.getBlock(bx, y + iy, bz);
+                if (border) {
+                    if (b != Blocks.OBSIDIAN) return false;
+                } else {
+                    if (b != Blocks.AIR && b != Blocks.UNDERWORLD_PORTAL && b != Blocks.HEAVEN_PORTAL && Blocks.isSolid(b)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean tryIgnitePortal(int cx, int cy, int cz, int portalId) {
+        for (int axis = 0; axis < 2; axis++) {
+            int fixed = axis == 0 ? cz : cx;
+            int cu = axis == 0 ? cx : cz;
+            for (int u = cu - 4; u <= cu + 1; u++) {
+                for (int y = cy - 3; y <= cy + 1; y++) {
+                    if (!frameValidPlane(axis, fixed, u, y)) continue;
+                    for (int iu = 0; iu < 4; iu++) {
+                        for (int iy = 0; iy < 3; iy++) {
+                            int bx = axis == 0 ? u + iu : fixed;
+                            int bz = axis == 0 ? fixed : u + iu;
+                            setRealmBlock(bx, y + iy, bz, portalId);
+                            Assets.renderer.particles().spawnPlacePuff(bx, y + iy, bz, portalId);
+                        }
+                    }
+                    if (Assets.audio != null) Assets.audio.sfx("update", portalId == Blocks.UNDERWORLD_PORTAL ? 0.72f : 1.18f, 0.85f);
+                    handSwing = 1f;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 水与岩浆相邻时凝成玄曜石；返回是否发生了凝结。 */
+    private boolean reactLiquidsAt(int x, int y, int z) {
+        int id = world.getBlock(x, y, z);
+        if (id != Blocks.WATER && id != Blocks.LAVA) return false;
+        final int[] dx = {1, -1, 0, 0, 0, 0}, dy = {0, 0, 1, -1, 0, 0}, dz = {0, 0, 0, 0, 1, -1};
+        boolean any = false;
+        if (id == Blocks.WATER) {
+            for (int i = 0; i < 6; i++) {
+                int nx = x + dx[i], ny = y + dy[i], nz = z + dz[i];
+                if (world.getBlock(nx, ny, nz) == Blocks.LAVA) {
+                    setRealmBlock(nx, ny, nz, Blocks.OBSIDIAN);
+                    Assets.renderer.particles().spawnPlacePuff(nx, ny, nz, Blocks.OBSIDIAN);
+                    any = true;
+                }
+            }
+        } else {
+            for (int i = 0; i < 6; i++) {
+                if (world.getBlock(x + dx[i], y + dy[i], z + dz[i]) == Blocks.WATER) {
+                    setRealmBlock(x, y, z, Blocks.OBSIDIAN);
+                    Assets.renderer.particles().spawnPlacePuff(x, y, z, Blocks.OBSIDIAN);
+                    any = true;
+                    break;
+                }
+            }
+        }
+        if (any) {
+            if (Assets.audio != null) Assets.audio.sfx("splash", 0.65f, 0.85f);
+            handSwing = 1f;
+            placeCD = 0.35f;
+            toast("水遇岩浆 · 凝成玄曜石（可砌 6×5 门框，内留 4×3）");
+        }
+        return any;
+    }
+
+    private void onRealmChanged(int newDim) {
+        realmSettled = newDim;
+        realmBossPending = false;
+        spawnedBossTypes.clear();
+        if (newDim != RealmGen.DIM_OVERWORLD) ensureRealmMobs();
+    }
+
+    private void ensureRealmMobs() {
+        int dim = currentDimension();
+        if (dim == RealmGen.DIM_UNDERWORLD) {
+            spawnBossOnce(Mob.YAMA, RealmGen.UNDER_X + 0.5f, RealmGen.UNDER_HUB_Y + 1f, RealmGen.UNDER_ARENA_Z + 0.5f);
+        } else if (dim == RealmGen.DIM_HEAVEN) {
+            spawnBossOnce(Mob.JADE_EMPEROR, RealmGen.HEAVEN_X + RealmGen.HEAVEN_ARENA_DX + 0.5f, RealmGen.HEAVEN_HUB_Y + 1f, 0.5f);
+            spawnBossOnce(Mob.TAISHANG_LAOJUN, RealmGen.HEAVEN_X - RealmGen.HEAVEN_ARENA_DX + 0.5f, RealmGen.HEAVEN_HUB_Y + 1f, 0.5f);
+            spawnBossOnce(Mob.YUANSHI_TIANZUN, RealmGen.HEAVEN_X + 0.5f, RealmGen.HEAVEN_HUB_Y + 1f, RealmGen.HEAVEN_ARENA_Z + 0.5f);
+        }
+    }
+
+    private void spawnBossOnce(int type, float x, float y, float z) {
+        if (!spawnedBossTypes.add(type)) return;
+        Mob b = new Mob(type, x, y, z);
+        b.id = nextMobId++;
+        b.tx = x; b.tz = z;
+        b.wanderTimer = 1.2f;
+        b.aggro = true;
+        mobs.add(b);
+    }
+
+    private void enterRealm(int targetDim) {
+        if (targetDim == RealmGen.DIM_OVERWORLD) return;
+        if (currentDimension() == RealmGen.DIM_OVERWORLD) {
+            st.portalReturnX = player.pos.x; st.portalReturnY = player.pos.y; st.portalReturnZ = player.pos.z;
+            st.portalReturnSet = true;
+        }
+        mobs.clear(); arrowShots.clear(); arrowDraw.clear(); spawnedBossTypes.clear();
+        player.vel.set(0f, 0f, 0f);
+        player.flying = false;
+        if (touch != null) touch.flying = false;
+        player.teleport(RealmGen.spawnX(targetDim), RealmGen.spawnY(targetDim), RealmGen.spawnZ(targetDim), 180f, -3f);
+        portalCooldown = 3f;
+        skyExposure = 1f; skyExposureTarget = 1f;
+        tempState = 0; tempTick = 0f; bodyWarmth = 50f; weatherHint = "灵气护体 · 寒暑不侵";
+        onRealmChanged(targetDim);
+        if (targetDim == RealmGen.DIM_UNDERWORLD) {
+            toast("步入幽冥地府 · 赤霄熔岩，鬼差环伺");
+            addSystem("地府：熔岩海遍布，鬼/黑无常/白无常/牛头/马面会主动索命；沿黄泉桥南行可挑战大首领阎罗王。身后幽冥门可返回人间。");
+        } else {
+            toast("飞升九霄天庭 · 金霞云海，群仙怀恶");
+            addSystem("天庭：沿金桥可往东殿玉皇大帝、西殿太上老君、南殿元始天尊；天兵/天将/仙人皆会主动围攻。身后南天门可返回人间。");
+        }
+        if (Assets.audio != null) Assets.audio.sfx("join", 0.78f, 0.72f);
+    }
+
+    private void leaveRealm() {
+        float tx, ty, tz;
+        if (st.portalReturnSet) {
+            tx = st.portalReturnX; ty = st.portalReturnY; tz = st.portalReturnZ;
+            st.portalReturnSet = false;
+        } else {
+            int[] sp = world.generator.findSpawn();
+            tx = sp[0] + 0.5f; ty = sp[1] + 1.2f; tz = sp[2] + 0.5f;
+        }
+        mobs.clear(); arrowShots.clear(); arrowDraw.clear(); spawnedBossTypes.clear();
+        player.vel.set(0f, 0f, 0f);
+        player.flying = false;
+        if (touch != null) touch.flying = false;
+        player.teleport(tx, ty, tz, player.yaw, player.pitch);
+        portalCooldown = 3f;
+        skyExposure = 1f; skyExposureTarget = 1f;
+        onRealmChanged(RealmGen.DIM_OVERWORLD);
+        toast("穿过归途之门 · 回到人间");
+        if (Assets.audio != null) Assets.audio.sfx("update", 0.88f, 0.72f);
+    }
+
+    private void checkPortalTeleport(float delta) {
+        if (portalCooldown > 0f) portalCooldown = Math.max(0f, portalCooldown - delta);
+        if (portalCooldown > 0f || overlay != 0) return;
+        int cx = (int) Math.floor(player.pos.x), cz = (int) Math.floor(player.pos.z);
+        int fy = (int) Math.floor(player.pos.y + 0.12f);
+        int hy = (int) Math.floor(player.pos.y + Player.EYE);
+        int b1 = world.getBlock(cx, fy, cz), b2 = world.getBlock(cx, hy, cz);
+        int portal = (b1 == Blocks.UNDERWORLD_PORTAL || b1 == Blocks.HEAVEN_PORTAL) ? b1
+                : ((b2 == Blocks.UNDERWORLD_PORTAL || b2 == Blocks.HEAVEN_PORTAL) ? b2 : 0);
+        if (portal == 0) return;
+        int dim = RealmGen.dimensionAt(cx, cz);
+        if (dim == RealmGen.DIM_OVERWORLD) enterRealm(portal == Blocks.UNDERWORLD_PORTAL ? RealmGen.DIM_UNDERWORLD : RealmGen.DIM_HEAVEN);
+        else leaveRealm();
+    }
+
+    private void launchFirework() {
+        if (!consumeOneSelected()) { placeCD = 0.25f; return; }
+        player.lookDir(tmpDir);
+        float hx = tmpDir.x, hz = tmpDir.z, hl = (float) Math.hypot(hx, hz);
+        if (hl < 0.01f) { hx = 0f; hz = -1f; hl = 1f; }
+        hx /= hl; hz /= hl;
+        if (player.flying) {
+            player.vel.y = Math.max(player.vel.y, 0f) + 9.2f;
+            player.vel.x += hx * 6.4f; player.vel.z += hz * 6.4f;
+            toast("烟花火箭 · 借势冲刺（飞行续力）");
+        } else {
+            player.vel.y = Math.max(player.vel.y, 0f) + 8.4f;
+            player.vel.x += hx * 2.6f; player.vel.z += hz * 2.6f;
+            player.onGround = false;
+            toast("烟花火箭 · 腾空而起！");
+        }
+        float px = player.pos.x, py = player.pos.y + 0.9f, pz = player.pos.z;
+        int bx = (int) Math.floor(px), by = (int) Math.floor(py), bz = (int) Math.floor(pz);
+        Assets.renderer.particles().spawnBlockBreak(world, bx, by, bz, Blocks.CLOUD_BLOCK, 8);
+        Assets.renderer.particles().spawnBlockBreak(world, bx, by, bz, Blocks.GLOWSTONE, 6);
+        if (Assets.audio != null) { Assets.audio.sfx("bow", 1.32f, 0.85f); Assets.audio.sfx("swing", 0.8f, 0.5f); }
+        handSwing = 1f;
+        placeCD = 0.42f;
+        if (blockNameToast <= 0f) blockNameToast = 0.8f;
+    }
+
     private void tryPlace() {
         if (hotbar[selected] == Blocks.BOW) { shootBow(1f); placeCD = 0.38f; return; }
         if (hit == null) { placeCD = 0.15f; return; }
@@ -2189,6 +2526,41 @@ public class GameScreen extends InkScreen {
         if (interactMachineBlock(hit.x, hit.y, hit.z, targetId)) { placeCD = 0.25f; return; }
         int id = hotbar[selected];
         if (id == Blocks.AIR) { placeCD = 0.2f; return; }
+        // ---- 1.10.14 位面与玄门道具（优先于普通物品/方块放置）
+        if (id == Blocks.NETHER_CATALYST || id == Blocks.HEAVEN_CATALYST) {
+            if (targetId == Blocks.OBSIDIAN && tryIgnitePortal(hit.x, hit.y, hit.z, id == Blocks.NETHER_CATALYST ? Blocks.UNDERWORLD_PORTAL : Blocks.HEAVEN_PORTAL)) {
+                if (!creative) consumeOneSelected();
+                toast(id == Blocks.NETHER_CATALYST ? "阴符燃起 · 幽冥门洞开（踏入即可前往地府）" : "仙符流光 · 南天门开启（踏入即可飞升天庭）");
+                placeCD = 0.35f;
+            } else {
+                toast("需先用玄曜石搭成外框 6 宽×5 高、内部净空 4 宽×3 高的门框，再对玄曜石右键使用" + (id == Blocks.NETHER_CATALYST ? "阴符" : "仙符"));
+                if (Assets.audio != null) Assets.audio.click();
+                placeCD = 0.3f;
+            }
+            return;
+        }
+        if (id == Blocks.WATER_BUCKET || id == Blocks.LAVA_BUCKET) {
+            int px = hit.px, py = hit.py, pz = hit.pz;
+            if (py < Chunk.MIN_Y + 1 || py >= Chunk.MAX_Y - 1) return;
+            int cur = world.getBlock(px, py, pz);
+            if (cur != Blocks.AIR && Blocks.isSolid(cur)) { placeCD = 0.15f; return; }
+            int fluidId = id == Blocks.WATER_BUCKET ? Blocks.WATER : Blocks.LAVA;
+            setRealmBlock(px, py, pz, fluidId);
+            if (!creative) consumeOneSelected();
+            Assets.renderer.particles().spawnPlacePuff(px, py, pz, fluidId);
+            if (Assets.audio != null) Assets.audio.sfx("splash", fluidId == Blocks.WATER ? 1.0f : 0.62f, 0.78f);
+            handSwing = 1f;
+            placeCD = 0.32f;
+            reactLiquidsAt(px, py, pz);
+            return;
+        }
+        if (id == Blocks.WINGS) {
+            toggleFly();
+            handSwing = 1f;
+            placeCD = 0.35f;
+            return;
+        }
+        if (id == Blocks.FIREWORK) { launchFirework(); return; }
         ItemDef itemDef = Blocks.item(id);
         if (itemDef != null) {
             // Tools simply swing; food is eaten from the belt; armour is worn via the inventory list.
@@ -2467,6 +2839,7 @@ public class GameScreen extends InkScreen {
         cam.update();
 
         opt.timeOfDay = world.timeOfDay;
+        opt.dimension = currentDimension();
         applySettingsToOpt();
         opt.viewDistance = viewDist;
         inkrealm.world.WorldCalendar.sample(world.dayCount, world.timeOfDay, world.worldType, weatherOverride, sky);
@@ -2853,7 +3226,17 @@ public class GameScreen extends InkScreen {
         if (!creative) {
             String got;
             int type = target.type;
-            if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, durability, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
+            if (type == Mob.GHOST) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 1); got = "魂晶 ×1"; }
+            else if (type == Mob.BLACK_WARDEN || type == Mob.WHITE_WARDEN) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 2); got = "魂晶 ×2"; }
+            else if (type == Mob.BULL_HEAD || type == Mob.HORSE_FACE) { Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 2); if (Math.random() < 0.4) Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 1); got = "魂晶 ×2 · 兽皮(偶得)"; }
+            else if (type == Mob.YAMA) { Crafting.give(hotbar, counts, durability, Blocks.YAMA_SEAL, 1); Crafting.give(hotbar, counts, durability, Blocks.SOUL_ORB, 4); got = "阎罗令 ×1 · 魂晶 ×4"; }
+            else if (type == Mob.HEAVEN_SOLDIER) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 1); got = "仙魄 ×1"; }
+            else if (type == Mob.HEAVEN_GENERAL) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 2); got = "仙魄 ×2"; }
+            else if (type == Mob.IMMORTAL) { Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 1); got = "仙魄 ×1"; }
+            else if (type == Mob.JADE_EMPEROR) { Crafting.give(hotbar, counts, durability, Blocks.JADE_EDICT, 1); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 5); got = "玉帝法旨 ×1 · 仙魄 ×5"; }
+            else if (type == Mob.TAISHANG_LAOJUN) { Crafting.give(hotbar, counts, durability, Blocks.NINE_TURN_PILL, 2); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 4); got = "九转金丹 ×2 · 仙魄 ×4"; }
+            else if (type == Mob.YUANSHI_TIANZUN) { Crafting.give(hotbar, counts, durability, Blocks.HUNYUAN_ORB, 1); Crafting.give(hotbar, counts, durability, Blocks.IMMORTAL_ESSENCE, 6); got = "混元珠 ×1 · 仙魄 ×6"; }
+            else if (type == Mob.INK_GHOUL) { Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 2); Crafting.give(hotbar, counts, durability, Blocks.COAL, 1); got = "墨晶 ×2 · 煤炭 ×1"; }
             else if (type == Mob.BONE_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.BEAST_HIDE, 2); Crafting.give(hotbar, counts, durability, Blocks.CARBON, 1); got = "兽皮 ×2 · 碳 ×1"; }
             else if (type == Mob.STONE_APE) { Crafting.give(hotbar, counts, durability, Blocks.SILVER_ORE, 1); Crafting.give(hotbar, counts, durability, Blocks.BEAST_MEAT, 2); got = "银矿 ×1 · 兽肉 ×2"; }
             else if (type == Mob.CRIMSON_FIEND) { Crafting.give(hotbar, counts, durability, Blocks.CARBON, 2); Crafting.give(hotbar, counts, durability, Blocks.INK_CRYSTAL, 1); got = "碳 ×2 · 墨晶 ×1"; }
@@ -3053,7 +3436,51 @@ public class GameScreen extends InkScreen {
         InkUI.drawText(b, Assets.body(12), "L 键关闭 · 白线为作物所需最低光照 6", x + 16f, y + 14f, col(0.72f, 0.76f, 0.74f, 0.82f), 1f, Align.left);
     }
 
+    /** 1.10.14 地府 / 天庭的专属刷怪表与上限（始终敌对追击）。 */
+    private void spawnRealmMob(float delta, int dim) {
+        int cap = dim == RealmGen.DIM_UNDERWORLD ? 16 : 14;
+        int alive = 0;
+        for (int i = 0; i < mobs.size; i++) {
+            Mob m = mobs.get(i);
+            if (m.alive && (m.isUnderworldMob() || m.isHeavenMob()) && !m.isBoss()) alive++;
+        }
+        mobSpawnTimer -= delta;
+        if (mobSpawnTimer > 0f || alive >= cap) return;
+        mobSpawnTimer = 2.1f + (float) Math.random() * 2.3f;
+        float ang = (float) (Math.random() * Math.PI * 2.0);
+        float dist = 11f + (float) Math.random() * 10f;
+        int bx = (int) Math.floor(player.pos.x + Math.cos(ang) * dist);
+        int bz = (int) Math.floor(player.pos.z + Math.sin(ang) * dist);
+        int h = RealmGen.heightAt(dim, bx, bz);
+        if (h <= RealmGen.VOID_Y || h >= Chunk.MAX_Y - 6) return;
+        int surf = world.getBlock(bx, h, bz);
+        if (surf == Blocks.AIR || Blocks.isLiquid(surf) || Blocks.isLiquid(world.getBlock(bx, h + 1, bz))) return;
+        int above = world.getBlock(bx, h + 1, bz);
+        if (Blocks.isSolid(above)) return;
+        int type;
+        double r = Math.random();
+        if (dim == RealmGen.DIM_UNDERWORLD) {
+            if (r < 0.40) type = Mob.GHOST;
+            else if (r < 0.60) type = Mob.BLACK_WARDEN;
+            else if (r < 0.80) type = Mob.WHITE_WARDEN;
+            else if (r < 0.91) type = Mob.BULL_HEAD;
+            else type = Mob.HORSE_FACE;
+        } else {
+            if (r < 0.52) type = Mob.HEAVEN_SOLDIER;
+            else if (r < 0.76) type = Mob.IMMORTAL;
+            else type = Mob.HEAVEN_GENERAL;
+        }
+        Mob m = new Mob(type, bx + 0.5f, h + 1.02f, bz + 0.5f);
+        m.id = nextMobId++;
+        m.wanderTimer = 1f + (float) Math.random() * 2f;
+        m.tx = player.pos.x; m.tz = player.pos.z;
+        m.aggro = true;
+        mobs.add(m);
+    }
+
     private void maybeSpawnMob(float delta) {
+        int playerDim = currentDimension();
+        if (playerDim != RealmGen.DIM_OVERWORLD) { spawnRealmMob(delta, playerDim); return; }
         boolean nightNow = world.timeOfDay < 0.23f || world.timeOfDay > 0.78f;
         // 1.9.3 七月十五血月之夜：刷怪频率 ×3（间隔 /3、上限 ×3、敌对妖物概率 ×3）
         boolean bloodNight = sky.bloodMoon && nightNow;
@@ -3200,7 +3627,10 @@ public class GameScreen extends InkScreen {
             }
             float dxp = px - m.x, dzp = pz - m.z, dyp = py - m.y;
             float dist = (float) Math.sqrt(dxp * dxp + dzp * dzp + dyp * dyp);
-            if (dist > (m.hired ? 110f : 70f) || m.y < Chunk.MIN_Y - 2f) { mobs.removeIndex(i); continue; }
+            boolean realmMob = m.isUnderworldMob() || m.isHeavenMob();
+            float despawnDist = m.hired ? 110f : (m.isBoss() ? 260f : (realmMob ? 110f : 70f));
+            if (dist > despawnDist || m.y < Chunk.MIN_Y - 2f) { mobs.removeIndex(i); continue; }
+            boolean mobInRealm = RealmGen.dimensionAt((int) Math.floor(m.x), (int) Math.floor(m.z)) != RealmGen.DIM_OVERWORLD;
             m.wanderTimer -= delta;
 
             // ---- hired worker: follows the player, catches up if left behind, collects every ~18s
@@ -3246,8 +3676,9 @@ public class GameScreen extends InkScreen {
 
             boolean chasing = false, fleeing = false;
             float speed = m.speed() * 0.55f;
-            if (!creative && !m.isTown() && dist < 15f && Math.abs(dyp) < 7f) {
-                if (m.isMonster() && (night || m.aggro || dist < 12f)) chasing = true;
+            float chaseRange = m.isBoss() ? 27f : (mobInRealm ? 22f : 15f);
+            if (!creative && !m.isTown() && dist < chaseRange && Math.abs(dyp) < (mobInRealm ? 10f : 7f)) {
+                if (m.isMonster() && (mobInRealm || night || m.aggro || dist < 12f)) chasing = true;
                 else if (m.type == Mob.WOLF && (night || m.aggro)) chasing = true;
                 else if (m.type == Mob.BOAR && (m.aggro || (night && dist < 9f))) chasing = true;
             }
@@ -3304,10 +3735,18 @@ public class GameScreen extends InkScreen {
                 }
                 m.tx = px + sideX; m.tz = pz + sideZ;
                 speed = m.speed() * (m.type == Mob.WOLF ? 1.02f : (m.isMonster() ? 1.0f : 0.94f));
-                float reachM = m.isMonster() ? 2.1f : 1.85f;
-                if (dist < reachM && Math.abs(dyp) < 2.4f && m.attackCD <= 0f) {
-                    m.attackCD = m.type == Mob.STONE_APE ? 1.6f : 1.25f;
+                float reachM = m.isBoss() ? 3.5f : (m.isMonster() ? 2.1f : 1.85f);
+                if (dist < reachM && Math.abs(dyp) < (m.isBoss() ? 3.4f : 2.4f) && m.attackCD <= 0f) {
+                    m.attackCD = m.isBoss() ? 1.55f : (m.type == Mob.STONE_APE ? 1.6f : 1.25f);
                     if (m.attackDamage() > 0f) damagePlayer(m.attackDamage());
+                }
+                // 首领神罚：20 格内隔空降下劫火 / 天雷
+                if (m.isBoss() && dist < 20f && dist > 2.4f && m.attackCD <= 0f) {
+                    m.attackCD = 2.8f;
+                    damagePlayer(m.attackDamage() * 0.72f);
+                    int fx = (int) Math.floor(px), fy = (int) Math.floor(py + 1.0f), fz = (int) Math.floor(pz);
+                    Assets.renderer.particles().spawnBlockBreak(world, fx, fy, fz, m.type == Mob.YAMA ? Blocks.HELL_FIRE : Blocks.GLOWSTONE, 12);
+                    if (Assets.audio != null) Assets.audio.sfx("update", m.type == Mob.YAMA ? 0.62f : 1.28f, 0.42f);
                 }
             } else if (fleeing) {
                 float inv = 1f / Math.max(0.01f, (float) Math.sqrt(dxp * dxp + dzp * dzp));
@@ -3362,6 +3801,14 @@ public class GameScreen extends InkScreen {
     /** Player body-temperature model: ambient climate + altitude/weather + nearby heat/cool blocks + gear. */
     private void updateTemperature(float delta) {
         if (delta <= 0f) return;
+        // 1.10.14 地府/天庭为灵气护体位面：不受寒暑与天气影响
+        if (RealmGen.dimensionAt((int) Math.floor(player.pos.x), (int) Math.floor(player.pos.z)) != RealmGen.DIM_OVERWORLD) {
+            bodyWarmth += (50f - bodyWarmth) * Math.min(1f, delta * 2f);
+            tempBodyC = 35.2f + bodyWarmth * 0.036f;
+            tempState = 0; tempTick = 0f; tempWarnTimer = 0f;
+            weatherHint = "灵气护体 · 寒暑不侵"; skyExposureTarget = 1f; envHeat = 0f; envCool = 0f;
+            return;
+        }
         boolean night = world.timeOfDay < 0.22f || world.timeOfDay > 0.80f;
         tempScanTimer -= delta;
         if (tempScanTimer <= 0f) {
@@ -3797,17 +4244,22 @@ public class GameScreen extends InkScreen {
         String sname = multiplayer ? (net.serverName == null ? meta.name : net.serverName) : meta.name;
         int rt = game.settings.rtMode;
         int mp = multiplayer ? 1 : 0, cr = creative ? 1 : 0;
+        int dim = currentDimension();
         if (topLineCache == null || minute != topMinute || sky.season != topSeason || sky.month != topMonth || sky.dayOfMonth != topDay
-                || sky.temperature != topTempKey || rt != topRt || cr != topCreative || mp != topMulti
+                || sky.temperature != topTempKey || rt != topRt || cr != topCreative || mp != topMulti || dim != topDim
                 || !sameStr(sky.weatherName, topWeather) || !sameStr(sky.moonName, topMoon) || !sameStr(sky.seasonName, topSeasonName) || !sameStr(sname, topName)) {
-            topLineCache = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存")
-                    + "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
+            String head = (multiplayer ? "联机 · " + (net.serverName == null ? meta.name : net.serverName) : "卷宗 · " + meta.name) + "  ·  " + (creative ? "创造" : "生存");
+            String realmPart;
+            if (dim == RealmGen.DIM_UNDERWORLD) realmPart = "  ·  幽冥地府 · 赤霄熔岩 · 鬼差索命";
+            else if (dim == RealmGen.DIM_HEAVEN) realmPart = "  ·  九霄天庭 · 金霞云海 · 群仙怀恶";
+            else realmPart = "  ·  " + sky.seasonName + "季 " + sky.month + "月" + sky.dayOfMonth + "日  " + clockText()
                     + "  ·  " + sky.weatherName + " " + sky.temperature + "°C"
-                    + "  ·  " + sky.moonName
+                    + "  ·  " + sky.moonName;
+            topLineCache = head + realmPart
                     + "  ·  " + (rt == 2 ? "光追·极致" : (rt == 1 ? "光追·标准" : "光追·关闭"));
             topLineW = InkUI.textWidth(Assets.body(16), topLineCache);
             topMinute = minute; topSeason = sky.season; topMonth = sky.month; topDay = sky.dayOfMonth;
-            topTempKey = sky.temperature; topRt = rt; topCreative = cr; topMulti = mp;
+            topTempKey = sky.temperature; topRt = rt; topCreative = cr; topMulti = mp; topDim = dim;
             topWeather = sky.weatherName; topMoon = sky.moonName; topSeasonName = sky.seasonName; topName = sname;
         }
         String line = topLineCache;

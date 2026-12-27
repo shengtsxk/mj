@@ -13,6 +13,9 @@ public final class Light {
 
     /** Sky light 0..15 at (x,y,z): daylight dimmed 2 levels per opaque block overhead, faint moon fill at night. */
     public static int sky(World w, int x, int y, int z) {
+        int dim = RealmGen.dimensionAt(x, z);
+        if (dim == RealmGen.DIM_UNDERWORLD) return 0;
+        if (dim == RealmGen.DIM_HEAVEN) return 15;
         int blockers = 0;
         for (int yy = y + 1; yy < Chunk.MAX_Y; yy++) {
             int id = w.getBlock(x, yy, z);

@@ -79,9 +79,20 @@ public final class WorldGen {
 
     /** Primary biome at a world column (deterministic, cheap enough for HUD/spawn queries). */
     public int biomeAt(int x, int z) { return climateAt(x, z).biome; }
-    public String biomeNameAt(int x, int z) { return BIOME_NAMES[biomeAt(x, z)]; }
+    public String biomeNameAt(int x, int z) {
+        int dim = RealmGen.dimensionAt(x, z);
+        if (dim != RealmGen.DIM_OVERWORLD) return RealmGen.dimensionName(dim);
+        return BIOME_NAMES[biomeAt(x, z)];
+    }
 
-    public int heightAt(int x, int z) { return heightFor(climateAt(x, z), x, z); }
+    public int heightAt(int x, int z) {
+        int dim = RealmGen.dimensionAt(x, z);
+        if (dim != RealmGen.DIM_OVERWORLD) {
+            int h = RealmGen.heightAt(dim, x, z);
+            return h <= RealmGen.VOID_Y ? Chunk.MIN_Y : h;
+        }
+        return heightFor(climateAt(x, z), x, z);
+    }
 
     private int heightFor(Climate cl, int x, int z) {
         float hill = cl.hill, ridge = cl.ridge, detail = cl.detail;
@@ -320,6 +331,11 @@ public final class WorldGen {
     public void generate(Chunk c) {
         Arrays.fill(c.blocks, (short) 0);
         int baseWx = c.cx * Chunk.SX, baseWz = c.cz * Chunk.SZ;
+        int realmDim = RealmGen.dimensionAt(baseWx + Chunk.SX / 2, baseWz + Chunk.SZ / 2);
+        if (realmDim != RealmGen.DIM_OVERWORLD) {
+            RealmGen.generate(c, baseWx, baseWz, realmDim);
+            return;
+        }
         int[][] heights = new int[Chunk.SX][Chunk.SZ];
         // 1.9.6 性能：一次采样 19×19 邻域高度图（含 +2 格邻列），区块生成的高度噪声计算从 768 次降到 361 次。
         int[][] hh = new int[Chunk.SX + 3][Chunk.SZ + 3];

@@ -9,9 +9,12 @@ public class Mob {
             HORSE = 3, SHEEP = 4, PIG = 5, COW = 6, DOG = 7,
             CHICKEN = 8, DUCK = 9, SWALLOW = 10, GOOSE = 11,
             VILLAGER = 12, MERCHANT = 13, WORKER = 14,
-            INK_GHOUL = 15, BONE_FIEND = 16, STONE_APE = 17, CRIMSON_FIEND = 18;
-    public static final int TYPE_COUNT = 19;
-    public static final int MONSTER_FIRST = INK_GHOUL, MONSTER_LAST = CRIMSON_FIEND;
+            INK_GHOUL = 15, BONE_FIEND = 16, STONE_APE = 17, CRIMSON_FIEND = 18,
+            GHOST = 19, BLACK_WARDEN = 20, WHITE_WARDEN = 21, BULL_HEAD = 22, HORSE_FACE = 23, YAMA = 24,
+            HEAVEN_SOLDIER = 25, HEAVEN_GENERAL = 26, IMMORTAL = 27,
+            JADE_EMPEROR = 28, TAISHANG_LAOJUN = 29, YUANSHI_TIANZUN = 30;
+    public static final int TYPE_COUNT = 31;
+    public static final int MONSTER_FIRST = INK_GHOUL, MONSTER_LAST = YUANSHI_TIANZUN;
 
     public int type;
     public float x, y, z, yaw;
@@ -78,6 +81,18 @@ public class Mob {
             case BONE_FIEND: return 38f;
             case STONE_APE: return 66f;
             case CRIMSON_FIEND: return 34f;
+            case GHOST: return 55f;
+            case BLACK_WARDEN: return 160f;
+            case WHITE_WARDEN: return 150f;
+            case BULL_HEAD: return 210f;
+            case HORSE_FACE: return 200f;
+            case YAMA: return 1800f;
+            case HEAVEN_SOLDIER: return 120f;
+            case HEAVEN_GENERAL: return 260f;
+            case IMMORTAL: return 180f;
+            case JADE_EMPEROR: return 2600f;
+            case TAISHANG_LAOJUN: return 2200f;
+            case YUANSHI_TIANZUN: return 2800f;
             default: return 20f;
         }
     }
@@ -103,6 +118,18 @@ public class Mob {
             case BONE_FIEND: return "白骨妖";
             case STONE_APE: return "山魈";
             case CRIMSON_FIEND: return "赤魇";
+            case GHOST: return "鬼";
+            case BLACK_WARDEN: return "黑无常";
+            case WHITE_WARDEN: return "白无常";
+            case BULL_HEAD: return "牛头";
+            case HORSE_FACE: return "马面";
+            case YAMA: return "阎罗王";
+            case HEAVEN_SOLDIER: return "天兵";
+            case HEAVEN_GENERAL: return "天将";
+            case IMMORTAL: return "仙人";
+            case JADE_EMPEROR: return "玉皇大帝";
+            case TAISHANG_LAOJUN: return "太上老君";
+            case YUANSHI_TIANZUN: return "元始天尊";
             default: return "生灵";
         }
     }
@@ -111,6 +138,9 @@ public class Mob {
     public boolean isHostile() { return type == WOLF || type == BOAR || isMonster(); }
     public boolean hostileAtNight() { return type == WOLF || type == BOAR || isMonster(); }
     public boolean isTown() { return type == VILLAGER || type == MERCHANT || type == WORKER; }
+    public boolean isBoss() { return type == YAMA || type == JADE_EMPEROR || type == TAISHANG_LAOJUN || type == YUANSHI_TIANZUN; }
+    public boolean isUnderworldMob() { return type == GHOST || type == BLACK_WARDEN || type == WHITE_WARDEN || type == BULL_HEAD || type == HORSE_FACE || type == YAMA; }
+    public boolean isHeavenMob() { return type >= HEAVEN_SOLDIER && type <= YUANSHI_TIANZUN; }
     public boolean isBird() { return type == CHICKEN || type == DUCK || type == SWALLOW || type == GOOSE; }
     public boolean isFarm() { return type >= HORSE && type <= GOOSE; }
 
@@ -136,6 +166,18 @@ public class Mob {
             case BONE_FIEND: return 3.4f;
             case STONE_APE: return 2.7f;
             case CRIMSON_FIEND: return 3.9f;
+            case GHOST: return 3.5f;
+            case BLACK_WARDEN: return 3.8f;
+            case WHITE_WARDEN: return 3.7f;
+            case BULL_HEAD: return 3.2f;
+            case HORSE_FACE: return 3.6f;
+            case YAMA: return 3.2f;
+            case HEAVEN_SOLDIER: return 3.8f;
+            case HEAVEN_GENERAL: return 3.5f;
+            case IMMORTAL: return 3.6f;
+            case JADE_EMPEROR: return 3.4f;
+            case TAISHANG_LAOJUN: return 3.5f;
+            case YUANSHI_TIANZUN: return 3.3f;
             default: sp = 2.5f; break;
         }
         return baby ? sp * 0.62f : sp;
@@ -148,6 +190,18 @@ public class Mob {
         if (type == BONE_FIEND) return 17f;
         if (type == STONE_APE) return 20f;
         if (type == CRIMSON_FIEND) return 12f;
+        if (type == GHOST) return 10f;
+        if (type == BLACK_WARDEN) return 18f;
+        if (type == WHITE_WARDEN) return 17f;
+        if (type == BULL_HEAD) return 22f;
+        if (type == HORSE_FACE) return 21f;
+        if (type == YAMA) return 30f;
+        if (type == HEAVEN_SOLDIER) return 16f;
+        if (type == HEAVEN_GENERAL) return 24f;
+        if (type == IMMORTAL) return 20f;
+        if (type == JADE_EMPEROR) return 34f;
+        if (type == TAISHANG_LAOJUN) return 32f;
+        if (type == YUANSHI_TIANZUN) return 36f;
         return 0f;
     }
 
@@ -160,6 +214,13 @@ public class Mob {
         if (type == STONE_APE) return 0.78f;
         if (type == INK_GHOUL || type == BONE_FIEND) return 0.60f;
         if (type == CRIMSON_FIEND) return 0.55f;
+        if (type == GHOST || type == BLACK_WARDEN || type == WHITE_WARDEN) return 0.60f;
+        if (type == BULL_HEAD) return 0.80f;
+        if (type == HORSE_FACE) return 0.72f;
+        if (type == YAMA) return 1.05f;
+        if (type == HEAVEN_SOLDIER || type == IMMORTAL) return 0.62f;
+        if (type == HEAVEN_GENERAL) return 0.82f;
+        if (type == JADE_EMPEROR || type == YUANSHI_TIANZUN || type == TAISHANG_LAOJUN) return 1.08f;
         return 0.58f;
     }
 
@@ -184,6 +245,18 @@ public class Mob {
             case BONE_FIEND: return 2.25f;
             case STONE_APE: return 2.45f;
             case CRIMSON_FIEND: return 1.75f;
+            case GHOST: return 1.95f;
+            case BLACK_WARDEN:
+            case WHITE_WARDEN: return 2.40f;
+            case BULL_HEAD: return 2.60f;
+            case HORSE_FACE: return 2.50f;
+            case YAMA: return 3.20f;
+            case HEAVEN_SOLDIER:
+            case IMMORTAL: return 2.20f;
+            case HEAVEN_GENERAL: return 2.75f;
+            case JADE_EMPEROR:
+            case TAISHANG_LAOJUN:
+            case YUANSHI_TIANZUN: return 3.35f;
             default: return 1.4f;
         }
     }

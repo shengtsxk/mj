@@ -56,6 +56,8 @@ public class RenderOptions {
     public float moonPhase = 0.0f;
     /** 七月十五血月：夜空月亮与月晕染血。 */
     public boolean bloodMoon = false;
+    /** 1.10.14 当前所在位面: 0 人间, 1 幽冥地府, 2 九霄天庭。 */
+    public int dimension = 0;
     /** 玩家所在位置是否露天（1=露天，0=在山洞/房屋顶下）；遮蔽时屏幕雨雪与季节屏幕滤镜归零。 */
     public float skyExposure = 1f;
     /** Real frame delta used to animate particles (smooth on every refresh rate). */

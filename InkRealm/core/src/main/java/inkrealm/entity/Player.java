@@ -15,6 +15,8 @@ public class Player {
     public final Vector3 vel = new Vector3();
     public float yaw = 35f, pitch = -10f; // degrees; yaw follows libGDX camera convention (positive = left)
     public boolean onGround = false, flying = false, inWater = false, headInWater = false, sprinting = false;
+    /** 1.10.14: 熔岩中（物理上按液体浮沉，伤害与视觉由 GameScreen 处理）。 */
+    public boolean inLava = false, headInLava = false;
     private static final float EPS = 0.0008f;
 
     public Vector3 eye(Vector3 out) { return out.set(pos.x, pos.y + (sneaking ? 1.42f : EYE), pos.z); }
@@ -115,12 +117,17 @@ public class Player {
     public void update(World world, float dt, float fwd, float strafe, boolean jump, boolean descend, boolean wantSprint) {
         dt = Math.min(dt, 0.05f);
         if (dt <= 0f) return;
-        if (riding != null) { onGround = true; inWater = false; headInWater = false; return; }
+        if (riding != null) { onGround = true; inWater = false; headInWater = false; inLava = false; headInLava = false; return; }
         // water state
         int fx = (int) Math.floor(pos.x), fz = (int) Math.floor(pos.z);
         inWater = Blocks.isLiquid(world.getBlock(fx, (int) Math.floor(pos.y + 0.2f), fz))
                 || Blocks.isLiquid(world.getBlock(fx, (int) Math.floor(pos.y + 0.9f), fz));
         headInWater = Blocks.isLiquid(world.getBlock(fx, (int) Math.floor(pos.y + EYE), fz));
+        inLava = world.getBlock(fx, (int) Math.floor(pos.y + 0.2f), fz) == Blocks.LAVA
+                || world.getBlock(fx, (int) Math.floor(pos.y + 0.9f), fz) == Blocks.LAVA;
+        headInLava = world.getBlock(fx, (int) Math.floor(pos.y + EYE), fz) == Blocks.LAVA;
+        if (inLava) inWater = false;
+        boolean fluid = inWater || inLava;
 
         float yr = yaw * MathUtils.degreesToRadians;
         float fX = -MathUtils.sin(yr), fZ = -MathUtils.cos(yr);
@@ -129,8 +136,8 @@ public class Player {
         float wl = (float) Math.sqrt(wx * wx + wz * wz);
         if (wl > 1f) { wx /= wl; wz /= wl; }
         sprinting = wantSprint && fwd > 0.25f && !sneaking;
-        float speed = flying ? (sprinting ? 14.5f : 9.5f) : (inWater ? 2.9f : (sprinting ? 6.3f : (sneaking ? 1.7f : 4.5f)));
-        float accel = flying ? 7f : (onGround ? 14f : (inWater ? 5f : 4.2f));
+        float speed = flying ? (sprinting ? 14.5f : 9.5f) : (fluid ? (inLava ? 2.2f : 2.9f) : (sprinting ? 6.3f : (sneaking ? 1.7f : 4.5f)));
+        float accel = flying ? 7f : (onGround ? 14f : (fluid ? 5f : 4.2f));
         float k = 1f - (float) Math.exp(-accel * dt);
         vel.x += (wx * speed - vel.x) * k;
         vel.z += (wz * speed - vel.z) * k;
@@ -139,10 +146,15 @@ public class Player {
             float vy = (jump ? 1f : 0f) - (descend ? 1f : 0f);
             float vs = sprinting ? 9f : 6.5f;
             vel.y += (vy * vs - vel.y) * (1f - (float) Math.exp(-9f * dt));
-        } else if (inWater) {
-            vel.y += (jump ? 15f : -7.5f) * dt;
-            vel.y = MathUtils.clamp(vel.y, -3.2f, 3.8f);
-            if (jump && onGround) vel.y = 3.6f;
+        } else if (fluid) {
+            if (inLava) {
+                vel.y += (jump ? 11f : -8.5f) * dt;
+                vel.y = MathUtils.clamp(vel.y, -3.0f, 2.8f);
+            } else {
+                vel.y += (jump ? 15f : -7.5f) * dt;
+                vel.y = MathUtils.clamp(vel.y, -3.2f, 3.8f);
+                if (jump && onGround) vel.y = 3.6f;
+            }
         } else {
             vel.y -= 27f * dt;
             if (vel.y < -52f) vel.y = -52f;

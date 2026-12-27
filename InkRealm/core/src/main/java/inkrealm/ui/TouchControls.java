@@ -29,7 +29,7 @@ public class TouchControls extends Actor {
 
     public float moveX, moveY;
     public boolean jumpHeld, descendHeld, breaking, placing;
-    public boolean flying = false, creative = true;
+    public boolean flying = false, creative = true, hasWings = false;
     /** 1.9.1: 手指在视角区落点的舞台坐标（轻点放置/长按破坏都按该点选方块，而非准星）。 */
     public float aimX = 0f, aimY = 0f;
     public boolean aimActive = false, aimTap = false;
@@ -123,7 +123,7 @@ public class TouchControls extends Actor {
         // action cluster
         if (dist(x, y, W - 136, 166) <= 64) { jumpP = pointer; jumpHeld = true; cb.onJump(); return true; }
         if (flying && dist(x, y, W - 136, 62) <= 40) { descP = pointer; descendHeld = true; return true; }
-        if (creative && dist(x, y, W - 238, 300) <= 40) { cb.onFlyToggle(); return true; }
+        if ((creative || hasWings) && dist(x, y, W - 238, 300) <= 40) { cb.onFlyToggle(); return true; }
         // joystick zone on the left
         if (x < W * 0.46f && dist(x, y, 156, 200) <= 150) {
             joyP = pointer; updateJoy(x, y); return true;
@@ -202,7 +202,7 @@ public class TouchControls extends Actor {
         // action buttons
         btn(batch, W - 136, 166, 58, flying ? "升" : "跃", jumpP >= 0, false);
         if (flying) btn(batch, W - 136, 62, 34, "降", descP >= 0, false);
-        if (creative) btn(batch, W - 238, 300, 36, "翔", flying, true);
+        if (creative || hasWings) btn(batch, W - 238, 300, 36, "翔", flying, true);
         // 1.9.0 操作提示（旧的“凿/置”按钮已移除：点击放置、长按破坏）
         String hint = breaking ? HINT_BREAKING : HINT_IDLE;
         InkUI.drawText(batch, Assets.body(15), hint, W / 2f, HOTBAR_Y + SLOT + 122, C_HINT_TEXT, 1f, Align.center);
