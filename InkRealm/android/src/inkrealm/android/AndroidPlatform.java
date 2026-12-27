@@ -31,6 +31,9 @@ public class AndroidPlatform implements Platform {
     private final File home;
     private String appVersion = "1.9.1";
     private int appBuild = 0;
+    private static final int REQ_PICK_PACK = 9241;
+    private volatile FileHandle pickedPackFile;
+    private volatile boolean packPickerCancelled;
 
     public AndroidPlatform(Activity activity) {
         this.activity = activity;
@@ -172,9 +175,66 @@ public class AndroidPlatform implements Platform {
 
     @Override public FileHandle pickModFile() { return null; }
 
+    @Override public FileHandle pickPackFile() {
+        pickedPackFile = null; packPickerCancelled = false;
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/json", "text/plain", "*/*"});
+            activity.startActivityForResult(i, REQ_PICK_PACK);
+            toast("请选择资源包/光影包压缩包 (.zip) 或 pack.json");
+        } catch (Throwable t) {
+            toast("无法打开文件选择器：" + t.getClass().getSimpleName());
+        }
+        return null;
+    }
+
+    /** MainActivity.onActivityResult 通过反射调用：把用户选中的文件复制到应用私有 import_tmp 目录。 */
+    public void onPackPickerResult(Intent data) {
+        packPickerCancelled = true;
+        try {
+            if (data == null || data.getData() == null) return;
+            android.net.Uri uri = data.getData();
+            String ext = ".zip";
+            try {
+                String mime = appContext.getContentResolver().getType(uri);
+                String last = uri.getLastPathSegment();
+                if ((last != null && last.toLowerCase().endsWith(".json")) || (mime != null && mime.contains("json"))) ext = ".json";
+            } catch (Throwable ignored) {}
+            File dir = new File(home, "import_tmp");
+            if (!dir.exists()) dir.mkdirs();
+            File out = new File(dir, "pack_" + System.currentTimeMillis() + ext);
+            InputStream in = null; FileOutputStream os = null;
+            try {
+                in = appContext.getContentResolver().openInputStream(uri);
+                if (in == null) { toast("无法读取所选文件"); return; }
+                os = new FileOutputStream(out);
+                byte[] buf = new byte[16384];
+                int n; while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                os.flush();
+            } finally {
+                try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                try { if (os != null) os.close(); } catch (Throwable ignored) {}
+            }
+            pickedPackFile = new FileHandle(out);
+            packPickerCancelled = false;
+        } catch (Throwable t) {
+            toast("读取所选文件失败：" + t.getClass().getSimpleName());
+        }
+    }
+
+    @Override public FileHandle takePickedPackFile() {
+        FileHandle f = pickedPackFile;
+        pickedPackFile = null;
+        return f;
+    }
+
+    @Override public boolean isPackPickerFinished() { return pickedPackFile != null || packPickerCancelled; }
+
     @Override public void openFolder(FileHandle dir) {
         // Sandboxed app-private storage is not browsable by a system file manager; show its path instead.
-        toast("模组目录：" + new File(home, "mods").getAbsolutePath());
+        toast("目录：" + dir.path());
     }
 
     @Override public boolean startLocalServer(int port) { return false; }

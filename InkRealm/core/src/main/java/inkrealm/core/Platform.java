@@ -9,6 +9,12 @@ public interface Platform {
     VoiceService createVoiceService();
     /** Desktop only: open a native file chooser for a .jar mod; returns null when unsupported/cancelled. */
     FileHandle pickModFile();
+    /** Open a picker for a resource/shader pack (.zip or pack.json). Android returns null immediately and later exposes takePickedPackFile(). */
+    FileHandle pickPackFile();
+    /** Android async picker result (null if none yet); desktop always null. */
+    FileHandle takePickedPackFile();
+    /** 移动端异步文件选择是否已结束（含用户取消）；桌面端同步返回恒为 true。 */
+    default boolean isPackPickerFinished() { return true; }
     /** Desktop only: open a folder in the system file manager. */
     void openFolder(FileHandle dir);
     /** Desktop only: start the bundled InkServer process (used by the quick local room button). */

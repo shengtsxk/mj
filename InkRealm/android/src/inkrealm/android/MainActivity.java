@@ -50,6 +50,14 @@ public class MainActivity extends AndroidApplication {
         initialize(listener, config);
     }
 
+    @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 9241 && platform != null) {
+            try { platform.getClass().getMethod("onPackPickerResult", android.content.Intent.class).invoke(platform, data); }
+            catch (Throwable t) { Log.w("InkRealmPack", "pack picker result failed", t); }
+        }
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && platform != null) HotBootstrap.invokeImmersive(platform);

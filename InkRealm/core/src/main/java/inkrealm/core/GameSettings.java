@@ -60,6 +60,8 @@ public class GameSettings {
     public boolean cinematicBloom = true; // 青绿氛围溢光（后处理泛光）
     public boolean autoLogin = true;      // 下次自动登录（本地设备令牌，启动即静默进入）
     public float uiScale = 1f;
+    /** 1.10.15 设置面板不透明度（0.30~1.00，默认半透明 0.78）。 */
+    public float panelOpacity = 0.78f;
     public String playerName = "";
     public String lastServer = "127.0.0.1:25570";
     public String lastLobby = "192.168.10.8:8790";   // 1.8.0 远程联机大厅：墨境主服务器地址（InkMaster HTTP 端口）
@@ -105,7 +107,7 @@ public class GameSettings {
         masterVolume = o.masterVolume; musicVolume = o.musicVolume; sfxVolume = o.sfxVolume; voiceVolume = o.voiceVolume;
         showFps = o.showFps; smoothCamera = o.smoothCamera; autoSave = o.autoSave; particles = o.particles;
         fullscreen = o.fullscreen; cinematicBloom = o.cinematicBloom; autoLogin = o.autoLogin;
-        uiScale = o.uiScale; playerName = o.playerName; lastServer = o.lastServer; lastLobby = o.lastLobby;
+        uiScale = o.uiScale; panelOpacity = o.panelOpacity; playerName = o.playerName; lastServer = o.lastServer; lastLobby = o.lastLobby;
         autoConnect = o.autoConnect; lastRoomId = o.lastRoomId; lastRoomName = o.lastRoomName;
         cloudQuality = o.cloudQuality; cloudDistance = o.cloudDistance; weatherRadius = o.weatherRadius;
         translucentLeaves = o.translucentLeaves; smoothLighting = o.smoothLighting; biomeBlend = o.biomeBlend;
@@ -243,6 +245,7 @@ public class GameSettings {
         cloudLayer2 = clamp(cloudLayer2, 0, 1);
         bloomStrength = Math.max(0.6f, Math.min(2f, bloomStrength));
         if (uiScale <= 0) uiScale = 1f;
+        panelOpacity = Math.max(0.30f, Math.min(1.0f, panelOpacity));
         if (shaderPack == null) shaderPack = "";
         if (resourcePack == null) resourcePack = "";
         fullscreen = displayMode >= 2;

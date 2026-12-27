@@ -89,7 +89,7 @@ public class SettingsScreen extends InkScreen {
         batch.setProjectionMatrix(stage.getCamera().combined);
         batch.setColor(1f, 1f, 1f, 0.36f);
         LoginScreen.drawCover(batch, bg, 0, 0, W, H);
-        batch.setColor(InkUI.PAPER.r, InkUI.PAPER.g, InkUI.PAPER.b, 0.85f);
+        batch.setColor(InkUI.PAPER.r, InkUI.PAPER.g, InkUI.PAPER.b, 0.42f);
         batch.draw(InkUI.whiteRegion, 0, 0, W, H);
         batch.setColor(0.35f, 0.44f, 0.42f, 0.055f);
         batch.draw(InkUI.circleRegion, W * 0.7f + (float) Math.sin(elapsed * 0.1f) * 24f, H * 0.35f, W * 0.5f, W * 0.5f);

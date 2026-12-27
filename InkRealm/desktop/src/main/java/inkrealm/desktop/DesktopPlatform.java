@@ -78,6 +78,30 @@ public class DesktopPlatform implements Platform {
         }
     }
 
+    @Override public FileHandle pickPackFile() {
+        try {
+            Frame owner = null;
+            for (Frame f : Frame.getFrames()) { if (f.isVisible()) { owner = f; break; } }
+            FileDialog fd = new FileDialog(owner, "选择墨境资源包 / 光影包 (.zip / pack.json)", FileDialog.LOAD);
+            fd.setFilenameFilter(new java.io.FilenameFilter() {
+                @Override public boolean accept(File dir, String name) {
+                    String n = name.toLowerCase();
+                    return n.endsWith(".zip") || n.endsWith(".json");
+                }
+            });
+            fd.setVisible(true);
+            String file = fd.getFile(), dir = fd.getDirectory();
+            if (file == null || dir == null) return null;
+            File f = new File(dir, file);
+            if (!f.exists()) return null;
+            return new FileHandle(f);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    @Override public FileHandle takePickedPackFile() { return null; }
+
     @Override public void openFolder(FileHandle dir) {
         try {
             if (dir == null) return;

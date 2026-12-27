@@ -1,6 +1,7 @@
 package inkrealm.core;
 
 import com.badlogic.gdx.Gdx;
+import java.io.InputStream;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
@@ -29,7 +30,13 @@ public final class Packs {
 
     private Packs() {}
 
+    public static String lastImportError = "";
+
     public static FileHandle root() {
+        try {
+            // 安卓端使用应用私有目录（无需外部存储权限，热更后仍可用）；电脑端保持 ~/InkRealm/packs。
+            if (PlatformHost.get().isMobile()) return PlatformHost.get().dataFile("packs");
+        } catch (Throwable ignored) {}
         try { return Gdx.files.external("InkRealm/packs"); } catch (Throwable t) { return null; }
     }
 
@@ -113,7 +120,243 @@ public final class Packs {
 
     public static String displayName(String folderName) {
         if (folderName == null || folderName.isEmpty()) return "原版";
-        return folderName;
+        String n = readString(folderName, true, "name");
+        if (n == null || n.isEmpty()) n = readString(folderName, false, "name");
+        return (n == null || n.trim().isEmpty()) ? folderName : n.trim();
+    }
+
+    public static String displayName(String folderName, boolean shader) {
+        if (folderName == null || folderName.isEmpty()) return "原版";
+        String n = readString(folderName, shader, "name");
+        return (n == null || n.trim().isEmpty()) ? folderName : n.trim();
+    }
+
+    public static String description(String folderName, boolean shader) {
+        if (folderName == null || folderName.isEmpty()) return "游戏原版样式";
+        String d = readString(folderName, shader, "description");
+        return (d == null || d.trim().isEmpty()) ? "（未填写描述）" : d.trim();
+    }
+
+    public static String summary(String folderName, boolean shader) {
+        if (folderName == null || folderName.isEmpty()) return "原版 · 不加载自定义内容";
+        FileHandle dir = packDir(folderName, shader);
+        if (dir == null || !dir.exists()) return "目录不存在";
+        int tex = 0;
+        if (!shader) {
+            FileHandle td = dir.child("textures");
+            try {
+                if (td.exists() && td.isDirectory()) for (FileHandle f : td.list()) {
+                    String n = f.name().toLowerCase();
+                    if (n.endsWith(".png")) tex++;
+                }
+            } catch (Throwable ignored) {}
+        }
+        String grade = gradeLine(folderName, shader);
+        StringBuilder sb = new StringBuilder();
+        if (shader) sb.append("光影包");
+        else sb.append("资源包 · 覆盖贴图 ").append(tex).append(" 张");
+        if (grade.length() > 0) sb.append(" · ").append(grade);
+        return sb.append(" · 目录 ").append(shader ? "shaderpacks/" : "resourcepacks/").append(folderName).toString();
+    }
+
+    private static String gradeLine(String name, boolean shader) {
+        Grade g = new Grade();
+        mergeJson(g, name, shader);
+        StringBuilder sb = new StringBuilder();
+        if (Math.abs(g.saturation - 1f) > 0.001f) sb.append("饱和 ").append(fmt(g.saturation));
+        if (Math.abs(g.contrast - 1f) > 0.001f) { if (sb.length() > 0) sb.append(" / "); sb.append("对比 ").append(fmt(g.contrast)); }
+        if (Math.abs(g.brightness - 1f) > 0.001f) { if (sb.length() > 0) sb.append(" / "); sb.append("亮度 ").append(fmt(g.brightness)); }
+        if (Math.abs(g.warmth) > 0.001f) { if (sb.length() > 0) sb.append(" / "); sb.append("暖度 ").append(fmt(g.warmth)); }
+        if (Math.abs(g.vignette) > 0.001f) { if (sb.length() > 0) sb.append(" / "); sb.append("暗角 ").append(fmt(g.vignette)); }
+        return sb.toString();
+    }
+
+    private static String fmt(float v) { return String.format(java.util.Locale.US, "%.2f", v); }
+
+    private static FileHandle packDir(String folder, boolean shader) {
+        FileHandle root = root();
+        if (root == null || folder == null || folder.isEmpty()) return null;
+        return root.child(shader ? "shaderpacks" : "resourcepacks").child(folder);
+    }
+
+    private static String readString(String folder, boolean shader, String key) {
+        FileHandle dir = packDir(folder, shader);
+        if (dir == null) return null;
+        try {
+            FileHandle f = dir.child("pack.json");
+            if (!f.exists()) return null;
+            JsonValue v = new JsonReader().parse(f);
+            return v == null ? null : v.getString(key, null);
+        } catch (Throwable ignored) { return null; }
+    }
+
+    /**
+     * 1.10.15 导入资源包/光影包：支持 .zip 压缩包、pack.json 单文件或已有文件夹。
+     * 解压到对应目录并自动改为合法文件夹名；成功返回新文件夹名，失败返回 null 并写入 lastImportError。
+     */
+    public static String importPack(FileHandle src, boolean shader) {
+        lastImportError = "";
+        if (src == null || !src.exists()) { lastImportError = "未选择文件"; return null; }
+        ensureExamples();
+        FileHandle root = root();
+        if (root == null) { lastImportError = "无法访问资源包目录"; return null; }
+        FileHandle baseDir = root.child(shader ? "shaderpacks" : "resourcepacks");
+        try { baseDir.mkdirs(); } catch (Throwable ignored) {}
+        FileHandle tmpRoot = root.child("_import_tmp_" + System.currentTimeMillis());
+        try {
+            FileHandle work;
+            String name = src.name();
+            String lower = name.toLowerCase();
+            if (src.isDirectory()) {
+                work = tmpRoot.child("src");
+                if (!copyTree(src, work)) { lastImportError = "复制文件夹失败"; return null; }
+            } else if (lower.endsWith(".zip")) {
+                work = tmpRoot.child("src");
+                if (!unzip(src, work)) return null;
+            } else {
+                work = tmpRoot.child("src");
+                work.mkdirs();
+                FileHandle dst = work.child("pack.json");
+                src.copyTo(dst);
+            }
+            // 压缩包常带一层顶层目录（MyPack/pack.json），自动剥掉
+            FileHandle desc = work;
+            FileHandle topJson = work.child("pack.json");
+            FileHandle textures = work.child("textures");
+            if (!topJson.exists() && !textures.exists()) {
+                FileHandle[] children = work.list();
+                FileHandle onlyDir = null; int count = 0;
+                if (children != null) for (FileHandle c : children) {
+                    if (c.name().startsWith("__MACOSX") || c.name().startsWith(".")) continue;
+                    count++;
+                    if (c.isDirectory()) onlyDir = c;
+                }
+                if (count == 1 && onlyDir != null) desc = onlyDir;
+            }
+            // 校验并整理内容
+            FileHandle pj = desc.child("pack.json");
+            JsonValue jv = null;
+            if (pj.exists()) {
+                try { jv = new JsonReader().parse(pj); } catch (Throwable ignored) {}
+                if (jv == null) { lastImportError = "pack.json 不是合法 JSON"; return null; }
+            }
+            if (!shader) {
+                FileHandle td = desc.child("textures");
+                if (!td.exists() && desc.child("atlas.png").exists()) {
+                    td.mkdirs();
+                    desc.child("atlas.png").copyTo(td.child("atlas.png"));
+                }
+                boolean hasTex = false;
+                if (td.exists() && td.isDirectory()) {
+                    FileHandle[] fs = td.list();
+                    if (fs != null) for (FileHandle f : fs) if (f.name().toLowerCase().endsWith(".png")) { hasTex = true; break; }
+                }
+                if (!pj.exists() && !hasTex) {
+                    lastImportError = "不是有效的墨境资源包：需要 pack.json 或 textures/*.png";
+                    return null;
+                }
+            } else if (jv == null) {
+                lastImportError = "不是有效的墨境光影包：压缩包内缺少 pack.json";
+                return null;
+            }
+            // 起名：优先 pack.json 的 name，其次压缩包名；规避非法字符与重名
+            String raw = jv != null ? jv.getString("name", "") : "";
+            if (raw == null || raw.trim().isEmpty()) raw = name;
+            int dot = raw.lastIndexOf('.');
+            if (dot > 0) raw = raw.substring(0, dot);
+            String folder = sanitizeName(raw);
+            if (folder.isEmpty()) folder = shader ? "自定义光影" : "自定义资源包";
+            // 资源包若缺少 pack.json，自动生成一份让列表可显示名称与描述
+            if (!pj.exists() || !pj.equals(desc.child("pack.json"))) {
+                // 确保 desc/pack.json 存在（若顶层被剥掉且子目录无 pack.json 的资源包）
+            }
+            if (!desc.child("pack.json").exists()) {
+                FileHandle gf = desc.child("pack.json");
+                gf.writeString("{\n  \"name\": \"" + esc(folder) + "\",\n  \"description\": \"导入的资源包\"\n}\n", false, "UTF-8");
+            }
+            String unique = folder;
+            for (int n = 2; baseDir.child(unique).exists() && n < 999; n++) unique = folder + " (" + n + ")";
+            FileHandle target = baseDir.child(unique);
+            if (!copyTree(desc, target)) { lastImportError = "写入资源包目录失败"; return null; }
+            return unique;
+        } catch (Throwable t) {
+            lastImportError = "导入失败：" + t.getClass().getSimpleName();
+            return null;
+        } finally {
+            try { if (tmpRoot.exists()) tmpRoot.deleteDirectory(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String sanitizeName(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length() && sb.length() < 48; i++) {
+            char c = s.charAt(i);
+            if (c < 32 || "\\/:*?\"<>|".indexOf(c) >= 0) continue;
+            sb.append(c);
+        }
+        return sb.toString().trim();
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static boolean unzip(FileHandle zip, FileHandle outDir) {
+        java.util.zip.ZipFile zf = null;
+        try {
+            outDir.mkdirs();
+            String outCanon = outDir.file().getCanonicalPath();
+            zf = new java.util.zip.ZipFile(zip.file());
+            byte[] buf = new byte[16384];
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            int files = 0;
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e == null || e.isDirectory()) continue;
+                String n = e.getName().replace('\\', '/');
+                if (n.startsWith("__MACOSX/") || n.contains("/__MACOSX/") || n.endsWith(".DS_Store")) continue;
+                if (n.startsWith("/") || n.contains("..")) continue;
+                java.io.File f = new java.io.File(outDir.file(), n);
+                String canon = f.getCanonicalPath();
+                if (!canon.startsWith(outCanon + java.io.File.separator)) continue;
+                java.io.File parent = f.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                InputStream in = null; java.io.FileOutputStream os = null;
+                try {
+                    in = zf.getInputStream(e); os = new java.io.FileOutputStream(f);
+                    int r; while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                    os.flush();
+                } finally {
+                    try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                    try { if (os != null) os.close(); } catch (Throwable ignored) {}
+                }
+                files++;
+            }
+            if (files == 0) { lastImportError = "压缩包是空的"; return false; }
+            return true;
+        } catch (Throwable t) {
+            lastImportError = "无法解压：" + t.getClass().getSimpleName();
+            return false;
+        } finally { try { if (zf != null) zf.close(); } catch (Throwable ignored) {} }
+    }
+
+    private static boolean copyTree(FileHandle src, FileHandle dst) {
+        try {
+            if (src.isDirectory()) {
+                dst.mkdirs();
+                FileHandle[] fs = src.list();
+                if (fs != null) for (FileHandle f : fs) {
+                    if (f.name().startsWith("__MACOSX")) continue;
+                    if (!copyTree(f, dst.child(f.name()))) return false;
+                }
+                return true;
+            }
+            FileHandle parent = dst.parent();
+            if (parent != null) parent.mkdirs();
+            src.copyTo(dst);
+            return true;
+        } catch (Throwable t) { return false; }
     }
 
     public static Grade loadGrade(String shaderName, String resourceName) {

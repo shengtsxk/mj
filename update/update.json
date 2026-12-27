@@ -1,93 +1,90 @@
 {
-  "version": "1.10.14",
-  "build": 222,
-  "title": "1.10.14 幽冥天庭 · 地府与天庭双位面 / 三大神仙首领 / 羽翼与烟花 / 玩法介绍图鉴 / 镜面动态水面",
+  "version": "1.10.15",
+  "build": 223,
+  "title": "1.10.15 玲珑画屏 · 设置面板半透明可调 / 系统页重叠修复 / 光影包与资源包导入管理",
   "releasedAt": "2026-12-27",
   "notes": [
-    "新增「地府」位面：水与岩浆接触空位凝结玄曜石；用玄曜石砌 6×5 外框（内部净空 4 宽×3 高，宽比高 4:3），手持工作台合成的「阴符」右键门框点燃幽冥门，走进即穿越。地府为赤霄熔岩海、黄泉桥与阎罗殿，遍布熔岩、地狱砖、魂沙与地狱火；新增黑无常、白无常、牛头、马面、鬼群与首领阎罗王（近战重击+远程神罚），击败掉落魂晶、兽皮、阎罗令等",
-    "新增「天庭」位面：同规格玄曜石外框用工作台合成的「仙符」右键点燃南天门；天庭为金霞云海、盘龙金柱三殿与金桥相连，满殿神仙皆怀敌意：天兵、天将、仙人、仙女、仙官巡游索命；三大首领镇守三殿——东殿玉皇大帝、西殿太上老君、南殿元始天尊（血量 2200~2800，近战重击+远程仙法），掉落玉帝法旨、九转金丹、混元珠、仙魄等",
-    "新增玄门装备与配方（需在工作台旁合成）：青鸾羽翼（装备后按 F / 双击空格起飞，飞行消耗体力，可空中悬停升降）、烟花火箭（飞行时右键向前冲并上升）、诛仙剑（伤害 24、耐久 3000）、阎罗剑（伤害 19、耐久 2200）；工作台可右键打开或站在 5 格内按 E 自动启用玄门配方",
-    "新增独立「玩法介绍」入口（主菜单与暂停菜单均可进入）：4 页签——山河指引、生存战斗、地府天庭、全物品图鉴；图鉴遍历 328 种方块与物品，逐页展示名称、类别、硬度/采集工具、效果与配方出处；手机/电脑操作与地府天庭通关流程均写入介绍",
-    "水面重做为镜面动态渲染：解析天空与晚霞反射、菲涅尔通透、多层流动波纹、夕阳金色波光、月光高光、灯笼倒影与岸雾；靠近河湖海面自动循环播放轻柔水声；地府赤霄暗红天空与天庭金霞云海专属天空/环境光/雾，并重新调校位面动态点光避免玄曜石/玉砖过曝",
-    "HUD 位面状态：进入地府/天庭后顶部状态栏切换显示位面名，不再显示人间季节天气；返回传送门会记住你进入前在人间的位置；修复地府牌楼建材、玩法介绍面板尺寸与传送门说明文案",
-    "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
+    "设置面板改为半透明：可在「操作·系统」页拖动「设置面板透明度」滑条在 30%~100% 之间实时调节，设置界面的纸质蒙版同步减淡，透出背后的山河画卷",
+    "修复「操作·系统」页重叠：右列 9 项控件不再溢出压住底部「恢复默认 / 完成」按钮；页体可滚动、行高收紧，所有开关与导入按钮完整可见",
+    "光影包 / 资源包导入管理：主菜单「光影资源」或设置页「导入」直接选择 .zip 或 pack.json，自动解压校验、重名避让、生成描述并一键启用；列表卡片显示名称、描述与摘要，支持切换、打开目录、刷新",
+    "电脑端与安卓端同步生效（安卓导入走系统文件选择器），安装包见 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "7534e6a307eb19330a710156196425b4bad8f4f218f35f239b2a552c3b2033e3",
-  "androidHotSize": 3319797,
-  "androidHotVersion": "1.10.14",
-  "androidHotBuild": 222,
+  "androidHotSha256": "840c946dbdf1b5c73ddb66d380da0fe6e0e3cad88bc58b93e4ac44610af136a6",
+  "androidHotSize": 3331220,
+  "androidHotVersion": "1.10.15",
+  "androidHotBuild": 223,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "23a19b83a5e92260958947aac4e5a754d3a8cb5f4f989894a3247639b82e4479",
-      "size": 476863,
+      "sha256": "12827bcaedd39b0684ca274d766821d8e413272cf9c6a69d6e7b070d09c5695c",
+      "size": 477764,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "137dbdd1f47e07560e656cc2b10d70867c9113ffd71f0256be190ff75afcb63d",
+      "sha256": "c6a5bac5d1e74e6a55cb8db93ec813049826527d8e52d5266a853961f5812840",
       "size": 8195003,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "bf742fa962a2172f444b29e4f5746870951c84d6b3cd5929a90370bc3925d083",
+      "sha256": "ef5e105e5da4108792ee17d2048cdb9aea03b343658ff6ae3270f6818d7c2434",
       "size": 32981,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.14.jar",
-      "url": "files/lib/inkrealm-core-1.10.14.jar",
-      "sha256": "d45dee4893d5481f9c5a591359538fc28ee694fcef15afe84977f9b2e4450c48",
-      "size": 13815234,
+      "path": "lib/inkrealm-core-1.10.15.jar",
+      "url": "files/lib/inkrealm-core-1.10.15.jar",
+      "sha256": "ea49f69120661b91120e183563ca8c9c7c0d5dad63e896fd84cb9ca8e54a05ed",
+      "size": 13846355,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.14.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.14.jar",
-      "sha256": "7546cc808887622ce7f58cf84b24445072ab4192bd645b32d40a0542357eded6",
-      "size": 3600,
+      "path": "lib/inkrealm-sdk-1.10.15.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.15.jar",
+      "sha256": "efd54fe753c42c4640a0ca164f5b3b25616cec1acdd17c8ea1f05ca10b53ea86",
+      "size": 3601,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "08a9a31aee6452ebdbda16648b1c76826f09f2f836007c7badd9459de27e742e",
+      "sha256": "7f2c4b4dd765f632093a174eb866a40eba0b2253491eb6016c64d5c7e3068a4d",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "1b7b57e7876e5976b06832d8135d037480e1df6b74ae59e951a5945d58978015",
+      "sha256": "3851fafaa20df5e04c0f6888ecf7b53a50eb6f19162edbc74a6efe807d576bf1",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "1a885bc43a1491a8ecb88f9dc6e7a39fdda4376d804e6654a496b167cf6c8b4d",
-      "size": 8857,
+      "sha256": "e7d9a28880f338105595845dfaf4f08b8470cf3971aad391d5b72542211e175e",
+      "size": 9337,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "f1f4ba82d46d9ccce5e5634f6760ffe065b673be1df55dc430a93bff0637c464",
-      "size": 133,
+      "sha256": "7cf1468a0a3aa2b7335043e5eda5b88ca411cac9ecb33d80f0a076cba78bf5b5",
+      "size": 135,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "e153e187b556388dcff95c657f200028016486b0f8e4cf30cd60ceafb1d41a6f",
-      "size": 622,
+      "sha256": "be2ed4c94d043d966d3064113431c51395eb347ad3ca7c3ca83c4500f1c7b15b",
+      "size": 870,
       "hot": true
     }
   ]

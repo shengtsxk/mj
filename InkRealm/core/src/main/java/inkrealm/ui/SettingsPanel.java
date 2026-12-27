@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import inkrealm.core.Assets;
@@ -24,12 +25,14 @@ public class SettingsPanel extends StackHolder {
     private final Runnable onChange, onClose;
     private int tab = 0;
 
-    private InkSlider renderScale, viewDist, inkStrength, rtStrength, superSample, sens, volMaster, volMusic, volSfx, volVoice;
+    private InkSlider renderScale, viewDist, inkStrength, rtStrength, superSample, sens, volMaster, volMusic, volSfx, volVoice, panelOpacity;
     private InkToggle particles, smoothCam, vsync, invertY, showFps, autoSave, autoLogin, frameGen;
     private java.util.List<Integer> upVals;
     private InkCycle quality, displayMode, resolution, upscaler, aaMode, rtMode, gpuRt, fps, uiScale, renderBackend,
             textureQuality, shadowQuality, postQuality, motionBlur, particleDensity, windLevel, shaderPackCycle, resourcePackCycle;
     private Label backendNote;
+    private String packNotice = "";
+    private boolean pollingPack = false;
     private static final int[] FPS_VALUES = {30, 60, 90, 120, 144, 0};
     private static final float[] UI_SCALES = {1.0f, 0.9f, 0.8f};
     private static final String[] TAB_NAMES = {"画面设置", "光追 · 光影", "云与细节", "超分 · 后端", "操作 · 系统"};
@@ -37,9 +40,14 @@ public class SettingsPanel extends StackHolder {
 
     public SettingsPanel(final GameSettings s, final Runnable onChange, final Runnable onClose) {
         this.s = s; this.onChange = onChange; this.onClose = onClose;
-        background(InkUI.patch28, new Color(0.045f, 0.058f, 0.062f, 0.90f), 1f);
+        background(InkUI.patch28, new Color(0.045f, 0.058f, 0.062f, 1f), s.panelOpacity);
         setSize(PANEL_W, PANEL_H);
         build();
+    }
+
+    /** 1.10.15 面板背景随透明度滑条实时变化（半透明可见背后的山河/游戏画面）。 */
+    private void applyPanelOpacity() {
+        background(InkUI.patch28, new Color(0.045f, 0.058f, 0.062f, 1f), Math.max(0.30f, Math.min(1.0f, s.panelOpacity)));
     }
 
     private void changed() {
@@ -82,6 +90,13 @@ public class SettingsPanel extends StackHolder {
 
     private void add(Table col, com.badlogic.gdx.scenes.scene2d.Actor a, float h) {
         col.add(a).width(COL_W).height(h).left().padBottom(3).row();
+    }
+    private void addTight(Table col, com.badlogic.gdx.scenes.scene2d.Actor a) {
+        col.add(a).width(COL_W).height(42).left().padBottom(1).row();
+    }
+    private static void setMin(com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable d, float w) {
+        d.setMinWidth(w); d.setMinHeight(w);
+        d.setLeftWidth(0); d.setRightWidth(0); d.setTopHeight(0); d.setBottomHeight(0);
     }
 
     private Label line(String text, com.badlogic.gdx.graphics.Color color, int size) {
@@ -136,8 +151,7 @@ public class SettingsPanel extends StackHolder {
         }
         root.add(tabBar).width(PANEL_W - 68f).left().padBottom(4).row();
 
-        // ============ tab body
-        StackHolder bodyHost = new StackHolder();
+        // ============ tab body（可滚动，内容再多也不会压住底部按钮）
         Table page = new Table();
         page.top().left().pad(4, 0, 2, 0);
         if (tab == 0) buildGraphicsPage(page);
@@ -145,14 +159,27 @@ public class SettingsPanel extends StackHolder {
         else if (tab == 2) buildDetailPage(page);
         else if (tab == 3) buildUpscalerPage(page);
         else buildSystemPage(page);
-        bodyHost.content(page);
-        root.add(bodyHost).width(PANEL_W - 68f).height(395f).top().row();
+        ScrollPane pane = new ScrollPane(page);
+        ScrollPane.ScrollPaneStyle ss = new ScrollPane.ScrollPaneStyle();
+        com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable track = InkUI.patch8.tint(new Color(0.55f, 0.66f, 0.62f, 0.16f));
+        com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable knob = InkUI.patch8.tint(new Color(0.62f, 0.76f, 0.72f, 0.55f));
+        setMin(track, 6); setMin(knob, 6);
+        ss.vScroll = track; ss.vScrollKnob = knob;
+        pane.setStyle(ss);
+        pane.setScrollingDisabled(true, false);
+        pane.setOverscroll(false, false);
+        pane.setFadeScrollBars(true);
+        pane.setSmoothScrolling(true);
+        pane.setScrollbarsOnTop(true);
+        pane.setForceScroll(false, false);
+        root.add(pane).width(PANEL_W - 68f).height(420f).top().row();
 
         // ============ footer
         Table footer = new Table();
-        footer.add(InkUI.label(GameSettings.isMobilePlatform()
-                ? "手机已启用轻量渲染管线：简化云层、关闭屏幕空间光追/泛光并自动调节渲染精度；画质等级会联动手机档位"
-                : "提示：画质等级会联动下方全部画质选项；部分选项（DLSS / FSR / XeSS / 帧生成）仅在检测到对应显卡时出现", Assets.b14, InkUI.TEXT_LIGHT_MUTED)).left().expandX().left();
+        String hint = (packNotice != null && !packNotice.isEmpty()) ? packNotice : (GameSettings.isMobilePlatform()
+                ? "手机已启用轻量渲染管线：简化云层与后处理，自动调节渲染精度"
+                : "提示：画质等级会联动下方全部画质选项；超分 / 帧生成仅在检测到对应显卡时出现");
+        footer.add(InkUI.label(hint, Assets.b14, (packNotice != null && !packNotice.isEmpty()) ? InkUI.CELADON_BRIGHT : InkUI.TEXT_LIGHT_MUTED)).width(640).left().expandX().left();
         InkButton reset = new InkButton("恢复默认", InkButton.INK, 20, true, 130, 40, new Runnable() {
             @Override public void run() {
                 GameSettings d = GameSettings.defaultsForPlatform();
@@ -164,7 +191,9 @@ public class SettingsPanel extends StackHolder {
                 applyDisplay();
                 inkrealm.core.Assets.applyTextureQuality(s.textureQuality);
                 if (onChange != null) onChange.run();
+                packNotice = "";
                 refreshWidgets();
+                applyPanelOpacity();
             }
         });
         InkButton done = new InkButton("完 成", InkButton.PRIMARY, 22, true, 150, 40, new Runnable() {
@@ -441,43 +470,53 @@ public class SettingsPanel extends StackHolder {
         page.add(right).width(COL_W).top();
     }
 
-    // ======================================================= tab 3: 操作 · 系统
+    // ======================================================= tab 4: 操作 · 系统
     private void buildSystemPage(Table page) {
-        Table left = column("操作 · 声音");
+        Table left = column("操作 · 声音 · 界面");
         sens = slider("镜头灵敏度", 0.3f, 2.5f, 0.1f, s.sensitivity, new InkUI.FloatListener() {
             @Override public void changed(float v) { s.sensitivity = v; SettingsPanel.this.changed(); }
         });
-        add(left, sens, 50);
+        addTight(left, sens);
         volMaster = slider("主音量", 0f, 1f, 0.05f, s.masterVolume, new InkUI.FloatListener() {
             @Override public void changed(float v) { s.masterVolume = v; SettingsPanel.this.changed(); }
         });
         volMaster.suffix = "%";
-        add(left, volMaster, 50);
+        addTight(left, volMaster);
         volMusic = slider("配乐", 0f, 1f, 0.05f, s.musicVolume, new InkUI.FloatListener() {
             @Override public void changed(float v) { s.musicVolume = v; SettingsPanel.this.changed(); }
         });
         volMusic.suffix = "%";
-        add(left, volMusic, 50);
+        addTight(left, volMusic);
         volSfx = slider("音效", 0f, 1f, 0.05f, s.sfxVolume, new InkUI.FloatListener() {
             @Override public void changed(float v) { s.sfxVolume = v; SettingsPanel.this.changed(); }
         });
         volSfx.suffix = "%";
-        add(left, volSfx, 50);
+        addTight(left, volSfx);
         volVoice = slider("语音音量", 0f, 1f, 0.05f, s.voiceVolume, new InkUI.FloatListener() {
             @Override public void changed(float v) { s.voiceVolume = v; SettingsPanel.this.changed(); }
         });
         volVoice.suffix = "%";
-        add(left, volVoice, 50);
+        addTight(left, volVoice);
         invertY = toggle("反转 Y 轴", s.invertY, new InkUI.BoolListener() {
             @Override public void changed(boolean v) { s.invertY = v; SettingsPanel.this.changed(); }
         });
-        add(left, invertY, 50);
+        addTight(left, invertY);
         smoothCam = toggle("丝滑镜头阻尼", s.smoothCamera, new InkUI.BoolListener() {
             @Override public void changed(boolean v) { s.smoothCamera = v; SettingsPanel.this.changed(); }
         });
-        add(left, smoothCam, 50);
+        addTight(left, smoothCam);
+        // 1.10.15 设置面板透明度（半透明，实时调节）
+        panelOpacity = slider("设置面板透明度", 0.30f, 1.0f, 0.05f, s.panelOpacity, new InkUI.FloatListener() {
+            @Override public void changed(float v) {
+                s.panelOpacity = v;
+                applyPanelOpacity();
+                SettingsPanel.this.changed();
+            }
+        });
+        panelOpacity.suffix = "%";
+        addTight(left, panelOpacity);
 
-        Table right = column("系统 · 界面");
+        Table right = column("系统 · 资源包与光影包");
         int fpsIdx = 3;
         for (int i = 0; i < FPS_VALUES.length; i++) if (FPS_VALUES[i] == s.maxFps) fpsIdx = i;
         fps = cycle("帧率上限", new String[]{"30 帧", "60 帧", "90 帧", "120 帧", "144 帧", "无限制"}, fpsIdx, new InkUI.IntListener() {
@@ -487,47 +526,51 @@ public class SettingsPanel extends StackHolder {
                 try { Gdx.graphics.setForegroundFPS(s.maxFps); } catch (Throwable ignored) {}
             }
         });
-        add(right, fps, 50);
+        addTight(right, fps);
 
         int uiIdx = 0;
         for (int i = 0; i < UI_SCALES.length; i++) if (Math.abs(UI_SCALES[i] - s.uiScale) < 0.01f) uiIdx = i;
         uiScale = cycle("界面字号", new String[]{"标准 100%", "紧凑 90%", "小巧 80%"}, uiIdx, new InkUI.IntListener() {
             @Override public void changed(int i) { s.uiScale = UI_SCALES[i]; SettingsPanel.this.changed(); }
         });
-        add(right, uiScale, 50);
+        addTight(right, uiScale);
 
-        // 1.9.4 自定义光影包 / 资源包（放在 用户目录/InkRealm/packs 下，首次运行自动生成示例）
+        // 1.10.15 光影包 / 资源包：下拉选择 + 直接导入（.zip / pack.json），并即时生效
         final String[] spList = inkrealm.core.Packs.list(true);
         String[] spDisp = new String[spList.length];
         int spIdx = 0;
         for (int i = 0; i < spList.length; i++) {
-            spDisp[i] = inkrealm.core.Packs.displayName(spList[i]);
+            spDisp[i] = inkrealm.core.Packs.displayName(spList[i], true);
             if (spList[i].equals(s.shaderPack)) spIdx = i;
         }
-        shaderPackCycle = cycle("光影包", spDisp, spIdx, new InkUI.IntListener() {
+        shaderPackCycle = new InkCycle("光影包", spDisp, spIdx, 386f, new InkUI.IntListener() {
             @Override public void changed(int i) {
                 s.shaderPack = (i >= 0 && i < spList.length) ? spList[i] : "";
                 Assets.applyPacks(s);
+                packNotice = "已切换光影包：" + inkrealm.core.Packs.displayName(s.shaderPack, true);
                 SettingsPanel.this.changed();
             }
         });
-        add(right, shaderPackCycle, 50);
+        shaderPackCycle.dark = true;
+        addPackRow(right, shaderPackCycle, true);
 
         final String[] rpList = inkrealm.core.Packs.list(false);
         String[] rpDisp = new String[rpList.length];
         int rpIdx = 0;
         for (int i = 0; i < rpList.length; i++) {
-            rpDisp[i] = inkrealm.core.Packs.displayName(rpList[i]);
+            rpDisp[i] = inkrealm.core.Packs.displayName(rpList[i], false);
             if (rpList[i].equals(s.resourcePack)) rpIdx = i;
         }
-        resourcePackCycle = cycle("资源包", rpDisp, rpIdx, new InkUI.IntListener() {
+        resourcePackCycle = new InkCycle("资源包", rpDisp, rpIdx, 386f, new InkUI.IntListener() {
             @Override public void changed(int i) {
                 s.resourcePack = (i >= 0 && i < rpList.length) ? rpList[i] : "";
                 Assets.applyPacks(s);
+                packNotice = "已切换资源包：" + inkrealm.core.Packs.displayName(s.resourcePack, false);
                 SettingsPanel.this.changed();
             }
         });
-        add(right, resourcePackCycle, 50);
+        resourcePackCycle.dark = true;
+        addPackRow(right, resourcePackCycle, false);
 
         vsync = toggle("垂直同步", s.vsync, new InkUI.BoolListener() {
             @Override public void changed(boolean v) {
@@ -535,17 +578,17 @@ public class SettingsPanel extends StackHolder {
                 try { Gdx.graphics.setVSync(v); } catch (Throwable ignored) {}
             }
         });
-        add(right, vsync, 50);
+        addTight(right, vsync);
 
         showFps = toggle("显示帧率", s.showFps, new InkUI.BoolListener() {
             @Override public void changed(boolean v) { s.showFps = v; SettingsPanel.this.changed(); }
         });
-        add(right, showFps, 50);
+        addTight(right, showFps);
 
         autoSave = toggle("自动保存", s.autoSave, new InkUI.BoolListener() {
             @Override public void changed(boolean v) { s.autoSave = v; SettingsPanel.this.changed(); }
         });
-        add(right, autoSave, 50);
+        addTight(right, autoSave);
 
         autoLogin = toggle("下次自动登录", s.autoLogin, new InkUI.BoolListener() {
             @Override public void changed(boolean v) {
@@ -555,15 +598,75 @@ public class SettingsPanel extends StackHolder {
                 SettingsPanel.this.changed();
             }
         });
-        add(right, autoLogin, 50);
+        addTight(right, autoLogin);
 
         particles = toggle("环境粒子特效", s.particles, new InkUI.BoolListener() {
             @Override public void changed(boolean v) { s.particles = v; SettingsPanel.this.changed(); }
         });
-        add(right, particles, 50);
+        addTight(right, particles);
 
         page.add(left).width(COL_W).top().padRight(28);
         page.add(right).width(COL_W).top();
+    }
+
+    private void addPackRow(Table col, InkCycle cyc, final boolean shader) {
+        Table row = new Table();
+        row.add(cyc).width(386).height(42).left();
+        InkButton imp = new InkButton("导 入", InkButton.CELADON, 17, true, 96, 32, new Runnable() {
+            @Override public void run() { pickPackImport(shader); }
+        });
+        row.add(imp).width(96).height(30).padLeft(10).bottom().padBottom(3);
+        col.add(row).width(COL_W).height(42).left().padBottom(1).row();
+    }
+
+    private void pickPackImport(final boolean shader) {
+        if (pollingPack) return;
+        try {
+            com.badlogic.gdx.files.FileHandle f = inkrealm.core.PlatformHost.get().pickPackFile();
+            if (f != null) { finishImport(f, shader); return; }
+            if (inkrealm.core.PlatformHost.get().isMobile()) {
+                pollingPack = true;
+                packNotice = shader ? "请选择光影包 .zip 或 pack.json…" : "请选择资源包 .zip 或 pack.json…";
+                final inkrealm.core.Platform ph = inkrealm.core.PlatformHost.get();
+                Gdx.app.postRunnable(new Runnable() { @Override public void run() { build(); } });
+                com.badlogic.gdx.utils.Timer.schedule(new com.badlogic.gdx.utils.Timer.Task() {
+                    int n = 0;
+                    @Override public void run() {
+                        com.badlogic.gdx.files.FileHandle got = null;
+                        try { got = ph.takePickedPackFile(); } catch (Throwable ignored) {}
+                        if (got != null) {
+                            cancel(); pollingPack = false;
+                            finishImport(got, shader);
+                        } else if (ph.isPackPickerFinished() || ++n > 500) {
+                            cancel(); pollingPack = false;
+                            packNotice = "未选择文件";
+                            Gdx.app.postRunnable(new Runnable() { @Override public void run() { build(); } });
+                        }
+                    }
+                }, 0.25f, 0.25f);
+            } else {
+                packNotice = "已取消导入";
+                build();
+            }
+        } catch (Throwable t) {
+            pollingPack = false;
+            packNotice = "打开文件选择器失败";
+            build();
+        }
+    }
+
+    private void finishImport(com.badlogic.gdx.files.FileHandle f, boolean shader) {
+        String folder = inkrealm.core.Packs.importPack(f, shader);
+        if (folder != null) {
+            if (shader) s.shaderPack = folder; else s.resourcePack = folder;
+            s.normalize();
+            Assets.applyPacks(s);
+            packNotice = "已导入并启用：" + inkrealm.core.Packs.displayName(folder, shader);
+            SettingsPanel.this.changed();
+        } else {
+            packNotice = "导入失败：" + (inkrealm.core.Packs.lastImportError == null || inkrealm.core.Packs.lastImportError.isEmpty() ? "文件格式不支持" : inkrealm.core.Packs.lastImportError);
+        }
+        Gdx.app.postRunnable(new Runnable() { @Override public void run() { build(); } });
     }
 
     private void refreshWidgets() {
@@ -604,5 +707,6 @@ public class SettingsPanel extends StackHolder {
         if (autoLogin != null) autoLogin.setValue(s.autoLogin);
         if (fps != null) { for (int i = 0; i < FPS_VALUES.length; i++) if (FPS_VALUES[i] == s.maxFps) fps.setIndex(i); }
         if (uiScale != null) { for (int i = 0; i < UI_SCALES.length; i++) if (Math.abs(UI_SCALES[i] - s.uiScale) < 0.01f) uiScale.setIndex(i); }
+        if (panelOpacity != null) panelOpacity.setValue(s.panelOpacity);
     }
 }
