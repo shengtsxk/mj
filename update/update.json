@@ -1,92 +1,91 @@
 {
-  "version": "1.10.11",
-  "build": 219,
-  "title": "1.10.11 灵犀热更 · 安卓应用内热更新 / 不再跳转浏览器",
+  "version": "1.10.12",
+  "build": 220,
+  "title": "1.10.12 松风雅乐 · 安卓音乐修复 / 国风合奏重编 / 热更音频同步",
   "releasedAt": "2026-12-27",
   "notes": [
-    "紧急修复电脑端热更新启动报错 NoClassDefFoundError: inkrealm/sdk/ModContext：增量更新清单补上随版本号变化的 lib/inkrealm-sdk-<版本>.jar（此前漏发导致热更新后桌面端找不到模组 SDK 类）；更新源已补齐该文件，启动器重新检查更新即可自动修复并进入 1.10.11",
-    "安卓更新方式改为应用内热更新：点击「立即热更新」后直接在应用内下载新版核心热更包（国内镜像 gh-proxy.com / ghproxy.net 依次回退），不再打开浏览器或跳转 APK 下载页；下载时实时显示进度，完成后自动重启游戏并加载新版本核心",
-    "真正的代码热更新：热更包是独立 dex（包含全部 inkrealm 核心/模组 SDK/安卓平台胶水类），由 child-first DexClassLoader 加载，旧 APK 无需重装即可运行新版核心；下载边下边算 SHA-256 并核对大小，原子替换后写入热更新配置（版本号/构建号/哈希）",
-    "安全回退与版本衔接：启动时校验热更包哈希与构建号，若损坏、过期或加载异常会自动清理并回退到内置 APK 版本；安装更高版本 APK 后自动忽略旧热更包；热更新后的版本号/构建号按热更包优先，不会重复提示同一更新",
-    "后续所有版本（1.10.12 起）都会在 update.json 同时提供 androidHotUrl / androidHotSha256 / androidHotSize / androidHotBuild，安卓端直接应用内热更，账号、存档、资源与设置原样保留；仅当更新源缺少安卓热更包时才回退打开 APK 下载页",
-    "本次 1.10.11 APK 是内置热更新客户端的过渡包：从 1.10.10 升级到 1.10.11 仍需下载安装一次 APK，之后全部更新不再跳浏览器；完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
+    "修复安卓端完全没有背景音乐与音效：APK 打包脚本此前只从核心包解出 fonts/ 与 ui/，漏掉了 audio/ 目录；现已把全部音频资源打包进 APK，并改为非压缩存储确保 Android MediaPlayer / SoundPool 正常读取",
+    "安卓热更包同步携带音频：新热更包内置 hotassets/audio/*.ogg，热更重启后由 AndroidPlatform 自动解包到应用私有目录，InkFiles 优先读取热更音频；旧版 1.10.11 APK 点「立即热更新」升级到 1.10.12 也能直接听到新配乐",
+    "全新重编两首国风合奏配乐：启动/主菜单《松风入画》84 秒与探索《山河行旅》96 秒；古筝、琵琶、扬琴、钢琴、竹笛、二胡、弦乐群、大提琴、中国大鼓与轻镲分层编配，段落层层推进并带明显恢弘高潮与回落，一启动即播放、循环播放",
+    "电脑端与安卓端共用同一套新配乐，桌面端热更新/完整包均已同步；配乐音量仍由「设置 → 音量 → 配乐」控制",
+    "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "25cc5e26d1c1b778927c5b238971de91cf43a316cbe2d0f40a32c5a7ee2e177f",
-  "androidHotSize": 395188,
-  "androidHotVersion": "1.10.11",
-  "androidHotBuild": 219,
+  "androidHotSha256": "8a86eb2f7e6f644974037261d01cef3f50345507bff646fffe0eef387839d8e5",
+  "androidHotSize": 3223601,
+  "androidHotVersion": "1.10.12",
+  "androidHotBuild": 220,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "97073b1278c33f8004f8d018910c2254005f545578c69004896ec25a19af7f2b",
-      "size": 476863,
+      "sha256": "ee97c0be4e3f997c7f53127b55c748ee022fac95e0a24af1d31e42e59dde14cc",
+      "size": 476862,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "82138b38be48f71f6d7ce89e785329938dcf5cc652fb87bbea32beef9014f458",
+      "sha256": "ac093910e509e31eaec31fd3866b24e95f2f9e224c2dcc3934a6dc40534e24ae",
       "size": 8195003,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "505a5dbc2223760956efeb52cd20258f94eb82b10214033f3a9a82062cd7dde3",
+      "sha256": "368cf5fd4c1864841dab0ec15380e611eac00204c0b8fa9213745548ae41a06a",
       "size": 32981,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.11.jar",
-      "url": "files/lib/inkrealm-core-1.10.11.jar",
-      "sha256": "34fba500f6ebc26e889866c1a3edc9821a94763694ede7cac89745167364382a",
-      "size": 13528043,
+      "path": "lib/inkrealm-core-1.10.12.jar",
+      "url": "files/lib/inkrealm-core-1.10.12.jar",
+      "sha256": "e37e431ef034681d23b4cfbf9aae4b9b19cad2eca86a468e8328ab737b8739f3",
+      "size": 13696255,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.11.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.11.jar",
-      "sha256": "bd7995429c062b90589b959cc86e6adef22b9fa9bddc9234b9adf710ae3ebcef",
-      "size": 3600,
+      "path": "lib/inkrealm-sdk-1.10.12.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.12.jar",
+      "sha256": "ae01263a4ad9e3261edd39ca693ec3c0a11d29760ad83be8fc0eab17dec78dc0",
+      "size": 3601,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "553ffdb5a24cbc5d3748c3ff1901e1316a83dd6613ff8f0c1cfe8e0b85318589",
+      "sha256": "fbebb9ffeeb8737f508b4dbaef8fc5250a1bcd6fb1e4d62f1b276d0c609ae5ec",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "959bf8362e0d9ec2e72caf90d4d1782e5399b081d8352d778afa28f9d3e4546b",
+      "sha256": "77a9a73a7780f3473ac4c1544d8dea6474e354af924060a229c2fe3d953eee43",
       "size": 1040,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "d61d6e44fa9ea7dda829b30ee681fbcd3ca61b951c88fcab0af1f8da82072723",
-      "size": 7387,
+      "sha256": "91dbad628434e6f2ec668ad27a3861c9ae5da3ffb8822008a65031e08fc0092f",
+      "size": 7726,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "c9781a8482fd3ff97b1eed50be163c5fe78a0fecd1f7dbe10183b8d7be1defeb",
-      "size": 122,
+      "sha256": "f1b99e0a8e9dc5fc2b945895289f91701fd89f5a263ed31821c433308fc5730c",
+      "size": 100,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "cbe72574c690ce0c913a9f33efcdbe9088fecbbb2fcb263e6b1c2dc8024c42ae",
-      "size": 227,
+      "sha256": "f277ffd73ca7a8cbfeb484cb0089f570d84738337baccf7c7a574b11332cbcc3",
+      "size": 293,
       "hot": true
     }
   ]

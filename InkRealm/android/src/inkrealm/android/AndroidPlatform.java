@@ -41,7 +41,52 @@ public class AndroidPlatform implements Platform {
             if (!dir.exists()) dir.mkdirs();
         }
         loadVersion();
+        extractHotAudio();
         seedBundled();
+    }
+
+    /**
+     * 1.10.12：热更包（files/hot/inkrealm-hot.jar）内可携带 hotassets/audio/*.ogg。
+     * 解包到 files/hot/assets/audio/，配合 InkFiles.asset 的 hot/assets 优先查找，
+     * 让旧 APK 通过应用内热更新也能获得新版背景音乐与音效（无需重装 APK）。
+     */
+    private void extractHotAudio() {
+        File hotJar = new File(home, "hot/inkrealm-hot.jar");
+        if (!hotJar.isFile() || hotJar.length() < 1024) return;
+        File outDir = new File(home, "hot/assets");
+        java.util.zip.ZipFile zf = null;
+        try {
+            zf = new java.util.zip.ZipFile(hotJar);
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            byte[] buf = new byte[16384];
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e == null || e.isDirectory()) continue;
+                String name = e.getName();
+                if (!name.startsWith("hotassets/") || !name.endsWith(".ogg")) continue;
+                String rel = name.substring("hotassets/".length());
+                if (rel.length() == 0 || rel.contains("..") || rel.startsWith("/")) continue;
+                File out = new File(outDir, rel);
+                File parent = out.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                InputStream in = null;
+                OutputStream os = null;
+                try {
+                    in = zf.getInputStream(e);
+                    os = new FileOutputStream(out);
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    os.flush();
+                } catch (Throwable ignored) {
+                } finally {
+                    try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                    try { if (os != null) os.close(); } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { if (zf != null) zf.close(); } catch (Throwable ignored) {}
+        }
     }
 
     private void loadVersion() {

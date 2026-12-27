@@ -24,6 +24,17 @@ public final class InkFiles {
 
     /** Opens a bundled resource (fonts/, ui/, audio/) on every platform. */
     public static FileHandle asset(String path) {
-        return isAndroid() ? Gdx.files.internal(path) : Gdx.files.classpath(path);
+        if (isAndroid()) {
+            // 1.10.12: 安卓热更包（inkrealm-hot.jar）可携带 hotassets/audio，AndroidPlatform 启动时解包到
+            // files/hot/assets/；优先使用解包后的新版音频，旧 APK 热更后也能立即播放新配乐。
+            if (path != null && path.startsWith("audio/")) {
+                try {
+                    FileHandle hot = Gdx.files.local("hot/assets/" + path);
+                    if (hot.exists() && hot.length() > 0) return hot;
+                } catch (Throwable ignored) {}
+            }
+            return Gdx.files.internal(path);
+        }
+        return Gdx.files.classpath(path);
     }
 }

@@ -29,7 +29,7 @@ print("icons ok")
 PYEOF
 
 # 2) APK assets: core classpath resources at root + bundled initial mods/content
-( cd "$B/assets" && unzip -q -o "$ROOT/core/target/inkrealm-core-$VERSION.jar" 'fonts/*' 'ui/*' 'version.properties' )
+( cd "$B/assets" && unzip -q -o "$ROOT/core/target/inkrealm-core-$VERSION.jar" 'fonts/*' 'ui/*' 'audio/*' 'version.properties' )
 mkdir -p "$B/assets/bundled/mods" "$B/assets/bundled/content"
 mkdir -p "$B/bundled/mods_tmp"
 python3 "$ROOT/_dev/scripts/build-mods.py" "$B/bundled/mods_tmp" > /dev/null
@@ -82,6 +82,11 @@ mkdir -p "$B/hotclass" "$B/hotdex" "$B/hot"
   $(find "$B/hotclass" -name '*.class') \
   "$ROOT/core/target/inkrealm-core-$VERSION.jar" "$SDKJAR"
 ( cd "$B/hotdex" && zip -q -j "$B/hot/inkrealm-hot.jar" classes*.dex )
+# 1.10.12: 音频随热更包下发（hotassets/audio/*.ogg），AndroidPlatform 启动时解包到 files/hot/assets，
+# 旧 APK 热更后也能拿到新版背景音乐与音效。
+rm -rf "$B/hotassets" && mkdir -p "$B/hotassets/hotassets/audio"
+cp -f "$ROOT/core/src/main/resources/audio/"*.ogg "$B/hotassets/hotassets/audio/"
+( cd "$B/hotassets" && zip -q -r "$B/hot/inkrealm-hot.jar" hotassets )
 cp -f "$B/hot/inkrealm-hot.jar" "$AND/inkrealm-hot.jar"
 if [ -d "$ROOT/_dev/release/InkRealm" ]; then
   mkdir -p "$ROOT/_dev/release/InkRealm/android"

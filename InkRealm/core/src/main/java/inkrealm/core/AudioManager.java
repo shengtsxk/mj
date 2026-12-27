@@ -56,8 +56,10 @@ public class AudioManager implements Disposable {
             currentMusic.setVolume(clamp01(settings.masterVolume * settings.musicVolume * 0.9f));
             currentMusic.play();
             currentMusicName = name;
+            if (Gdx.app != null) Gdx.app.log("InkRealmAudio", "MUSIC_START " + name);
         } catch (Throwable t) {
             currentMusic = null;
+            if (Gdx.app != null) Gdx.app.error("InkRealmAudio", "MUSIC_FAIL " + name, t);
         }
     }
 
