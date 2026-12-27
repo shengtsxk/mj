@@ -1,97 +1,95 @@
 {
-  "version": "1.10.19",
-  "build": 227,
-  "title": "1.10.19 鱼跃清波 · 水陆生物分离 / 鱼类 / 溺水 / 床与掉落物实体",
+  "version": "1.10.20",
+  "build": 228,
+  "title": "1.10.20 真境切换 · 真实渲染后端切换 / 帧率实测优化 / 自动回退",
   "releasedAt": "2026-12-27",
   "notes": [
-    "水陆生物彻底分离：陆地生物只在干燥陆地刷新（海平面以下、水面及水柱内不生成），移动 AI 遇到水域会折返，不会主动走进湖河；鱼群只在 2 格以上深的水体中独立刷新，水生物种单独计数与单独上限（12 条），不占陆地刷怪名额",
-    "新增鲤鱼、鲫鱼、锦鲤三种立体鱼模型（身体+腹+尾鳍+背鳍+侧鳍+眼睛，摆尾游动），只在水中三轴游动；被冲上岸会扑腾并在约 2.4 秒后窒息死亡，掉落「生鱼」",
-    "新增「生鱼」「烤鱼」物品与图集贴图：生鱼可少量回血；2 生鱼 + 1 煤炭合成烤鱼 ×2（也可熔炉烹饪），烤鱼为熟食可补饱食度并触发饱食回血",
-    "新增溺水机制：头部完全入水消耗氧气（约 10 秒耗尽），耗尽后每秒扣 2 血并提示；浮出水面快速回气；水中 HUD 显示氧气条与秒数；创造/无敌模式不受影响",
-    "床铺增强：配方改为 3 松木板 + 3 白羊毛，夜晚或雷雨天右键睡到天明并恢复 25 点生命，同时把床边设为重生点并随存档持久化；死亡后在床边重生（若床被拆则回世界出生点）；多人模式不允许跳夜",
-    "新增落地掉落物实体：挖掘方块、收获作物、击杀生物均在原地弹出带旋转/弹跳/重力/水面漂浮的立体小方块；靠近 3.4 格自动吸附、0.95 格收入行囊，背包满时余量留在地上，同名近距自动合并",
-    "新增拾取显示：屏幕左上按时间排列「拾取「物品名」×n」提示（约 3.6 秒淡出），准星上方显示最近掉落物名称、数量与距离；新增拾取音效",
-    "玩法介绍更新：全物品图鉴新增生鱼/烤鱼/新床说明，并新增「陆生与水生 · 鱼类」「溺水机制」「掉落物实体与拾取提示」章节",
-    "修复盒式模型双重投影 Bug：此前通过合批矩阵把世界坐标投影后又乘一次相机投影，导致鱼、鹿、羊、马、鸡、村民、怪物、掉落物、箭矢、联机旅人与第三人称人物模型全部落在裁剪空间外不可见（仅血条/提示可见）。1.10.19 改为以世界坐标入批、着色器投影一次，全部立体模型恢复显示",
-    "继续向《我的世界》Java 版看齐；1.10.18 的 16×16 区块、预加载、改名「云昭·曦月」等全部保留",
+    "渲染后端真正生效：桌面端在创建窗口前读取 config/settings.json 的 renderBackend，选择真实的 GLFW/EGL 上下文——OpenGL 2.0 兼容（GL20）、OpenGL 3.2 性能（GL32）、DirectX 11·ANGLE（GLES2，Windows 经 ANGLE 转 Direct3D 11、macOS 转 Metal、Linux 走系统 GLES/OpenGL）与轻量 GLES 管线（GL20 上下文 + 轻量天空/后处理着色器）；移除旧的 Vulkan/DX12 占位项",
+    "向后端如实显示：F3 调试信息与设置页「渲染后端」显示真实 GL_VERSION / GL_RENDERER / 着色器类型（完整 GLSL 或 GLES 轻量），设置页切换后保存并提示「重启《云昭·曦月》后生效（当前运行：…）」",
+    "自动检测优化：按同场景实测帧率，Windows/Linux 自动优先 ANGLE/GLES2 管线（Windows 转 DirectX 11），macOS 使用 OpenGL 2.0；若上下文创建失败自动回退 OpenGL 2.0 兼容",
+    "启动失败自动回退：任何非 GL20 后端创建上下文失败（缺 ANGLE 库、驱动不支持 3.2/EGL 等）时，将以全新进程重启到 OpenGL 2.0 并保留失败原因（F3 与设置页可见），不再闪退（修复同进程重试触发 LWJGL 静态初始化异常的问题）",
+    "修复 GLES/ANGLE 着色器 Bug：RenderBackend.init 提前到 Assets.init 之前检测真实上下文，GLES 上下文不再被注入 #version 120（此前 ANGLE 启动报「vertex shader lacks 'main'」并花屏）；GLES 管线改用轻量天空/后处理着色器",
+    "修复自动检测标签误报（AUTO 实际创建 GL 3.2 核心上下文时却显示 OpenGL 2.0 兼容）与 FPS 徽标/基准被 InkScreen 的 50ms delta 截断导致慢帧恒显示 20 FPS 的问题（改用真实帧间隔）",
+    "帧率实测（Xvfb 1600×1000 + Mesa llvmpipe 软件渲染，1280×720、视距 3、渲染比例 0.55、同存档同视角、关垂直同步、不限帧、采样 10 秒）：OpenGL 2.0 兼容 5.78 FPS / 平均 172.90ms / p95 193.14ms；OpenGL 3.2 性能 5.81 FPS / 172.15ms / p95 188.23ms；轻量 GLES 管线 6.57 FPS / 152.28ms / p95 175.69ms；ANGLE（GLES2）8.87 FPS / 112.74ms / p95 135.72ms；自动检测（ANGLE）9.18 FPS / 108.96ms / p95 132.15ms——自动检测相比 OpenGL 2.0 约 +59%",
+    "测试环境说明：以上为无 GPU 的软件渲染对比（用于验证后端切换真实生效与相对差异），Windows 下 ANGLE→Direct3D 11 路径与安卓真机未实测；桌面端已验证 GL20 / GL32 / ANGLE / 轻量 / 自动检测与缺失 ANGLE 库时的自动回退",
     "完整安装包（APK / 桌面端 / 主服务器）发布在 https://github.com/shengtsxk/mj/releases"
   ],
   "downloadUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm-Desktop.zip",
   "apkUrl": "https://github.com/shengtsxk/mj/releases/latest/download/InkRealm.apk",
   "androidHotUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/update/files/android/inkrealm-hot.jar",
-  "androidHotSha256": "1249ae0c54c3249800bf052da8f638753dfb95fd9b4a1f1a142c951f00fb4388",
-  "androidHotSize": 3343859,
-  "androidHotVersion": "1.10.19",
-  "androidHotBuild": 227,
+  "androidHotSha256": "3e667488e64ffacab55f5637a74078e99922d401c37d969557a4b2732d30a270",
+  "androidHotSize": 3346490,
+  "androidHotVersion": "1.10.20",
+  "androidHotBuild": 228,
   "files": [
     {
       "path": "InkRealm.jar",
       "url": "files/InkRealm.jar",
-      "sha256": "eea6b1752118a3c0383053afe1495e510334b766ded807264189296a0fdd5676",
-      "size": 477788,
+      "sha256": "43a25524e0de03c79372efb5b4d4db60130d675a9ebf8fe740f865a238312324",
+      "size": 484937,
       "hot": false
     },
     {
       "path": "InkLauncher.jar",
       "url": "files/InkLauncher.jar",
-      "sha256": "26f6be7f157d0038417bad98c1709438bf28361b85ff9720be6d21fbd5cf340a",
+      "sha256": "ea625df64bf764b01c1f912cd14103be8647c2d0cddba6261f25c89fa6e8b294",
       "size": 8195133,
       "hot": false
     },
     {
       "path": "InkServer.jar",
       "url": "files/InkServer.jar",
-      "sha256": "7737f67b3dd527be96b5f259d427000158d7e6180c58fca6a3d1eafd60ca1489",
+      "sha256": "7a052954831cf612c53e5bc24bc8f63132fb6531b64e636069c3eda1febb0872",
       "size": 32993,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-core-1.10.19.jar",
-      "url": "files/lib/inkrealm-core-1.10.19.jar",
-      "sha256": "be2364438e90ec23a654b2d4ba4c08199b32224d409ca3a8ec7b6d726908e276",
-      "size": 13860651,
+      "path": "lib/inkrealm-core-1.10.20.jar",
+      "url": "files/lib/inkrealm-core-1.10.20.jar",
+      "sha256": "bd6d602bbde189682046e159bc512c38a2ab3c4ea3617a8f2d7a825d84841654",
+      "size": 13864854,
       "hot": false
     },
     {
-      "path": "lib/inkrealm-sdk-1.10.19.jar",
-      "url": "files/lib/inkrealm-sdk-1.10.19.jar",
-      "sha256": "e76c9dbc75a92cdfb68b3c8dee041759571620a71a8f4a8a75c9ae41d15fc425",
+      "path": "lib/inkrealm-sdk-1.10.20.jar",
+      "url": "files/lib/inkrealm-sdk-1.10.20.jar",
+      "sha256": "a49ae0a0e2e6f1899aaba62ae248c2eb768556933037772cd32503e5897bc212",
       "size": 3601,
       "hot": false
     },
     {
       "path": "mods/松风雅集.jar",
       "url": "files/mods/松风雅集.jar",
-      "sha256": "c2c7c319e916794c32aeddc298ae4ea0d5906a4da77348fc99c53a907c98c574",
+      "sha256": "60a9c147483ef71ebff6ceca9a22fdf518e00870a412ea3ab324538299301b8b",
       "size": 1077,
       "hot": true
     },
     {
       "path": "mods/竹月园林.jar",
       "url": "files/mods/竹月园林.jar",
-      "sha256": "109459f355292f5639538f962d5a4a897ddda5de934d21a6fc05c28ceff7ccd8",
+      "sha256": "e3248ea020e968f8ba3e4a76bd0b9b2dfa188fc1bef294b9efdc22c651c267cc",
       "size": 1047,
       "hot": true
     },
     {
       "path": "content/tips.txt",
       "url": "files/content/tips.txt",
-      "sha256": "13a782b0debe2e7bd71e8e6a3c0f22a7d4f3f008d86e52270053ad3e73d71fed",
-      "size": 11300,
+      "sha256": "c85ac47935b6015fe3f1a714fea158c8d9300b704c460726de8787487d304d05",
+      "size": 11836,
       "hot": true
     },
     {
       "path": "content/motd.txt",
       "url": "files/content/motd.txt",
-      "sha256": "4aff29455bac136041f704c4d6d7acc8177fb26c47b9e92430351d721780aa69",
-      "size": 104,
+      "sha256": "2fdfde99f132ee818c4dafcb15f1191d83966bebda73a80edbf495cd1639a46d",
+      "size": 115,
       "hot": true
     },
     {
       "path": "content/news.json",
       "url": "files/content/news.json",
-      "sha256": "0ece00c9b46ac8b4dff74ac406ae0605805210a6091cfe0bae6dd85c102c321e",
-      "size": 663,
+      "sha256": "b1e88ee250f73c44778f9af7bb33575817c418a28e7731e2d8da74dd7134a3ce",
+      "size": 1294,
       "hot": true
     }
   ]

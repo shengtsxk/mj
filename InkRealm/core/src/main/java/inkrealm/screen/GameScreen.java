@@ -126,6 +126,11 @@ public class GameScreen extends InkScreen {
     private float saveShowTimer = 0f;
     private String fpsTextCache; private int fpsTextVal = -1; private float fpsTextW;
     private float fpsAccum = 0f; private int fpsFrames = 0; private int smoothFps = 60;
+    // 1.10.20: dev-only backend benchmark (INKREALM_BENCH=warmupSeconds,runSeconds) writes logs/bench.txt then exits.
+    private boolean benchParsed = false, benchEnabled = false, benchDone = false;
+    private float benchWarm = 3f, benchRun = 10f, benchElapsed = 0f;
+    private int benchFrames = 0;
+    private float[] benchSamples = new float[32768];
     /** 1.9.2 Android-only adaptive resolution: lowers FBO scale when FPS drops, raises it back near the user's setting. */
     private final boolean mobileGpu;
     private float mobileDynScale = -1f, mobileScaleCap = -1f, mobileScaleTimer = 0f;
@@ -2803,8 +2808,13 @@ public class GameScreen extends InkScreen {
 
     // ====================================================================== frame update & rendering
     @Override protected void drawBackground(float delta) {
-        fpsAccum += delta; fpsFrames++;
+        // 1.10.20: use the raw frame delta for FPS display & benchmark (InkScreen clamps delta to 50ms for simulation,
+        // which made the FPS badge and benchmark top out at 20 FPS on slow frames).
+        float rawDelta = delta;
+        try { rawDelta = Math.max(delta, com.badlogic.gdx.Gdx.graphics.getDeltaTime()); } catch (Throwable ignored) {}
+        fpsAccum += rawDelta; fpsFrames++;
         if (fpsAccum >= 0.5f) { smoothFps = Math.round(fpsFrames / fpsAccum); fpsAccum = 0f; fpsFrames = 0; }
+        benchTick(rawDelta);
         if (mobileGpu && overlay == 0 && !chatOpen && !signOpen && mobileDynScale > 0f) {
             mobileScaleTimer += delta;
             if (mobileScaleTimer >= 1.0f) {
@@ -4660,6 +4670,62 @@ public class GameScreen extends InkScreen {
         InkUI.drawText(b, Assets.body(16), line, 29f, H - 29f, col(0.95f, 0.92f, 0.85f, 0.92f), 1f, Align.left);
     }
 
+    /** 1.10.20 benchmark harness: only active when INKREALM_BENCH / -Dinkrealm.bench is set. */
+    private void benchTick(float delta) {
+        if (benchDone) return;
+        if (!benchParsed) {
+            benchParsed = true;
+            String cfg = System.getProperty("inkrealm.bench");
+            if (cfg == null || cfg.trim().isEmpty()) cfg = System.getenv("INKREALM_BENCH");
+            if (cfg != null && !cfg.trim().isEmpty()) {
+                try {
+                    String[] ps = cfg.trim().split(",");
+                    if (ps.length >= 2) { benchWarm = Float.parseFloat(ps[0].trim()); benchRun = Float.parseFloat(ps[1].trim()); }
+                    else { benchWarm = 2f; benchRun = Float.parseFloat(ps[0].trim()); }
+                    if (benchWarm < 0f) benchWarm = 0f;
+                    if (benchRun < 0.5f) benchRun = 0.5f;
+                    benchEnabled = true;
+                    System.out.println("[InkRealm] BENCH cfg=" + cfg + " warm=" + benchWarm + " run=" + benchRun);
+                } catch (Throwable ignored) { benchEnabled = false; }
+            }
+        }
+        if (!benchEnabled) return;
+        // Only count frames where the world is actually being rendered & simulated.
+        if (overlay != 0 || chatOpen || signOpen || leftToMenu) return;
+        benchElapsed += Math.min(delta, 0.5f);
+        if (benchElapsed < benchWarm) return;
+        float d = Math.min(delta, 0.5f);
+        if (d > 0f && benchFrames < benchSamples.length) benchSamples[benchFrames++] = d;
+        if (benchElapsed - benchWarm < benchRun) return;
+        benchDone = true;
+        int n = benchFrames;
+        String line;
+        if (n <= 0) {
+            line = "BENCH FAILED: no frames captured";
+        } else {
+            float[] arr = java.util.Arrays.copyOf(benchSamples, n);
+            java.util.Arrays.sort(arr);
+            double sum = 0.0;
+            for (int i = 0; i < n; i++) sum += arr[i];
+            double avgMs = sum / n * 1000.0;
+            double avgFps = avgMs > 0.0 ? 1000.0 / avgMs : 0.0;
+            double p50 = arr[Math.min(n - 1, (int) Math.floor(0.50 * (n - 1)))] * 1000.0;
+            double p95 = arr[Math.min(n - 1, (int) Math.floor(0.95 * (n - 1)))] * 1000.0;
+            double p99 = arr[Math.min(n - 1, (int) Math.floor(0.99 * (n - 1)))] * 1000.0;
+            double minMs = arr[0] * 1000.0, maxMs = arr[n - 1] * 1000.0;
+            line = String.format(java.util.Locale.US,
+                    "BENCH %.2f fps | avgMs %.2f | p50 %.2f | p95 %.2f | p99 %.2f | minMs %.2f | maxMs %.2f | frames %d | run %.2fs | backend %s | requested %d | gles %s | lite %s | gl %s | view %d | scale %.2f | window %dx%d",
+                    avgFps, avgMs, p50, p95, p99, minMs, maxMs, n, benchRun,
+                    inkrealm.core.RenderBackend.activeName, inkrealm.core.RenderBackend.requested,
+                    inkrealm.core.RenderBackend.glesContext, inkrealm.core.RenderBackend.litePipeline,
+                    inkrealm.core.RenderBackend.contextInfo, opt.viewDistance, opt.renderScale,
+                    Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }
+        try { PlatformHost.get().dataFile("logs/bench.txt").writeString(line + "\n", true, "UTF-8"); } catch (Throwable ignored) {}
+        System.out.println("[InkRealm] " + line);
+        Gdx.app.exit();
+    }
+
     private void drawDebug(Batch b, float W, float H) {
         int cx = (int) Math.floor(player.pos.x) >> Chunk.SHIFT, cz = (int) Math.floor(player.pos.z) >> Chunk.SHIFT;
         String dir = player.yaw > -45 && player.yaw <= 45 ? "北(-Z)" : (player.yaw > 45 && player.yaw <= 135 ? "西(-X)" : (player.yaw > -135 && player.yaw <= -45 ? "东(+X)" : "南(+Z)"));
@@ -4673,7 +4739,7 @@ public class GameScreen extends InkScreen {
                 String.format(java.util.Locale.US, "云量 %.2f  降水 %.2f  积雪 %.2f  雾 %.2f  风速 %.2f  月相 %.2f(%s)  露天 %.2f", sky.cloud, sky.precip, sky.snow, sky.fog, sky.windStrength, sky.moonPhase, sky.moonName, skyExposure),
                 "渲染 " + (int) (opt.renderScale * 100) + "%  视距 " + opt.viewDistance + "  预加载 " + world.preloadDistance + "  内置光追 " + opt.rtMode + "  强度 " + String.format(java.util.Locale.US, "%.2f", opt.rtStrength),
                 "显卡光追 " + (opt.gpuRt > 0 ? "开(高步数)" : "关") + "  超分 " + inkrealm.core.GpuCaps.strategyName(opt.upscaler) + "  帧生成 " + (opt.frameGen ? "开" : "关") + "  抗锯齿 " + inkrealm.core.GameSettings.AA_NAMES[MathUtils.clamp(opt.aaMode, 0, 2)],
-                "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")",
+                "渲染后端 " + inkrealm.core.RenderBackend.label() + "  (" + inkrealm.core.RenderBackend.note + ")  ·  着色器 " + (inkrealm.core.RenderBackend.glesPipeline() ? "GLES 轻量" : "完整"),
                 "模组 " + inkrealm.core.mods.ModLoader.MODS.size + " 个 (启用 " + inkrealm.core.mods.ModLoader.enabledCount() + ")  远程旅人 " + remotes.size() + (multiplayer ? "  " + net.host + ":" + net.port : ""),
                 "生物 " + mobs.size + " 只（陆 " + countNonAquatic() + " · 鱼 " + countAquatic() + "）  掉落物 " + drops.size + "  生命 " + (int) playerHp + "/100  护甲 " + armorTotal() + "  电路 通电" + world.circuitPoweredCount + " 节点/亮灯" + world.circuitLitLamps
         };

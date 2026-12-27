@@ -1018,7 +1018,12 @@ public final class Shaders {
         if (src == null || src.startsWith("#version")) return src;
         boolean desktop = false;
         try { desktop = Gdx.app != null && Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop; } catch (Throwable ignored) {}
-        return desktop ? "#version 120\n" + src : src;
+        // 1.10.20: ANGLE on desktop is an OpenGL ES 2.0 context (GL_VERSION starts with "OpenGL ES").
+        // It must use GLSL ES 1.00 (no #version line), exactly like Android — prepending "#version 120"
+        // made every custom shader fail on the DirectX/ANGLE backend and silently fell back to flat colours.
+        boolean gles = false;
+        try { gles = inkrealm.core.RenderBackend.isGles(); } catch (Throwable ignored) {}
+        return (desktop && !gles) ? "#version 120\n" + src : src;
     }
 
     private static boolean isDesktop() {

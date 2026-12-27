@@ -26,12 +26,14 @@ public class InkGame extends Game {
         settings = GameSettings.load();
         Session.rememberByDefault = settings.autoLogin;
         Session.initFromEnvironment(settings.autoLogin);
+        // 1.10.20: detect the real graphics context BEFORE Assets.init() constructs InkRenderer, so GLSL
+        // version headers (GLES 1.00 vs desktop 1.20) match the active ANGLE/OpenGL context.
+        RenderBackend.init(settings.renderBackend);
         ModLoader.loadAll();
         Assets.init(settings);
         GpuCaps.detect();
         SystemInfo.detect();
         if (!GpuCaps.frameGenCapable) settings.frameGen = false;
-        RenderBackend.init(settings.renderBackend);
         try { Gdx.graphics.setForegroundFPS(settings.maxFps); } catch (Throwable ignored) {}
         try { Gdx.graphics.setVSync(settings.vsync); } catch (Throwable ignored) {}
         InkUI.init(settings);

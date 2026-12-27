@@ -125,8 +125,14 @@ public class InkRenderer implements Disposable {
     private float lightAccum = 1f;
     private float lightLastX = Float.NaN, lightLastY, lightLastZ;
 
-    /** 1.9.2: Android gets lightweight sky/post shaders and cheaper render-side budgets; desktop keeps the full pipeline. */
+    /**
+     * 1.9.2: Android gets lightweight sky/post shaders and cheaper render-side budgets; desktop keeps the full pipeline.
+     * 1.10.20: the "轻量 GLES 管线" backend also enables the lightweight shader + budget path on desktop, while
+     * ANGLE/Direct3D (GLES2 context) uses the GLES shaders for guaranteed compatibility with ANGLE/D3D11.
+     */
     public final boolean mobileGpu;
+    /** True when sky/post must use the GLES-friendly lightweight shaders (Android, ANGLE or 轻量管线). */
+    public final boolean liteShaders;
 
     public InkRenderer(Texture atlas) {
         this.atlas = atlas;
@@ -134,12 +140,13 @@ public class InkRenderer implements Disposable {
         try {
             android = Gdx.app != null && Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Android;
         } catch (Throwable ignored) {}
-        this.mobileGpu = android;
+        this.mobileGpu = android || inkrealm.core.RenderBackend.litePipeline();
+        this.liteShaders = android || inkrealm.core.RenderBackend.glesPipeline();
         worldShader = Shaders.compile(Shaders.WORLD_VERT, Shaders.WORLD_FRAG, "world");
         waterShader = Shaders.compile(Shaders.WATER_VERT, Shaders.WATER_FRAG, "water");
         spriteShader = Shaders.compile(Shaders.SPRITE_VERT, Shaders.SPRITE_FRAG, "sprite3d");
-        skyShader = Shaders.compile(Shaders.SKY_VERT, android ? Shaders.SKY_FRAG_LITE : Shaders.SKY_FRAG, android ? "sky_lite" : "sky");
-        postShader = Shaders.compile(Shaders.POST_VERT, android ? Shaders.POST_FRAG_LITE : Shaders.POST_FRAG, android ? "post_lite" : "post");
+        skyShader = Shaders.compile(Shaders.SKY_VERT, liteShaders ? Shaders.SKY_FRAG_LITE : Shaders.SKY_FRAG, liteShaders ? "sky_lite" : "sky");
+        postShader = Shaders.compile(Shaders.POST_VERT, liteShaders ? Shaders.POST_FRAG_LITE : Shaders.POST_FRAG, liteShaders ? "post_lite" : "post");
 
         fsQuad = new Mesh(false, 6, 0, new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"));
         fsQuad.setVertices(new float[]{ -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 });

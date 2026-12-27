@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<parent><groupId>inkrealm</groupId><artifactId>inkrealm-parent</artifactId><version>1.10.19</version></parent>
+<parent><groupId>inkrealm</groupId><artifactId>inkrealm-parent</artifactId><version>1.10.20</version></parent>
 <artifactId>inkrealm-desktop</artifactId>
 <properties><gdx.version>1.14.2</gdx.version></properties>
 <dependencies>
   <dependency><groupId>inkrealm</groupId><artifactId>inkrealm-core</artifactId><version>${project.version}</version></dependency>
   <dependency><groupId>com.badlogicgames.gdx</groupId><artifactId>gdx-backend-lwjgl3</artifactId></dependency>
+  <dependency><groupId>com.badlogicgames.gdx</groupId><artifactId>gdx-lwjgl3-angle</artifactId></dependency>
   <dependency><groupId>com.badlogicgames.gdx</groupId><artifactId>gdx-platform</artifactId><version>${gdx.version}</version><classifier>natives-desktop</classifier></dependency>
   <dependency><groupId>com.badlogicgames.gdx</groupId><artifactId>gdx-freetype-platform</artifactId><version>${gdx.version}</version><classifier>natives-desktop</classifier></dependency>
 </dependencies>

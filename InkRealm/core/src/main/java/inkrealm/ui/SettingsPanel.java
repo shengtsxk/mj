@@ -453,7 +453,8 @@ public class SettingsPanel extends StackHolder {
         renderBackend = cycle("渲染后端", inkrealm.core.RenderBackend.CYCLE_NAMES, s.renderBackend, new InkUI.IntListener() {
             @Override public void changed(int i) {
                 s.renderBackend = i;
-                inkrealm.core.RenderBackend.init(i);
+                // 1.10.20: context/ANGLE switch is applied at next launch (GLFW/EGL contexts cannot be swapped live).
+                inkrealm.core.RenderBackend.preview(i);
                 if (backendNote != null) backendNote.setText(inkrealm.core.RenderBackend.note);
                 SettingsPanel.this.changed();
             }
