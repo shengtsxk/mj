@@ -1,0 +1,15 @@
+{
+  "version": "1.4.0",
+  "zipUrl": "https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.0.zip",
+  "sha256": "9bb2ba52d13712d62f751030fefc36034d54903e42dc4f68a208874b53693a70",
+  "size": 2594878,
+  "minVersion": "1.3.0",
+  "publishedAt": "2026-12-29T06:29:55.405Z",
+  "notes": [
+    "新增陶瓦联机：创建房间、房间码加入、自动扫描局域网世界",
+    "新增版本隔离：versions/<版本>/ 独立存档/模组/配置，可一键迁移现有内容",
+    "自动热更新：默认检查地址指向 GitHub 仓库 shengtsxk/mj，启动后静默检查并自动应用",
+    "界面与内核同步 1.4.0",
+    "国内下载已接入加速镜像（gh-proxy.org），热更新包同样走镜像"
+  ]
+}
