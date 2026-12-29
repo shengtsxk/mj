@@ -33,7 +33,7 @@ SHA-256：
 10c349b5d7f719b0c6702c0f358797a40e9607ea872c86042dc4410bc76a0825  YunzhaoXiyue-1.4.3-win-x64-portable.zip
 8ca166f42ec824c1be9540654d541e64890358b5f30a2f5e48201ada747c3879  YunzhaoXiyue-1.4.3-android.apk
 6e1dd5501d6c56ed9a1a290e1bfaf2c19cdc826248a03cbca1ad06d9d4f5f1c3  YunzhaoXiyue-1.4.3-linux-x64.tar.gz
-b627420e19c1c617fb1c9a657bd44970f95f8925bc941a192d13be951c6ac783  YunzhaoXiyue-1.4.3-ios-xcode-project.zip
+e06892a52a7c08e0c4d05659c30cc5c628f7e051b4c350936c5657006fad886a  YunzhaoXiyue-1.4.3-ios-xcode-project.zip
 ```
 
 热更新包 `yunzhao-hotfix-1.4.3.zip` SHA-256：`1143b5eb308cece451ed4e9995f6a5adfe2a15104664b941387643d60b20c8c4`（大小 `2607192` 字节）。
