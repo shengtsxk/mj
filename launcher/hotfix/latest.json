@@ -1,15 +1,13 @@
 {
-  "version": "1.4.0",
-  "zipUrl": "https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.0.zip",
-  "sha256": "9bb2ba52d13712d62f751030fefc36034d54903e42dc4f68a208874b53693a70",
-  "size": 2594878,
+  "version": "1.4.1",
+  "zipUrl": "https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.1.zip",
+  "sha256": "9b939e73a8cae1511f4425790da2b9727923a56450e68b0d5245e41963732d66",
+  "size": 2600200,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-29T06:29:55.405Z",
+  "publishedAt": "2026-12-29T11:31:10.959Z",
   "notes": [
-    "新增陶瓦联机：创建房间、房间码加入、自动扫描局域网世界",
-    "新增版本隔离：versions/<版本>/ 独立存档/模组/配置，可一键迁移现有内容",
-    "自动热更新：默认检查地址指向 GitHub 仓库 shengtsxk/mj，启动后静默检查并自动应用",
-    "界面与内核同步 1.4.0",
-    "国内下载已接入加速镜像（gh-proxy.org），热更新包同样走镜像"
+    "下载速度优化：2MB 以上文件自动 4 段并发 Range 下载（可设 1/4/6/8），断点续传、失败自动轮换镜像，移除 60 秒总超时改为停滞看门狗，安装界面显示实时下载速度",
+    "增强网络：镜像探测改为实测吞吐排序，热更新默认走 gh-proxy.org 国内镜像并保留 raw / ghproxy.net 备用，Modrinth 资源与游戏文件多镜像回退",
+    "适配 HD770 的云昭·曦光 Lite 光影、陶瓦联机与版本隔离等 1.4.0 功能全部保留"
   ]
 }
