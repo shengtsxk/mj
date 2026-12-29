@@ -27,7 +27,7 @@ SHA-256（v1.4.0）：
 ```
 160cd4f29838acc9732a5df61dc651c496307ef68664706a52e2ce5aeae9a4a8  YunzhaoXiyue-1.4.0-android.apk
 153832e5f5b3a6eb0bcfab025c626b28f6635d7c78b13d3afeeb43aee630c3db  YunzhaoXiyue-1.4.0-android.apk.idsig
-e085efb41a7dc553b644367280f98d4f9cca125ded619677c27e4ba20a8e6501  YunzhaoXiyue-1.4.0-github-hotfix-deploy.zip
+9a2eac9d321f2fed35f92366ce9579a6279462412242466c15c38974c8d9bbf1  YunzhaoXiyue-1.4.0-github-hotfix-deploy.zip
 05fe74e8eb15fbee52d25a3ebf5336f30ba11758b4971b0e1f7723aa64d02ae4  YunzhaoXiyue-1.4.0-ios-xcode-project.zip
 38e95b0c03fa3082607a9dc1f4083f2469cc0de1caa1892b913a338984a5e789  YunzhaoXiyue-1.4.0-linux-x64.tar.gz
 7eb9e299d0c7041a5e69c6d112e9a6c1f7d05ad3099f5e47e4d369d3467e5caa  YunzhaoXiyue-1.4.0-win-x64-portable.zip
