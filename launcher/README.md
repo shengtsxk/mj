@@ -1,11 +1,11 @@
 # 云昭·曦月启动器 · 下载与自动热更新（国内镜像）
 
-> 启动器版本：**v1.4.2（最新，修复联机邀请码）**、v1.4.1、v1.4.0、v1.3.0（旧版留存）  
+> 启动器版本：**v1.4.3（最新，启动提速 / 关闭不关游戏 / 手机自动开引擎）**、v1.4.2、v1.4.1、v1.4.0、v1.3.0（旧版留存）  
 > 发布仓库：<https://github.com/shengtsxk/mj>  
 > 国内加速镜像：**gh-proxy.org**（本机网络实测最快；`ghproxy.net` 作为备用）
 >
 > 用法：在任意 GitHub 链接前加上 `https://gh-proxy.org/` 即可走国内加速，例如  
-> `https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.2/YunzhaoXiyue-1.4.2-win-x64-portable.zip`
+> `https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.3/YunzhaoXiyue-1.4.3-win-x64-portable.zip`
 
 ## v1.4.2 更新要点（最新）
 
@@ -16,7 +16,40 @@
 
 ---
 
-## 一、v1.4.2（推荐，修复联机邀请码）
+## v1.4.3 更新要点（最新）
+
+- **启动更快**：文件齐全时不再强制探测全部镜像（旧逻辑每次白等最多 7 秒）；原生库解压加指纹缓存；资源完整性校验加前缀目录时间戳缓存（资源缺失仍能自动发现）；Java 探测命中主版本后提前返回。
+- **关闭启动器不再结束游戏**：游戏改为独立进程（detached）启动并直接写日志文件，关掉启动器后游戏继续运行；实测父进程退出后游戏进程仍存活且日志继续输出。
+- **手机自动开引擎**：Android 点「启动」自动打开已安装的运行引擎（Pojav 优先，其次 FCL）并带入版本；未安装时自动拉起内置 PojavLauncher 安装，装好返回云昭后自动继续打开引擎。
+- 保留 1.4.2 的邀请码修复与 1.4.1 的下载加速/国内镜像热更等能力。
+
+---
+
+## 一、v1.4.3（推荐，启动提速 / 关闭不关游戏 / 手机自动开引擎）
+
+发布页：<https://github.com/shengtsxk/mj/releases/tag/launcher-v1.4.3>
+
+| 平台 | 文件 | 国内镜像直链 | 大小 |
+|---|---|---|---|
+| Windows x64 便携版 | `YunzhaoXiyue-1.4.3-win-x64-portable.zip` | <https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.3/YunzhaoXiyue-1.4.3-win-x64-portable.zip> | 206 MB |
+| Android | `YunzhaoXiyue-1.4.3-android.apk` | <https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.3/YunzhaoXiyue-1.4.3-android.apk> | 157 MB |
+| Linux x64 便携版 | `YunzhaoXiyue-1.4.3-linux-x64.tar.gz` | <https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.3/YunzhaoXiyue-1.4.3-linux-x64.tar.gz> | 189 MB |
+| iOS Xcode 工程 | `YunzhaoXiyue-1.4.3-ios-xcode-project.zip` | <https://gh-proxy.org/https://github.com/shengtsxk/mj/releases/download/launcher-v1.4.3/YunzhaoXiyue-1.4.3-ios-xcode-project.zip> | 2.7 MB |
+
+SHA-256：
+
+```
+10c349b5d7f719b0c6702c0f358797a40e9607ea872c86042dc4410bc76a0825  YunzhaoXiyue-1.4.3-win-x64-portable.zip
+8ca166f42ec824c1be9540654d541e64890358b5f30a2f5e48201ada747c3879  YunzhaoXiyue-1.4.3-android.apk
+6e1dd5501d6c56ed9a1a290e1bfaf2c19cdc826248a03cbca1ad06d9d4f5f1c3  YunzhaoXiyue-1.4.3-linux-x64.tar.gz
+b627420e19c1c617fb1c9a657bd44970f95f8925bc941a192d13be951c6ac783  YunzhaoXiyue-1.4.3-ios-xcode-project.zip
+```
+
+热更新包 `yunzhao-hotfix-1.4.3.zip` SHA-256：`1143b5eb308cece451ed4e9995f6a5adfe2a15104664b941387643d60b20c8c4`（大小 `2607192` 字节）。
+
+---
+
+## 二、v1.4.2（修复联机邀请码）
 
 发布页：<https://github.com/shengtsxk/mj/releases/tag/launcher-v1.4.2>
 
@@ -40,7 +73,7 @@ d1acae4b8f757f22f9408af05b846b0fcb54f50deca91eb6e4f65f9c4add1e37  YunzhaoXiyue-1
 
 ---
 
-## 二、v1.4.1（下载加速与增强网络）
+## 三、v1.4.1（下载加速与增强网络）
 
 
 发布页：<https://github.com/shengtsxk/mj/releases/tag/launcher-v1.4.1>
@@ -63,7 +96,7 @@ b4b0a0f1a59372845f8b5ce389e453e53773baf21ea8cafe60b9356fcdd25904  YunzhaoXiyue-1
 
 ---
 
-## 三、v1.4.0（旧版留存）
+## 四、v1.4.0（旧版留存）
 
 发布页：<https://github.com/shengtsxk/mj/releases/tag/launcher-v1.4.0>
 
@@ -85,7 +118,7 @@ SHA-256：
 
 ---
 
-## 四、v1.3.0（旧版留存）
+## 五、v1.3.0（旧版留存）
 
 发布页：<https://github.com/shengtsxk/mj/releases/tag/launcher-v1.3.0>
 
@@ -107,19 +140,19 @@ d73b99544ceb8cbf5f440a27866ac9c7fa254ad942654dcddde454d30b9a5f9f  YunzhaoXiyue-1
 
 ---
 
-## 自动热更新（已上线，v1.4.2）
+## 自动热更新（已上线，v1.4.3）
 
 - 国内镜像清单（v1.4.1 启动器内置默认地址）：  
   <https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/latest.json>
 - 官方清单（备用）：  
   <https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/latest.json>
-- 热更新包 v1.4.2（清单内 `zipUrl` 指向国内镜像）：  
-  <https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.2.zip>
+- 热更新包 v1.4.3（清单内 `zipUrl` 指向国内镜像）：  
+  <https://gh-proxy.org/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.3.zip>
 - 备用镜像（`ghproxy.net`）：  
   <https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/latest.json>
 
 说明：
 
-1. v1.4.1 / v1.4.0 客户端启动后会自动发现 v1.4.2 并下载热更包、SHA-256 校验、自动重启生效，无需重新安装。
-2. 直接安装 v1.4.2（Windows / Android / Linux / iOS）则已内置镜像优先的热更新地址，无需手动填写。
-3. 热更新包 SHA-256：`e7352b5163acd89ee536b2d9455887a64132638461559b7cc287b27a486bee32`，大小 `2603199` 字节。
+1. v1.4.2 / v1.4.1 / v1.4.0 客户端启动后会自动发现 v1.4.3 并下载热更包、SHA-256 校验、自动重启生效，无需重新安装。
+2. 直接安装 v1.4.3（Windows / Android / Linux / iOS）则已内置镜像优先的热更新地址，无需手动填写。
+3. 热更新包 SHA-256：`1143b5eb308cece451ed4e9995f6a5adfe2a15104664b941387643d60b20c8c4`，大小 `2607192` 字节。
