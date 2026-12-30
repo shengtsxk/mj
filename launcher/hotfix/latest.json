@@ -11,5 +11,10 @@
     "AI会袭取单城、据城过半则全境易帜",
     "右侧面板可收起，底部行动栏与顶部国情条悬浮于地图之上",
     "版本 1.6.2 / 游戏 2.4.0"
+  ],
+  "zipFallbackUrls": [
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.2.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.2.zip",
+    "https://aka.doubaocdn.com/s/koiYVm2lGh"
   ]
 }
