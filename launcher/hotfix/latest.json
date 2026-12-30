@@ -1,18 +1,17 @@
 {
-  "version": "1.6.0",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
-  "sha256": "0c30069c7cd260cdb6c4462512d20ea2c1b47ae2077caaf030704db0998ed1fc",
-  "size": 3223936,
+  "version": "1.6.1",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
+  "sha256": "7e36ee39c313a95b7249d90cad89dbfef1110db3b8ebe7e24fdd726a41c0da2f",
+  "size": 3255434,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-30T12:51:31.461Z",
+  "publishedAt": "2026-12-30T13:48:45.592Z",
   "notes": [
-    "中国古代模拟器升级至 2.2：新增全中国 337 座城市（含人口与精确到平方米的面积）、六类共 100 条国策、17 朝剧本、三十六计与偷袭兵法",
-    "新增民心/征兵/税收/黄金白银/吸引力/影响力/科技/综合实力与结盟系统，阵营上限不限，AI 全面强化",
-    "新增民变造反、修桥修兵营修补给、争雄偷袭与胜仗兵法全屏水墨动画"
+    "全国城市补全至 984 座（地级市 + 县级市 + 直辖市 + 港澳台），每城含人口与精确到平方米的面积；剧本模式数据面板整体上移至顶部",
+    "加强 AI：多路协同进攻、修城筑防、合纵抗强；争雄模式加入全中国 984 城，开局双方各据 492 城，驻城易帜、据城犒赏军令"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
-    "https://aka.doubaocdn.com/s/PUUeBAhHpG"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
+    "https://aka.doubaocdn.com/s/BqdMaVfnwU"
   ]
 }
