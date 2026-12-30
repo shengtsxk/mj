@@ -1,14 +1,13 @@
 {
-  "version": "1.4.5",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.5.zip",
-  "sha256": "4f383e8a5714dccae0ba97867c08007d618da42fe0cdb234b60631d760f4ee52",
-  "size": 3144145,
+  "version": "1.4.6",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.6.zip",
+  "sha256": "7ab0cd8970dc8286bfe42964f0d312b5eee433f7b9d8c86182de4b486ba6d737",
+  "size": 3508045,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-30T09:17:04.829Z",
+  "publishedAt": "2026-12-30T09:40:33.758Z",
   "notes": [
-    "联机页明确提示：点红色「创建房间」按钮后房间码立即显示在页面顶部并可复制",
-    "修复 Forge 26.x 启动崩溃（本地生成的 client 补丁 jar 未进 classpath）",
-    "装完内置引擎后自动打开 PojavLauncher（手机端）",
-    "更换云昭·曦月水墨新图标"
+    "曦月殿·云裳登场：新角色立绘/战斗形象、专属技能【桃华落英】【莲华珠】【霓裳羽衣】与中文语音台词",
+    "移除墨刃/白羽/赤霞，单角色「云裳」出战，题诗「云想衣裳花想容，春风扶槛露华浓」",
+    "无需重装内容包，旧版内容包直接兼容"
   ]
 }
