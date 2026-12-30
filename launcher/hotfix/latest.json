@@ -1,17 +1,15 @@
 {
-  "version": "1.6.1",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
-  "sha256": "7e36ee39c313a95b7249d90cad89dbfef1110db3b8ebe7e24fdd726a41c0da2f",
-  "size": 3255434,
+  "version": "1.6.2",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.2.zip",
+  "sha256": "0ed4ae636eaf532e8a272ba6db7b2b766d9b0ee4bf99b2c6eec14024943d58da",
+  "size": 3264152,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-30T13:48:45.592Z",
+  "publishedAt": "2026-12-30T14:10:49.578Z",
   "notes": [
-    "全国城市补全至 984 座（地级市 + 县级市 + 直辖市 + 港澳台），每城含人口与精确到平方米的面积；剧本模式数据面板整体上移至顶部",
-    "加强 AI：多路协同进攻、修城筑防、合纵抗强；争雄模式加入全中国 984 城，开局双方各据 492 城，驻城易帜、据城犒赏军令"
-  ],
-  "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.1.zip",
-    "https://aka.doubaocdn.com/s/BqdMaVfnwU"
+    "剧本模式改为全屏可拖拽缩放的华夏大地图",
+    "全中国984座城池皆可实际占领：选己方城池→点相邻敌城出兵",
+    "AI会袭取单城、据城过半则全境易帜",
+    "右侧面板可收起，底部行动栏与顶部国情条悬浮于地图之上",
+    "版本 1.6.2 / 游戏 2.4.0"
   ]
 }
