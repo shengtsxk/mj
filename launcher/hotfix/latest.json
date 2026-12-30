@@ -1,18 +1,18 @@
 {
-  "version": "1.5.0",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
-  "sha256": "119a43cfb6ef6beba4051d95336ee6905f6aa71e707c0f5358d3dd7d4cc0dfc0",
-  "size": 3156482,
+  "version": "1.6.0",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
+  "sha256": "0c30069c7cd260cdb6c4462512d20ea2c1b47ae2077caaf030704db0998ed1fc",
+  "size": 3223936,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-30T12:06:19.930Z",
+  "publishedAt": "2026-12-30T12:51:31.461Z",
   "notes": [
-    "剧本模式升级为 WebGL 3D 华夏沙盘：可拖动旋转、滚轮缩放、闲置自转，3D 地形/雪山/河流/林木/城池/旗幡/兵俑，保留回合治国玩法并提供旧版 2D 回退",
-    "争雄模式战场改为华夏全图：山脉阻路、大河减速，双方开局兵力 12 队、军令 6、营帐 1500、增速与属性完全一致",
-    "修复奉命攻打敌营的部队不迎击近身敌军的问题；两座大营分据西域与江南，适配全图作战"
+    "中国古代模拟器升级至 2.2：新增全中国 337 座城市（含人口与精确到平方米的面积）、六类共 100 条国策、17 朝剧本、三十六计与偷袭兵法",
+    "新增民心/征兵/税收/黄金白银/吸引力/影响力/科技/综合实力与结盟系统，阵营上限不限，AI 全面强化",
+    "新增民变造反、修桥修兵营修补给、争雄偷袭与胜仗兵法全屏水墨动画"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
-    "https://aka.doubaocdn.com/s/lMBIHlJdLj"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.0.zip",
+    "https://aka.doubaocdn.com/s/PUUeBAhHpG"
   ]
 }
