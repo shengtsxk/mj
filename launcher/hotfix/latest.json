@@ -1,20 +1,18 @@
 {
-  "version": "1.4.9",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.9.zip",
-  "sha256": "dc1bc7cf1c4ac1ef7f764f46ae3503d71de9c263d7ba322fb4ad8764770a9ac1",
-  "size": 3132930,
+  "version": "1.5.0",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
+  "sha256": "119a43cfb6ef6beba4051d95336ee6905f6aa71e707c0f5358d3dd7d4cc0dfc0",
+  "size": 3156482,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-30T11:07:00.568Z",
+  "publishedAt": "2026-12-30T12:06:19.930Z",
   "notes": [
-    "曦月殿全面改版为《中国古代模拟器》：移除全部旧角色与旧剧情，动画化水墨界面全新呈现",
-    "新增剧本模式：秦横扫六合、汉凿空西域、唐开元盛世、宋靖康烽烟、明永乐盛景、汉末群雄逐鹿六大朝代剧本，九州沙盘回合治国、征兵施政、随机事件与胜利目标",
-    "新增争雄模式：猛攻/奇谋/坚守三统帅风格，快速匹配真人或创建/加入6位房间码开房间单挑，超时自动进入人机演武",
-    "争雄战场支持自由指挥：点选/框选部队、自由行军、右键突击、集火敌军或攻打敌营，六种政策（征兵令、火攻、箭雨、伏兵、固守、急行军）实时施放",
-    "曦月殿页面改为直接开玩无需下载内容包，全屏游戏层修复显示，桌面与安卓/iOS 同步"
+    "剧本模式升级为 WebGL 3D 华夏沙盘：可拖动旋转、滚轮缩放、闲置自转，3D 地形/雪山/河流/林木/城池/旗幡/兵俑，保留回合治国玩法并提供旧版 2D 回退",
+    "争雄模式战场改为华夏全图：山脉阻路、大河减速，双方开局兵力 12 队、军令 6、营帐 1500、增速与属性完全一致",
+    "修复奉命攻打敌营的部队不迎击近身敌军的问题；两座大营分据西域与江南，适配全图作战"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.9.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.4.9.zip",
-    "https://aka.doubaocdn.com/s/ztsEDZEU3V"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.5.0.zip",
+    "https://aka.doubaocdn.com/s/lMBIHlJdLj"
   ]
 }
