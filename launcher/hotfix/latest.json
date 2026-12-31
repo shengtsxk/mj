@@ -1,16 +1,16 @@
 {
-  "version": "1.7.1",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
-  "sha256": "3ac2d83f0548b66ee705eecd927a576f5da6016cd36d50a69f426c4f9b1eade6",
-  "size": 3351039,
+  "version": "1.7.2",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
+  "sha256": "9dbb9e0ddd491d252f068cb98dabebf9b1ca0998eda944ef6dfd176c1f0cb86a",
+  "size": 3352985,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-31T12:33:02.130Z",
+  "publishedAt": "2026-12-31T12:46:56.401Z",
   "notes": [
-    "修复安卓端旧版 WebView 白屏与布局；安卓音乐播放改为本机代理，修复钢琴键盘与合成器；版本号 1.7.1"
+    "首页新增「关闭游戏」按钮，支持重启启动器后识别并结束运行中的游戏进程；软件图标随热更新刷新（窗口/任务栏/应用图标）；修复安卓端若干兼容问题"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
-    "https://aka.doubaocdn.com/s/XhKmhQijzg"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
+    "https://aka.doubaocdn.com/s/2KKsYMUCxY"
   ]
 }
