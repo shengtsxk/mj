@@ -1,16 +1,15 @@
 {
-  "version": "1.7.2",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
-  "sha256": "9dbb9e0ddd491d252f068cb98dabebf9b1ca0998eda944ef6dfd176c1f0cb86a",
-  "size": 3352985,
+  "version": "1.7.3",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.3.zip",
+  "sha256": "003fa26205d4f1473e574336162e5cb0bf1d0993021b6b97a6b395837e41dc07",
+  "size": 3357250,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-31T12:46:56.401Z",
+  "publishedAt": "2026-12-31T13:02:34.535Z",
   "notes": [
-    "首页新增「关闭游戏」按钮，支持重启启动器后识别并结束运行中的游戏进程；软件图标随热更新刷新（窗口/任务栏/应用图标）；修复安卓端若干兼容问题"
+    "Android 新增后台听歌：锁屏/退后台/划掉任务继续播放，通知栏可控；修复移动端听歌状态同步"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.2.zip",
-    "https://aka.doubaocdn.com/s/2KKsYMUCxY"
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.3.zip",
+    "https://aka.doubaocdn.com/s/IrFWydOFYF"
   ]
 }
