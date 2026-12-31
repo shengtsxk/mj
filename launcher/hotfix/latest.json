@@ -1,22 +1,20 @@
 {
-  "version": "1.6.5",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.5.zip",
-  "sha256": "3aa696190f0b8b751df7ceaf42d9588e09cd95be132514e764a3a96544d14251",
-  "size": 3325080,
+  "version": "1.6.6",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
+  "sha256": "0e542e6511d7c793ad108fd0474b074d5f5974ff4d22ef46b6063b1de0342889",
+  "size": 3328586,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-31T10:48:50.864Z",
+  "publishedAt": "2026-12-31T11:05:36.809Z",
   "notes": [
-    "启动器「曦月殿」改为「敬请期待」占位页（新篇未启·先听一曲，可直达高山流水）",
-    "新增「高山流水」页面：88 键虚拟钢琴（钢琴/古琴/古筝/编钟四音色、键盘映射、八度切换、延音、刮奏）",
-    "线上曲库（网易云公开接口经主进程代理）：搜索、点播、队列、切歌、循环模式、±10s、音量、逐句歌词高亮与点击跳转",
-    "小音碟：播放器左上角唱片 + 全局左上角悬浮小碟，随时播放/暂停",
-    "内置 5 首古曲简谱（高山流水/梅花三弄/阳关三叠/平沙落雁/茉莉花），示范演奏高亮同步+可跟弹",
-    "钢琴录音：音符采集、列表回放、一键导出 WAV",
-    "版本 1.6.5 / 游戏 2.4.2"
+    "修复更新后无推送提示的问题：新增更新推送图标（标题栏提示胶囊 + 侧边/底栏「案头」红点）",
+    "发现新版本：标题栏显示「发现新版本 vX」红点胶囊，点击直达案头更新页；即使关闭自动热更新也会静默查询推送",
+    "热更新完成重启后：标题栏显示「已更新至 vX」提示，点击查看更新说明后消失",
+    "修复启动器内核版本号长期停留在 1.4.5 的问题（现与内置版本 1.6.6 同步）",
+    "版本 1.6.6 / 游戏 2.4.2"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.5.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.5.zip",
-    "https://aka.doubaocdn.com/s/I0S8QpUflJ"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
+    "https://aka.doubaocdn.com/s/dgSDgozEpa"
   ]
 }
