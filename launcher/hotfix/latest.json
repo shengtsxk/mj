@@ -1,10 +1,10 @@
 {
   "version": "1.6.6",
   "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
-  "sha256": "0e542e6511d7c793ad108fd0474b074d5f5974ff4d22ef46b6063b1de0342889",
-  "size": 3328586,
+  "sha256": "d9f969357ee3d95639105d37ecce9bbdeb157ca401f952dc03560669c0bac450",
+  "size": 3329108,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-31T11:05:36.809Z",
+  "publishedAt": "2026-12-31T11:10:47.068Z",
   "notes": [
     "修复更新后无推送提示的问题：新增更新推送图标（标题栏提示胶囊 + 侧边/底栏「案头」红点）",
     "发现新版本：标题栏显示「发现新版本 vX」红点胶囊，点击直达案头更新页；即使关闭自动热更新也会静默查询推送",
@@ -15,6 +15,6 @@
   "zipFallbackUrls": [
     "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
     "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.6.6.zip",
-    "https://aka.doubaocdn.com/s/dgSDgozEpa"
+    "https://aka.doubaocdn.com/s/gz4Y9VzCsu"
   ]
 }
