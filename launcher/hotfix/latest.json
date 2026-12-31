@@ -1,17 +1,16 @@
 {
-  "version": "1.7.0",
-  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.0.zip",
-  "sha256": "32d054a210f651e04fa9ba3589fdbb54ba9eeb682ff73894926ea0798bd557b8",
-  "size": 3350304,
+  "version": "1.7.1",
+  "zipUrl": "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
+  "sha256": "3ac2d83f0548b66ee705eecd927a576f5da6016cd36d50a69f426c4f9b1eade6",
+  "size": 3351039,
   "minVersion": "1.3.0",
-  "publishedAt": "2026-12-31T11:30:11.251Z",
+  "publishedAt": "2026-12-31T12:33:02.130Z",
   "notes": [
-    "高山流水 1.7.0：新增搜索历史、收藏与最近听过；乐厅/虚拟钢琴/乐谱独立分页，88 键大钢琴支持 6 种音色、节拍器与和弦；乐谱导入与按乐谱跟弹；歌词可折叠、自动滚动；全页面常驻可点击小音碟与底部正在播放条",
-    "启动器版本 1.7.0"
+    "修复安卓端旧版 WebView 白屏与布局；安卓音乐播放改为本机代理，修复钢琴键盘与合成器；版本号 1.7.1"
   ],
   "zipFallbackUrls": [
-    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.0.zip",
-    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.0.zip",
-    "https://aka.doubaocdn.com/s/UVyzta4jKH"
+    "https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
+    "https://ghproxy.net/https://raw.githubusercontent.com/shengtsxk/mj/main/launcher/hotfix/yunzhao-hotfix-1.7.1.zip",
+    "https://aka.doubaocdn.com/s/XhKmhQijzg"
   ]
 }
